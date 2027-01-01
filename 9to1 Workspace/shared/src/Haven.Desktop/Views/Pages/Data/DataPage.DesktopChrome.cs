@@ -61,10 +61,10 @@ public sealed partial class DataPage
     {
         if (Workbook is null) return null;
         surface ??= SpreadsheetSurface();
-        return surface is null
-            ? Workbook.Tables.FirstOrDefault(value => value.SheetId == sheet.Id)
-            : Workbook.Tables.FirstOrDefault(value => value.SheetId == sheet.Id && value.Range.Contains(surface.ActiveRow, surface.ActiveColumn))
-              ?? Workbook.Tables.FirstOrDefault(value => value.SheetId == sheet.Id);
+        // Operations apply to the active cell's table. Picking the first table
+        // on an unrelated part of the sheet can delete or filter other data.
+        return surface is null ? null : Workbook.Tables.FirstOrDefault(value =>
+            value.SheetId == sheet.Id && value.Range.Contains(surface.ActiveRow, surface.ActiveColumn));
     }
 
     private void ApplyWholeNumberValidation()
@@ -73,7 +73,7 @@ public sealed partial class DataPage
         var selection = surface.Selection; if (!ValidateCommandRange(selection, "apply validation")) return;
         var activity = BeginDataActivity("Data validation", $"Applying whole-number validation to {Address(selection.StartRow, selection.StartColumn)}:{Address(selection.EndRow, selection.EndColumn)}.");
         CaptureSpreadsheetUndo();
-        Workbook.Validations.RemoveAll(rule => rule.SheetId == sheet.Id && RangesOverlap(rule.Range, selection));
+        DataSpreadsheetOperations.ClearValidationRange(Workbook, sheet.Id, ToCoreRange(selection));
         Workbook.Validations.Add(new DataValidationRule
         {
             SheetId = sheet.Id, Range = ToCoreRange(selection), Kind = DataValidationKind.WholeNumber, AllowBlank = true,
@@ -85,8 +85,18 @@ public sealed partial class DataPage
     private void ClearValidation()
     {
         if (Workbook is null || CurrentSheet is not { } sheet || SpreadsheetSurface() is not { } surface) return;
-        var selection = surface.Selection; var matches = Workbook.Validations.Where(rule => rule.SheetId == sheet.Id && RangesOverlap(rule.Range, selection)).ToArray(); if (matches.Length == 0) { _route.SetStatus("No validation rules overlap the selected range."); return; }
-        CaptureSpreadsheetUndo(); foreach (var rule in matches) Workbook.Validations.Remove(rule); MarkDirty(); RenderCurrent(); _route.SetStatus($"Removed {matches.Length} validation rule(s).");
+        var selection = surface.Selection;
+        if (!ValidateCommandRange(selection, "clear validation")) return;
+        if (!Workbook.Validations.Any(rule => rule.SheetId == sheet.Id && RangesOverlap(rule.Range, selection)))
+        {
+            _route.SetStatus("No validation rules overlap the selected range.");
+            return;
+        }
+        CaptureSpreadsheetUndo();
+        DataSpreadsheetOperations.ClearValidationRange(Workbook, sheet.Id, ToCoreRange(selection));
+        MarkDirty();
+        RenderCurrent();
+        _route.SetStatus($"Cleared validation from {Address(selection.StartRow, selection.StartColumn)}:{Address(selection.EndRow, selection.EndColumn)}.");
     }
 
     private void ApplySelectionFormat(string key, string? value, string status)

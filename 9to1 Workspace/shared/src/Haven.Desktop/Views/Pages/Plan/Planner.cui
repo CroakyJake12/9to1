@@ -362,6 +362,52 @@
                 <Text Text="Repeat" FontWeight="650" FontSize="14"/>
                 <Input Type="Select" ItemsSource="{Binding repeats}" SelectedIndex="{Binding repeatIndex, mode=TwoWay}" AccessibleName="Repeat event" MinHeight="37" Width="167" Padding="12 8"/>
               </Container>
+              <Container Type="Vertical Stack" CellGap="8" IsVisible="{Binding showRepeat}">
+                <Text Text="Repeat interval" FontWeight="650" FontSize="14"/>
+                <Input Type="Text" Value="{Binding repeatInterval, mode=TwoWay}" AccessibleName="Repeat interval in the selected units" Width="106" MinHeight="37" Padding="12 8"/>
+                <Container Type="Vertical Stack" CellGap="6" IsVisible="{Binding showWeekdays}">
+                  <Text Text="Repeat on" FontWeight="650" FontSize="14"/>
+                  <Text Text="Leave all days off to use the starting weekday." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}"/>
+                  <Container Type="Wrap" CellGap="12">
+                    <Container Type="Horizontal Stack" CellGap="6">
+                      <Text Text="Mon" VerticalAlignment="Center"/>
+                      <Input Type="Switch" IsChecked="{Binding repeatDay0, mode=TwoWay, type=bool}" AccessibleName="Repeat on Monday"/>
+                    </Container>
+                    <Container Type="Horizontal Stack" CellGap="6">
+                      <Text Text="Tue" VerticalAlignment="Center"/>
+                      <Input Type="Switch" IsChecked="{Binding repeatDay1, mode=TwoWay, type=bool}" AccessibleName="Repeat on Tuesday"/>
+                    </Container>
+                    <Container Type="Horizontal Stack" CellGap="6">
+                      <Text Text="Wed" VerticalAlignment="Center"/>
+                      <Input Type="Switch" IsChecked="{Binding repeatDay2, mode=TwoWay, type=bool}" AccessibleName="Repeat on Wednesday"/>
+                    </Container>
+                    <Container Type="Horizontal Stack" CellGap="6">
+                      <Text Text="Thu" VerticalAlignment="Center"/>
+                      <Input Type="Switch" IsChecked="{Binding repeatDay3, mode=TwoWay, type=bool}" AccessibleName="Repeat on Thursday"/>
+                    </Container>
+                    <Container Type="Horizontal Stack" CellGap="6">
+                      <Text Text="Fri" VerticalAlignment="Center"/>
+                      <Input Type="Switch" IsChecked="{Binding repeatDay4, mode=TwoWay, type=bool}" AccessibleName="Repeat on Friday"/>
+                    </Container>
+                    <Container Type="Horizontal Stack" CellGap="6">
+                      <Text Text="Sat" VerticalAlignment="Center"/>
+                      <Input Type="Switch" IsChecked="{Binding repeatDay5, mode=TwoWay, type=bool}" AccessibleName="Repeat on Saturday"/>
+                    </Container>
+                    <Container Type="Horizontal Stack" CellGap="6">
+                      <Text Text="Sun" VerticalAlignment="Center"/>
+                      <Input Type="Switch" IsChecked="{Binding repeatDay6, mode=TwoWay, type=bool}" AccessibleName="Repeat on Sunday"/>
+                    </Container>
+                  </Container>
+                </Container>
+                <Text Text="End of series" FontWeight="650" FontSize="14"/>
+                <Input Type="Select" ItemsSource="{Binding repeatEnds}" SelectedIndex="{Binding repeatEndIndex, mode=TwoWay}" AccessibleName="End of series" MinHeight="37" Padding="12 8"/>
+                <Input Type="Text" IsVisible="{Binding repeatByCount}" Value="{Binding repeatCount, mode=TwoWay}" AccessibleName="Number of events including the first" PlaceholderText="Count including the first event" MinHeight="37" Padding="12 8"/>
+                <Input Type="Text" IsVisible="{Binding repeatByDate}" Value="{Binding repeatThrough, mode=TwoWay}" AccessibleName="Last date inclusive" PlaceholderText="YYYY-MM-DD" MinHeight="37" Padding="12 8"/>
+                <Input Type="Text" IsVisible="{Binding repeatByInstant}" Value="{Binding repeatUtc, mode=TwoWay}" AccessibleName="Final instant in UTC" PlaceholderText="YYYY-MM-DD HH:MM:SS" MinHeight="37" Padding="12 8"/>
+              </Container>
+              <Text Text="Planner reminder" FontWeight="650" FontSize="14"/>
+              <Input Type="Select" ItemsSource="{Binding reminderChoices}" SelectedIndex="{Binding reminderIndex, mode=TwoWay}" AccessibleName="Reminder relative to the event start" MinHeight="37" Padding="12 8"/>
+              <Input Type="Text" IsVisible="{Binding showReminderMinutes}" Value="{Binding reminderMinutes, mode=TwoWay}" AccessibleName="Reminder in minutes" PlaceholderText="Minutes" Width="128" MinHeight="37" Padding="12 8"/>
               <Button Action="AllDay" Content="All day" Selected="{Binding allDay}" VerticalAlignment="Bottom" MinHeight="37" Padding="16 8" CornerRadius="19"/>
             </Container>
             <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding showTimes}" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="18">

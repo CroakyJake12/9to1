@@ -3,21 +3,13 @@ using NineToOne.V10.Contracts;
 namespace NineToOne.V10.Information;
 
 /// <summary>Train run, recovery, episode and background learning contracts.</summary>
-public sealed class TrainRunService : ITrainRunService
+public sealed class TrainRunService(ITrainingService training) : ITrainRunService
 {
     private static readonly string[] CanonicalStages =
         ["Preparing", "Generating", "Reviewing", "Training", "Checkpointing", "Evaluating",
          "Candidate ready", "Promoting", "Active"];
-    private static readonly string[] CanonicalRecorded = ["Preparing", "Generating", "Reviewing", "Training"];
-    private static readonly string[] CanonicalPending = ["Checkpointing", "Evaluating", "Candidate ready", "Promoting", "Active"];
-    private static readonly string[] CanonicalCaptured =
-        ["Setup revision setup-rev-4", "Target/base Qwen3.8 base", "Adapter adapter:alpha rev-2",
-         "Reviewer Jacob", "Dataset snapshot dataset-7 rev-1", "Reward definition default reward",
-         "Evaluation plan held-out plan", "Promotion policy Manual review", "Prior serving baseline checkpoint-3"];
     private static readonly string[] CanonicalRunActions =
         ["Run & recovery", "Update lineage", "Pause", "Cancel run", "Inspect episodes"];
-    private static readonly string[] CanonicalHistory =
-        ["10:00 admitted setup-rev-4", "10:05 stage Training started", "10:20 pause at safe boundary requested"];
     private static readonly string[] CanonicalMentor =
         ["Accept objective and instructions", "Existing dataset/mentor/target/adapter/checkpoint/GPUs/constraints",
          "Design strategy", "Prepare/extend permitted data", "Validate quality", "Prepare held-out evaluation",
@@ -25,69 +17,106 @@ public sealed class TrainRunService : ITrainRunService
     private static readonly string[] CanonicalRecoveryLeftStages = CanonicalStages;
     private static readonly string[] CanonicalRecoveryLeftActions =
         ["Pause at boundary", "Resume retained run", "Cancel run"];
-    private static readonly string[] CanonicalRecoveryRight =
-        ["Frozen run/model/data/reward/evaluation", "Retained checkpoint checkpoint-12",
-         "Continuation capability exact continuation", "Current future-setup revision setup-rev-5",
-         "Controller state Paused"];
     private static readonly string[] CanonicalRecoveryRightActions =
         ["Inspect policy update", "Checkpoint browser"];
-    private static readonly string[] CanonicalStates = ["Paused", "Blocked", "Failed", "Cancelled", "Running"];
-    private static readonly string[] CanonicalEpisodes =
-        ["Course notes scenario A | episode-12 | Completed", "Validation scenario | episode-13 | Pending",
-         "Held-out scenario | episode-14 | Held-out"];
-    private static readonly string[] CanonicalEpisodeDetail =
-        ["Episode: episode-12", "Scenario source: Course notes rev-4 | Partition: Train",
-         "Permitted input: course scope", "Result: completed", "Reward / verification: verified",
-         "Checkpoint: checkpoint-episode-12"];
+    private static readonly string[] CanonicalStates =
+        ["Admitted", "Starting", "Running", "Paused", "Blocked", "Failed", "Cancelled",
+         "Evaluated", "Qualified", "Promoted", "Rolled back"];
     private static readonly string[] CanonicalEpisodeActions =
         ["Compare candidate", "Open checkpoint", "Inspect provenance"];
-    private static readonly string[] CanonicalProvenance =
-        ["Episode episode-12", "Source/revision Course notes rev-4", "Permitted input course scope",
-         "Captured partition Train", "Dataset snapshot dataset-7 rev-1", "Checkpoint checkpoint-episode-12"];
-    private static readonly string[] CanonicalBackgroundEvidence =
-        ["Model Qwen3.8 base", "Adapter adapter:alpha rev-2", "Workload dataset generation",
-         "Settings rev-3", "Hardware profile local GPU"];
 
-    public Task<TrainRunView> ApplyAsync(TrainRunRequest request, RequestContext ctx, CancellationToken ct = default)
+    public async Task<TrainRunView> ApplyAsync(TrainRunRequest request, RequestContext ctx, CancellationToken ct = default)
     {
         V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(request, nameof(request));
         var action = request.Action?.Trim() ?? string.Empty;
         if (action.Length == 0) action = "OpenRun";
         var runId = request.RunId?.Trim() ?? string.Empty;
         var workflow = request.Workflow?.Trim() ?? string.Empty;
-        var stages = Normalise(request.OrderedStages, CanonicalStages);
-        var currentState = request.CurrentState?.Trim() ?? string.Empty;
-        var setupRevision = request.AdmittedSetupRevision?.Trim() ?? string.Empty;
-        var recorded = Normalise(request.RecordedStages, CanonicalRecorded);
-        var pending = Normalise(request.PendingStages, CanonicalPending);
-        var captured = Normalise(request.CapturedConfigurationFields, CanonicalCaptured);
-        var runActions = Normalise(request.RunActions, CanonicalRunActions);
-        var history = Normalise(request.RunHistoryEvents, CanonicalHistory);
+        // Project only the training owner's record. Future setup edits, stale UI state and
+        // a Start action cannot themselves create a run, a checkpoint or a promotion.
+        var run = runId.Length == 0 ? null : await training.GetAsync(runId, ctx, ct).ConfigureAwait(false);
+        var plan = run?.Plan;
+        var latest = run?.Checkpoints.LastOrDefault();
+        var stages = CanonicalStages.ToList();
+        var currentState = run?.State switch
+        {
+            null => "No run started",
+            "admitted" => "Preparing",
+            "starting" => "Start requested",
+            "running" => "Training",
+            "paused" => "Paused",
+            "blocked" => "Blocked",
+            "failed" => "Failed",
+            "cancelled" => "Cancelled",
+            "evaluated" => run.Evaluation?.Passed == true ? "Candidate ready" : "Evaluation failed",
+            "qualified" => "Candidate ready",
+            "promoted" => "Active",
+            "rolled-back" => "Rolled back",
+            _ => run.State
+        };
+        var setupRevision = plan?.SetupRevision ?? string.Empty;
+        var recorded = new List<string>();
+        if (run is not null) recorded.Add("Preparing");
+        if (latest is not null) recorded.AddRange(["Training", "Checkpointing"]);
+        if (run?.Evaluation is not null) recorded.Add("Evaluating");
+        if (run?.Evaluation?.Passed == true) recorded.Add("Candidate ready");
+        if (run?.History.Any(item => item.State == "promoted") == true) recorded.Add("Promoting");
+        if (run?.Promoted == true) recorded.Add("Active");
+        var pending = stages.Skip(recorded.Count == 0 ? 0 : stages.IndexOf(recorded[^1]) + 1).ToList();
+        string[] captured = run is null || plan is null ? [] :
+            [$"Setup revision {setupRevision}", $"Target/base {run.BaseModel} ({run.BaseHash})",
+             $"Method {run.Method}", $"Adapter {plan.AdapterRevision ?? "none"}", $"Backend {run.Runtime}",
+             $"Reviewer {plan.Reviewer}", $"Dataset snapshot {run.DatasetProvenance}",
+             $"Reward definition {plan.RewardDefinition}", $"Evaluation plan {plan.EvaluationPlan}",
+             $"Promotion policy {plan.PromotionPolicy}", $"Prior serving baseline {plan.ServingBaseline}"];
+        var canPause = run?.State is "starting" or "running";
+        var canResume = run?.State is "paused" or "blocked";
+        var canCancel = canPause || canResume || run?.State == "admitted";
+        var runActions = run is null ? [] : Normalise(request.RunActions, CanonicalRunActions);
+        if (!canPause) runActions.Remove("Pause");
+        if (!canCancel) runActions.Remove("Cancel run");
+        if (canResume) runActions.Add("Resume retained run");
+        if (run?.State is "cancelled" or "failed" or "rolled-back" or "promoted")
+            runActions.AddRange(["Start a new run", "Review future setup"]);
+        var history = run?.History.Select(item => $"{item.At:O} {item.State} {item.Reference}".TrimEnd()).ToList() ?? [];
         var mentor = Normalise(request.MentorWorkflowCapabilities, CanonicalMentor);
         var alora = request.AloraDefinition?.Trim() ?? string.Empty;
-        var leftStages = Normalise(request.RecoveryLeftStages, CanonicalRecoveryLeftStages);
-        var boundary = request.RecoveryBoundaryExplanation?.Trim() ?? string.Empty;
-        var leftActions = Normalise(request.RecoveryLeftActions, CanonicalRecoveryLeftActions);
-        var rightFields = Normalise(request.RecoveryRightFields, CanonicalRecoveryRight);
-        var rightActions = Normalise(request.RecoveryRightActions, CanonicalRecoveryRightActions);
+        var leftStages = CanonicalRecoveryLeftStages.ToList();
+        var boundary = (canResume || run?.State is "failed" or "cancelled")
+            ? run?.History.LastOrDefault()?.Reference ?? string.Empty
+            : request.RecoveryBoundaryExplanation?.Trim() ?? string.Empty;
+        var leftActions = run is null ? [] : Normalise(request.RecoveryLeftActions, CanonicalRecoveryLeftActions);
+        var currentRunState = run is null || run.State == "rolled-back" ? currentState
+            : char.ToUpperInvariant(run.State[0]) + run.State[1..];
+        string[] rightFields = run is null ? [] :
+            [$"Frozen setup {setupRevision}", $"Retained checkpoint {latest?.CheckpointId ?? "none"}",
+             "Continuation capability unverified", $"Backend {run.Runtime}", $"Controller state {currentRunState}"];
+        var rightActions = run is null ? [] : Normalise(request.RecoveryRightActions, CanonicalRecoveryRightActions);
         var states = Normalise(request.RunStates, CanonicalStates);
-        var currentRunState = request.CurrentRunState?.Trim() ?? string.Empty;
-        var episodes = Normalise(request.Episodes, CanonicalEpisodes);
+        var episodes = Normalise(request.Episodes, []);
         var episodeId = request.SelectedEpisodeId?.Trim() ?? string.Empty;
         var episodeTitle = request.EpisodeTitle?.Trim() ?? string.Empty;
         var episodeState = request.EpisodeState?.Trim() ?? string.Empty;
-        var episodeDetail = Normalise(request.EpisodeDetailRows, CanonicalEpisodeDetail);
+        var episodeDetail = Normalise(request.EpisodeDetailRows, []);
         var episodeActions = Normalise(request.EpisodeActions, CanonicalEpisodeActions);
-        var openCheckpoint = request.OpenCheckpointTarget?.Trim() ?? string.Empty;
+        var checkpointTarget = request.OpenCheckpointTarget?.Trim() ?? string.Empty;
+        var checkpointAvailable = episodeId.Length > 0 &&
+            episodes.Any(row => row.Split('|').ElementAtOrDefault(1)?.Trim() == episodeId) &&
+            episodeDetail.Contains($"Episode: {episodeId}") &&
+            episodeDetail.Contains($"Checkpoint: {checkpointTarget}") &&
+            run?.Checkpoints.Any(item => item.CheckpointId == checkpointTarget) == true;
+        var openCheckpoint = checkpointAvailable ? checkpointTarget : string.Empty;
         var provenanceDrawer = request.ProvenanceDrawer?.Trim() ?? string.Empty;
-        var provenanceFields = Normalise(request.ProvenanceFields, CanonicalProvenance);
-        var backgroundEvidence = Normalise(request.BackgroundEvidenceFields, CanonicalBackgroundEvidence);
+        var provenanceFields = Normalise(request.ProvenanceFields, []);
+        var backgroundEvidence = Normalise(request.BackgroundEvidenceFields, []);
         var throughput = request.ThroughputPresentation?.Trim() ?? string.Empty;
 
         var aloraText = "ALORA profiles actual routed-expert use, allocates LoRA parameters to the selected experts, and trains those adapters while keeping the base, router and shared experts frozen. The package retains source-bound profiles, measured optimizer changes and recoverable checkpoints. ALORA here is the project's selected-expert mechanism; PEFT's invocation-token activated LoRA (aLoRA) is a separate feature.";
-        var section = runId.Length > 0 && workflow.Length > 0 && stages.Count > 0;
-        var aloraOk = request.AloraDefinitionVerbatimRetained && alora == aloraText &&
-            request.AloraReusesVerifiedEnvironmentInterpreterDependenciesKernelsCompatibilityConfigAdapters &&
+        var section = run is not null && workflow.Length > 0 && stages.Count > 0;
+        var verifiedEnvironment = string.Equals(run?.Method, "ALORA", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(plan?.BackendEnvironmentRef);
+        var aloraOk = request.AloraDefinitionVerbatimRetained && alora == aloraText && verifiedEnvironment &&
             request.BackendCapabilitiesModularContract;
         var progress = request.StartRequiresValidSavedTargetDataMethodRewardEvaluation &&
             request.AdmissionCreatesOneRunFrozenSetupRevisionTargetBaseAdapterReviewerDatasetRewardEvaluationPromotionBaseline &&
@@ -97,8 +126,8 @@ public sealed class TrainRunService : ITrainRunService
             request.SingleCoherentTrainWorkflowNoManualTerminalAdministration &&
             stages.SequenceEqual(CanonicalStages, StringComparer.Ordinal) &&
             currentState.Length > 0 && setupRevision.Length > 0 &&
-            recorded.Count > 0 && pending.Count > 0 && recorded.Count + pending.Count == stages.Count &&
-            captured.Count > 0 && runActions.Count > 0 && history.Count > 0 &&
+            recorded.Count > 0 && !recorded.Intersect(pending).Any() &&
+            captured.Length > 0 && runActions.Count > 0 && history.Count > 0 &&
             mentor.SequenceEqual(CanonicalMentor, StringComparer.Ordinal) &&
             runActions.Contains("Pause", StringComparer.Ordinal) &&
             runActions.Contains("Cancel run", StringComparer.Ordinal) &&
@@ -113,7 +142,7 @@ public sealed class TrainRunService : ITrainRunService
             request.SupervisorCheckpointsUnloadsInferenceMonitorsLogsDetectsAndRestoresRespectingSuspension &&
             request.CandidateEvaluationPromotionSubjectToIndependentGates &&
             leftStages.SequenceEqual(CanonicalStages, StringComparer.Ordinal) &&
-            boundary.Length > 0 && leftActions.Count >= 3 && rightFields.Count >= 5 &&
+            boundary.Length > 0 && leftActions.Count >= 3 && rightFields.Length >= 5 &&
             rightActions.Count >= 2 && states.SequenceEqual(CanonicalStates, StringComparer.Ordinal) &&
             states.Contains(currentRunState, StringComparer.Ordinal);
         var episode = request.EpisodeListLeftDetailRightStackedNarrowWithAccentSelectedRow &&
@@ -124,10 +153,11 @@ public sealed class TrainRunService : ITrainRunService
             request.SelectingAnotherEpisodeDoesNotRewriteRunOrSourceScope &&
             episodes.Count > 0 && episodeId.Length > 0 && episodeTitle.Length > 0 && episodeState.Length > 0 &&
             episodeDetail.Count >= 6 &&
-            episodeDetail.Any(row => row.Contains("Partition: Train", StringComparison.Ordinal)) &&
+            episodeDetail.Any(row => row.Contains("Partition:", StringComparison.Ordinal)) &&
             episodeActions.SequenceEqual(CanonicalEpisodeActions, StringComparer.Ordinal) &&
             openCheckpoint.Length > 0 && provenanceDrawer.Length > 0 && provenanceFields.Count >= 6;
-        var background = request.BackgroundLearningEnabledAndAdmitted &&
+        var background = run?.State == "running" && !string.IsNullOrWhiteSpace(plan?.BackgroundAdmissionRef) &&
+            request.BackgroundLearningEnabledAndAdmitted &&
             request.BackgroundUsesSharedComputeIdleCapacityQualifiedBackendPolicyPermissions &&
             request.ForegroundDemandReservationsNotGpuUtilisationAloneDetermineEligibility &&
             request.SharedControllerCoordinatesTrainAndDulche &&
@@ -143,7 +173,7 @@ public sealed class TrainRunService : ITrainRunService
             request.RunHistoryRecordsActualCountsUpdatesCheckpointsInterruptsLatencyRecoveryEvaluation &&
             request.FailedHandoverRemainsBlockedRecoverableWithConcreteReason &&
             !request.ResourceGuardsBypassed;
-        var evidence = request.ThroughputRetainsModelAdapterWorkloadSettingsHardware &&
+        var evidence = background && request.ThroughputRetainsModelAdapterWorkloadSettingsHardware &&
             request.TrainingQualityAssessedOnMatchedHeldOutTasksBaselineNotLossAlone &&
             request.UserCanStopBackgroundLearningWithoutLosingAcceptedCheckpoints &&
             !request.BackgroundWorkPreventsInteractiveForegroundUseOrQualification &&
@@ -152,7 +182,7 @@ public sealed class TrainRunService : ITrainRunService
             throughput.Contains("Validated examples per hour", StringComparison.OrdinalIgnoreCase) &&
             throughput.Contains("separately", StringComparison.OrdinalIgnoreCase);
 
-        return Task.FromResult(new TrainRunView(
+        return new TrainRunView(
             SectionHeading: "Train run, recovery and background learning",
             Action: action,
             RunId: runId,
@@ -181,7 +211,7 @@ public sealed class TrainRunService : ITrainRunService
             AloraDefinitionVerbatimRetained: request.AloraDefinitionVerbatimRetained,
             AloraDefinition: alora,
             AloraReusesVerifiedEnvironmentInterpreterDependenciesKernelsCompatibilityConfigAdapters:
-                request.AloraReusesVerifiedEnvironmentInterpreterDependenciesKernelsCompatibilityConfigAdapters,
+                verifiedEnvironment,
             BackendCapabilitiesModularContract: request.BackendCapabilitiesModularContract,
             RecoveryLeftStages: leftStages,
             RecoveryBoundaryExplanation: boundary,
@@ -227,7 +257,7 @@ public sealed class TrainRunService : ITrainRunService
             ProvenanceFields: provenanceFields,
             SelectingAnotherEpisodeDoesNotRewriteRunOrSourceScope:
                 request.SelectingAnotherEpisodeDoesNotRewriteRunOrSourceScope,
-            BackgroundLearningEnabledAndAdmitted: request.BackgroundLearningEnabledAndAdmitted,
+            BackgroundLearningEnabledAndAdmitted: background,
             BackgroundUsesSharedComputeIdleCapacityQualifiedBackendPolicyPermissions:
                 request.BackgroundUsesSharedComputeIdleCapacityQualifiedBackendPolicyPermissions,
             ForegroundDemandReservationsNotGpuUtilisationAloneDetermineEligibility:
@@ -278,10 +308,19 @@ public sealed class TrainRunService : ITrainRunService
             EpisodeListDetailMissingRowsHeldOutConflatedActionsMissingCheckpointSubstitutesProvenanceIncompleteOrRewritesRun: false,
             BackgroundUsesUtilisationAloneControllerOwnsGpuNoFenceNoSealClaimsVramFreeServesMutableWeightsNoRevalidateMissingChecksOrHidesFailure: false,
             BackgroundEvidenceConflatesRawValidatedThroughputMissesContextLossAloneClaimsQualityStopLosesCheckpointsOrBlocksForeground: false,
-            Message: $"Train run/recovery ({runId} '{workflow}' state '{currentState}' setup '{setupRevision}'): stages [{string.Join(", ", stages)}] recorded [{string.Join(", ", recorded)}] pending [{string.Join(", ", pending)}] captured [{string.Join(" | ", captured)}] actions [{string.Join(", ", runActions)}] history [{string.Join(" | ", history)}] admission frozen/start valid={request.StartRequiresValidSavedTargetDataMethodRewardEvaluation} capture={request.AdmissionCreatesOneRunFrozenSetupRevisionTargetBaseAdapterReviewerDatasetRewardEvaluationPromotionBaseline} unchanged={request.CapturedConfigurationUnchangedByFutureSetupEdits} candidate only={request.TrainingCompletionOnlyProducesCandidateCheckpointNotIndependentEvaluationOrServing} terminal new/retain={request.TerminalRunOffersStartNewRunBesideReviewFutureSetupAndRetainsPreviousRun} mentor [{string.Join(", ", mentor)}] single workflow/no terminal admin={request.SingleCoherentTrainWorkflowNoManualTerminalAdministration}. ALORA verbatim={request.AloraDefinitionVerbatimRetained} matching={alora == aloraText} reuses verified env={request.AloraReusesVerifiedEnvironmentInterpreterDependenciesKernelsCompatibilityConfigAdapters} modular backend={request.BackendCapabilitiesModularContract}. Recovery stages [{string.Join(", ", leftStages)}] boundary '{boundary}' actions [{string.Join(", ", leftActions)}] right [{string.Join(" | ", rightFields)}] right actions [{string.Join(", ", rightActions)}] states [{string.Join(", ", states)}]='{currentRunState}' foreground safe boundary={request.ForegroundWorkStopsNewAdmissionReachesSafeBoundaryReleasesResourcesKeepingInference} recovery distinctions={request.RecoveryDistinguishesExactContinuationVerifiedCheckpointRestart} incomplete discarded={request.InterruptedIncompleteUpdateDiscardedNotDescribedAsSuccessfulCheckpoint} resume revalidates={request.ResumeRevalidatesCapturedDataAndBackendCompatibility} revoked blocked/recoverable={request.RevokedOrChangedScopeBlockedWithRecoverableCheckpointNotReplacedByCurrentSettings} dreaming idle/disable retaining={request.DreamingResumesThroughIdleEligibilityAndDisableRetainsStopWithoutDelete} history reason={request.RunHistoryPreservesSequenceAndReason} supervisor={request.SupervisorCheckpointsUnloadsInferenceMonitorsLogsDetectsAndRestoresRespectingSuspension} independent gates={request.CandidateEvaluationPromotionSubjectToIndependentGates}. Episodes [{string.Join(" | ", episodes)}] selected '{episodeId}' title '{episodeTitle}' state '{episodeState}' detail [{string.Join(" | ", episodeDetail)}] list/detail stack={request.EpisodeListLeftDetailRightStackedNarrowWithAccentSelectedRow} rows={request.EpisodeDetailShowsTitleAndLabelValueRows} train/held-out distinct={request.TrainingAndHeldOutDistinguishable} marks held-out training={request.AdvancingTrainingMarksHeldOutAsTrainingOrIndependentSuccess} actions [{string.Join(", ", episodeActions)}] open checkpoint '{openCheckpoint}' exact/no substitute={request.OpenCheckpointSelectsExactReferenceOrShowsUnavailableNoSubstitute} provenance '{provenanceDrawer}' fields [{string.Join(" | ", provenanceFields)}] selection no rewrite={request.SelectingAnotherEpisodeDoesNotRewriteRunOrSourceScope}. Background enabled={request.BackgroundLearningEnabledAndAdmitted} shared compute={request.BackgroundUsesSharedComputeIdleCapacityQualifiedBackendPolicyPermissions} demand/reservations={request.ForegroundDemandReservationsNotGpuUtilisationAloneDetermineEligibility} shared controller={request.SharedControllerCoordinatesTrainAndDulche} shared compute fence={request.SharedComputeOwnsAtomicFencingOfCapacityAdmission} controller owns gpu={request.ControllerReservesOrReleasesGpuIndependently} yield boundary={request.GenerationYieldsAtSafeSampleBoundary} seal/release={request.TrainingCheckpointSealsOptimizerRngSamplerWhereSupportedAndReleasesBeforeForeground} suspending not vram free={request.SuspendingProcessNotClaimedAsVramFree} pinned sealed serving={request.ForegroundLoadsLatestQualifiedSealedCheckpointPinnedNeverMutableWeightsOrSilentPromotion} resume after foreground={request.AfterForegroundDrainsResumesRetainedRunRevalidatingAdmissionSafetyLimitsStopsHolds} windows/deadlines={request.UserWindowsAndDeadlinesEnforcedLocallyWithTimeToSeal} generated validation={request.GeneratedDataRequiresIndependentValidationProvenanceDedupHeldOutChecks} history counts={request.RunHistoryRecordsActualCountsUpdatesCheckpointsInterruptsLatencyRecoveryEvaluation} failed handover blocked={request.FailedHandoverRemainsBlockedRecoverableWithConcreteReason} guards bypassed={request.ResourceGuardsBypassed}. Evidence fields [{string.Join(" | ", backgroundEvidence)}] throughput '{throughput}' context retained={request.ThroughputRetainsModelAdapterWorkloadSettingsHardware} held-out quality={request.TrainingQualityAssessedOnMatchedHeldOutTasksBaselineNotLossAlone} stop no loss={request.UserCanStopBackgroundLearningWithoutLosingAcceptedCheckpoints} blocks foreground/qualification={request.BackgroundWorkPreventsInteractiveForegroundUseOrQualification}. Validation certified; missing safeguards remain false.",
-            DateTimeOffset.UtcNow));
+            Message: action == "OpenCheckpoint" && !checkpointAvailable
+                ? "The checkpoint referenced by this episode is unavailable."
+                : currentState,
+            DateTimeOffset.UtcNow,
+            CanRequestStart: run?.State == "admitted",
+            CanEvaluate: latest is not null && run?.State is "running" or "evaluated" or "qualified" or "rolled-back",
+            CanPromote: latest is not null && run is { Promoted: false, ServingQualified: true, Evaluation.Passed: true },
+            CanOpenCheckpoint: checkpointAvailable,
+            CanRequestPause: canPause,
+            CanRequestResume: canResume,
+            CanRequestCancel: canCancel);
     }
 
     private static List<string> Normalise(IReadOnlyList<string>? values, string[] fallback) =>
-        (values ?? fallback).Select(value => value.Trim()).Where(value => value.Length > 0).ToList();
+        (values ?? fallback).Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value.Trim()).ToList();
 }

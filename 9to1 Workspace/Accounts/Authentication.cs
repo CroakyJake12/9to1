@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 
 namespace NineToOne.Accounts;
 
@@ -25,12 +24,23 @@ public sealed class CakeIdentityService
         this.registeredClients = registeredClients;
         Directory.CreateDirectory(Path.GetDirectoryName(this.statePath)!);
     }
+    // Redemption can occur in a different service instance after a registration change.
+    // Both checks compare the exact registered strings even for case-insensitive collections.
+    private bool Registered(string clientID, string redirectURI) =>
+        !string.IsNullOrWhiteSpace(clientID) && !string.IsNullOrWhiteSpace(redirectURI) &&
+        registeredClients.TryGetValue(clientID, out var redirects) &&
+        registeredClients.Keys.Contains(clientID, StringComparer.Ordinal) &&
+        redirects.Contains(redirectURI, StringComparer.Ordinal);
+
+    private static bool EncodedValue(string? value) =>
+        value is { Length: 43 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
     public string AuthorizeAuthenticatedAccount(CakeProfile profile, string clientID, string redirectURI, string challenge)
     {
-        if(profile is null||profile.AccountID==Guid.Empty||string.IsNullOrWhiteSpace(profile.DisplayName))throw new ArgumentException("invalid_trusted_profile");
-        if (!registeredClients.TryGetValue(clientID, out var redirects) || !redirects.Contains(redirectURI))
-            throw new UnauthorizedAccessException("unregistered_redirect");
-        if (challenge.Length != 43 || challenge.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_'))
+        if (profile is null || profile.AccountID == Guid.Empty || string.IsNullOrWhiteSpace(profile.DisplayName) ||
+            profile.DisplayName.Any(char.IsControl)) throw new ArgumentException("invalid_trusted_profile");
+        if (!Registered(clientID, redirectURI)) throw new UnauthorizedAccessException("unregistered_redirect");
+        if (!EncodedValue(challenge))
             throw new ArgumentException("invalid_s256_challenge");
         lock (gate)
         {
@@ -46,14 +56,18 @@ public sealed class CakeIdentityService
     }
     public IssuedSession Exchange(string code, string clientID, string redirectURI, string verifier, string deviceName)
     {
-        if (verifier.Length is < 43 or > 128 || verifier.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '.' and not '_' and not '~'))
+        if (verifier is not { Length: >= 43 and <= 128 } || verifier.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '.' and not '_' and not '~'))
             throw new UnauthorizedAccessException("invalid_verifier");
-        if (string.IsNullOrWhiteSpace(deviceName) || deviceName.Length > 120) throw new ArgumentException("invalid_device");
+        if (!EncodedValue(code) || !Registered(clientID, redirectURI))
+            throw new UnauthorizedAccessException("invalid_authorization_code");
+        if (string.IsNullOrWhiteSpace(deviceName) || deviceName.Length > 120 || deviceName.Any(char.IsControl))
+            throw new ArgumentException("invalid_device");
         lock (gate)
         {
             using var lease = DurableState.Acquire(statePath);
             var state = Read();
-            var candidate = state.Codes.SingleOrDefault(c => FixedEquals(c.CodeHash, Hash(code)));
+            var codeHash = Hash(code);
+            var candidate = state.Codes.SingleOrDefault(c => FixedEquals(c.CodeHash, codeHash));
             if (candidate is null || candidate.ExpiresAt <= DateTimeOffset.UtcNow || candidate.ClientID != clientID ||
                 candidate.RedirectURI != redirectURI || !FixedEquals(candidate.Challenge, Challenge(verifier)))
                 throw new UnauthorizedAccessException("invalid_authorization_code");
@@ -73,9 +87,9 @@ public sealed class CakeIdentityService
     }
     private static CakeSession AuthenticateCurrent(AuthenticationState state,string token)
     {
-        if(string.IsNullOrWhiteSpace(token))throw new UnauthorizedAccessException("invalid_session");
+        if (!EncodedValue(token)) throw new UnauthorizedAccessException("invalid_session");
         var hashed=Hash(token);var now=DateTimeOffset.UtcNow;
-        return state.Sessions.SingleOrDefault(s=>s.RevokedAt is null&&s.ExpiresAt>now&&FixedEquals(s.AccessTokenHash,hashed))
+        return state.Sessions.SingleOrDefault(s=>s.RevokedAt is null&&s.CreatedAt<=now&&s.ExpiresAt>now&&FixedEquals(s.AccessTokenHash,hashed))
             ??throw new UnauthorizedAccessException("invalid_session");
     }
     public CakeProfile GetCurrent(string token)
@@ -87,7 +101,7 @@ public sealed class CakeIdentityService
         lock(gate)
         {
             using var lease=DurableState.Acquire(statePath);var state=Read();var session=AuthenticateCurrent(state,token);var now=DateTimeOffset.UtcNow;
-            return state.Sessions.Where(s=>s.AccountID==session.AccountID&&s.RevokedAt is null&&s.ExpiresAt>now).Select(s=>s with{AccessTokenHash=""}).ToArray();
+            return state.Sessions.Where(s=>s.AccountID==session.AccountID&&s.RevokedAt is null&&s.CreatedAt<=now&&s.ExpiresAt>now).Select(s=>s with{AccessTokenHash=""}).ToArray();
         }
     }
     public void RevokeSession(string token,Guid sessionID)=>Revoke(token,sessionID,false);
@@ -113,14 +127,13 @@ public sealed class CakeIdentityService
     private AuthenticationState Read()
     {
         var state=File.Exists(statePath)?DurableState.Read<AuthenticationState>(statePath):new([],[],[]);
-        bool HashValue(string? value)=>value is {Length:43}&&value.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_');
         if(state.Profiles is null||state.Sessions is null||state.Codes is null||
             state.Profiles.Any(p=>p is null||p.AccountID==Guid.Empty||string.IsNullOrWhiteSpace(p.DisplayName))||
             state.Profiles.Select(p=>p.AccountID).Distinct().Count()!=state.Profiles.Count||
             state.Sessions.Any(s=>s is null||s.SessionID==Guid.Empty||!state.Profiles.Any(p=>p.AccountID==s.AccountID)||string.IsNullOrWhiteSpace(s.DeviceName)||s.DeviceName.Length>120||
-                s.CreatedAt==default||s.ExpiresAt<=s.CreatedAt||!HashValue(s.AccessTokenHash)||s.RegisteredClientID is not null&&string.IsNullOrWhiteSpace(s.RegisteredClientID))||
+                s.CreatedAt==default||s.ExpiresAt<=s.CreatedAt||!EncodedValue(s.AccessTokenHash)||s.RegisteredClientID is not null&&string.IsNullOrWhiteSpace(s.RegisteredClientID))||
             state.Sessions.Select(s=>s.SessionID).Distinct().Count()!=state.Sessions.Count||state.Sessions.Select(s=>s.AccessTokenHash).Distinct(StringComparer.Ordinal).Count()!=state.Sessions.Count||
-            state.Codes.Any(c=>c is null||!state.Profiles.Any(p=>p.AccountID==c.AccountID)||!HashValue(c.CodeHash)||!HashValue(c.Challenge)||string.IsNullOrWhiteSpace(c.ClientID)||string.IsNullOrWhiteSpace(c.RedirectURI)||c.ExpiresAt==default)||
+            state.Codes.Any(c=>c is null||!state.Profiles.Any(p=>p.AccountID==c.AccountID)||!EncodedValue(c.CodeHash)||!EncodedValue(c.Challenge)||string.IsNullOrWhiteSpace(c.ClientID)||string.IsNullOrWhiteSpace(c.RedirectURI)||c.ExpiresAt==default)||
             state.Codes.Select(c=>c.CodeHash).Distinct(StringComparer.Ordinal).Count()!=state.Codes.Count)
             throw new InvalidDataException("invalid_identity_state");
         return state;

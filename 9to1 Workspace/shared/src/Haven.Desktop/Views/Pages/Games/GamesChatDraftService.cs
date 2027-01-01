@@ -8,7 +8,7 @@ namespace Haven.Desktop.Views.Pages.Games;
 
 /// <summary>The exact Games source snapshot selected for an explicit, unsent help request.
 /// This carries context only; neither its paths nor its baseline hash grant file access.</summary>
-internal sealed record GodotHelpRequest(string ProjectRoot, string ProjectName, string RelativePath,
+internal sealed record GamesSourceHelpRequest(string ProjectRoot, string ProjectName, string RelativePath,
     string BaselineSha256, string SourceText, bool HasUnsavedChanges, long SourceRevision,
     string? Diagnostics = null);
 
@@ -22,12 +22,12 @@ internal sealed class GamesChatDraftService
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly IConversationProductionRepository _conversations;
     private readonly SpaceRegistry _spaces;
-    private readonly Func<GodotHelpRequest, CancellationToken, Task> _admit;
+    private readonly Func<GamesSourceHelpRequest, CancellationToken, Task> _admit;
     private readonly SemaphoreSlim _serial = new(1, 1);
-    private (GodotHelpRequest Request, string Route)? _prepared;
+    private (GamesSourceHelpRequest Request, string Route)? _prepared;
 
     internal GamesChatDraftService(IConversationProductionRepository conversations, SpaceRegistry spaces,
-        Func<GodotHelpRequest, CancellationToken, Task> admit)
+        Func<GamesSourceHelpRequest, CancellationToken, Task> admit)
     {
         _conversations = conversations ?? throw new ArgumentNullException(nameof(conversations));
         _spaces = spaces ?? throw new ArgumentNullException(nameof(spaces));
@@ -36,7 +36,7 @@ internal sealed class GamesChatDraftService
 
     internal bool IsAvailable => _conversations.SupportsUnsentChatDraft;
 
-    internal async Task<string> PrepareAsync(GodotHelpRequest request, CancellationToken token)
+    internal async Task<string> PrepareAsync(GamesSourceHelpRequest request, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(request);
         token.ThrowIfCancellationRequested();
@@ -95,13 +95,12 @@ internal sealed class GamesChatDraftService
             throw new UnauthorizedAccessException("The built-in Chat Space is unavailable. Your Games source is preserved.");
     }
 
-    private static string BuildPrompt(GodotHelpRequest request)
+    private static string BuildPrompt(GamesSourceHelpRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.ProjectRoot) || request.ProjectRoot.Length > 4096 ||
             !Path.IsPathFullyQualified(request.ProjectRoot) || string.IsNullOrWhiteSpace(request.ProjectName) ||
             request.ProjectName.Length > 1024 || string.IsNullOrWhiteSpace(request.RelativePath) ||
-            request.RelativePath.Length > 4096 || Path.IsPathRooted(request.RelativePath) ||
-            request.RelativePath.Contains('\\') || request.RelativePath.Split('/').Any(part => part is "" or "." or "..") ||
+            !Haven.Application.Games.GamesCanonicalFormat.IsProjectRelativePath(request.RelativePath) ||
             request.SourceRevision < 0 || request.BaselineSha256 is not { Length: 64 } ||
             !request.BaselineSha256.All(Uri.IsHexDigit))
             throw new InvalidDataException("The selected Games source snapshot is invalid. Reopen the source before requesting help.");
@@ -128,7 +127,7 @@ internal sealed class GamesChatDraftService
             .AppendLine()
             .AppendLine("Source snapshot:");
         AppendFenced(prompt, request.SourceText, Path.GetExtension(request.RelativePath).ToLowerInvariant() switch
-        { ".gd" => "gdscript", ".cs" => "csharp", ".json" => "json", _ => "text" });
+        { ".verse" => "verse", ".cs" => "csharp", ".json" => "json", _ => "text" });
         if (!string.IsNullOrEmpty(request.Diagnostics))
         {
             prompt.AppendLine().AppendLine("Captured game diagnostics (reference only):");

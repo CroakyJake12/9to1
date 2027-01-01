@@ -11,6 +11,8 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Haven.Application;
+using HavenOS.Home.Core;
+using HavenOS.Home.NativeUI;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Training;
 
@@ -22,7 +24,104 @@ namespace Haven.Desktop.Tests;
 /// </summary>
 public sealed class TrainWorkspaceTests
 {
+    private const string ParentJob = "11111111111111111111111111111111";
+    private const string ChildJob = "22222222222222222222222222222222";
     private const string Digest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("text")]
+    [InlineData("null-result")]
+    [InlineData("another-setup")]
+    [InlineData("missing-state")]
+    public async Task Incomplete_receipts_do_not_release_the_command_or_show_success(string defect)
+    {
+        using var rig = new Rig();
+        var token = TestContext.Current.CancellationToken;
+        var session = rig.Session();
+        await session.LoadAsync(token);
+        rig.Handler.ReceiptDefect = defect;
+        await Assert.ThrowsAsync<IOException>(() => session.SaveAsync(Setup(), token));
+        var pending = Assert.IsType<TrainPendingCommand>(session.State.Pending);
+        Assert.Null(session.State.ConfirmedSetup);
+        Assert.Null(session.State.LastReceipt);
+        var reopened = rig.Session();
+        await reopened.LoadAsync(token);
+        Assert.Equal(pending, reopened.State.Pending);
+        await Assert.ThrowsAsync<IOException>(() => reopened.ReconcileAsync(token));
+        Assert.Equal(pending, reopened.State.Pending);
+        Assert.Single(rig.Handler.Posts);
+    }
+
+    [Theory]
+    [InlineData("cycles/a/start", "[]", "train-ok")]
+    [InlineData("cycles/a/unknown", "{}", "train-ok")]
+    [InlineData("cycles/_/start", "{}", "unsafe key")]
+    [InlineData("jobs/attempt/resume", "{}", "train-ok")]
+    [InlineData("jobs/attempt/resume", "{\"checkpoint_sha256\":\"" + Digest + "\",\"deadline\":false}", "train-ok")]
+    [InlineData("jobs", "{\"workflow_id\":\"local\",\"workflow_sha256\":\"" + Digest + "\",\"extra\":true}", "train-ok")]
+    [InlineData("objectives/ref/start", "{}", "train-ok")]
+    [InlineData("jobs/wrong id/cancel", "{}", "train-ok")]
+    public async Task Unrecognised_pending_commands_are_preserved_without_replay(string route, string body, string key)
+    {
+        using var rig = new Rig();
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateDirectory(Path.Combine(rig.Root, "Train"));
+        var path = Path.Combine(directory.FullName, "workspace-v1.json");
+        var original = new JsonObject
+        {
+            ["Schema"] = 2, ["Revision"] = 4,
+            ["Pending"] = new JsonObject { ["Route"] = route, ["Body"] = body, ["Key"] = key }
+        }.ToJsonString();
+        await File.WriteAllTextAsync(path, original, token);
+        var session = rig.Session();
+        await Assert.ThrowsAsync<InvalidDataException>(() => session.LoadAsync(token));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.ReconcileAsync(token));
+        Assert.Equal(original, await File.ReadAllTextAsync(path, token));
+        Assert.Empty(rig.Handler.Posts);
+        Assert.Empty(rig.Handler.Gets);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Missing_or_mismatched_fence_cannot_reissue_the_original_start(bool missing)
+    {
+        using var rig = new Rig();
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateDirectory(Path.Combine(rig.Root, "Train"));
+        var path = Path.Combine(directory.FullName, "workspace-v1.json");
+        var pending = new TrainPendingCommand("cycles/a/start", "{}", "train-start");
+        var cancel = new TrainPendingCancellation(new("cycles/a/cancel", "{}", "train-stop"),
+            "cycles", "a", "cycles", "a");
+        var state = new TrainWorkspaceState
+        {
+            Revision = 4, Pending = pending, PendingCancellation = cancel,
+            StopFence = missing ? null : new TrainStopFence(pending.Key, "different-stop")
+        };
+        var original = System.Text.Json.JsonSerializer.Serialize(state);
+        await File.WriteAllTextAsync(path, original, token);
+        await Assert.ThrowsAsync<InvalidDataException>(() => rig.Session().LoadAsync(token));
+        Assert.Equal(original, await File.ReadAllTextAsync(path, token));
+        Assert.Empty(rig.Handler.Posts);
+    }
+
+    [Fact]
+    public async Task Invalid_setup_options_and_oversized_state_do_not_displace_saved_metadata()
+    {
+        var valid = Setup();
+        foreach (var setup in new[] { valid with { Id = "" }, valid with { WorkflowSha256 = "" },
+                     valid with { DeviceIds = null! }, valid with { DeviceIds = [" GPU0"] },
+                     valid with { SavedAt = DateTimeOffset.MaxValue } })
+            Assert.Throws<InvalidDataException>(() => setup.ObjectiveRequest());
+        using var rig = new Rig();
+        var token = TestContext.Current.CancellationToken;
+        var store = new TrainWorkspaceStore(rig.Paths);
+        var before = await store.WriteAsync(new TrainWorkspaceState { SelectedKind = "jobs", SelectedId = "one" }, token);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            store.WriteAsync(before with { LastReceipt = new string('x', 2 * 1024 * 1024) }, token));
+        Assert.Equal(before, await store.ReadAsync(token));
+    }
 
     [Fact]
     public async Task Save_captures_typed_limits_and_does_not_start_preparation_or_training()
@@ -69,6 +168,7 @@ public sealed class TrainWorkspaceTests
         Assert.Single(rig.Handler.Posts);
         Assert.Single(rig.Handler.Objectives);
         Assert.NotNull(reopened.State.LastReceipt);
+        Assert.Equal(reopened.State.Setup!.Id, reopened.State.ConfirmedSetup!.Id);
     }
 
     [Fact]
@@ -247,7 +347,7 @@ public sealed class TrainWorkspaceTests
     }
 
     [Fact]
-    public async Task Known_failure_clears_pending_and_keeps_the_saved_revision_for_repair()
+    public async Task Known_failure_clears_pending_and_keeps_only_a_local_draft_for_repair()
     {
         using var rig = new Rig();
         rig.Handler.FailRequest = "Selected backend cannot enforce the requested power ceiling.";
@@ -259,6 +359,11 @@ public sealed class TrainWorkspaceTests
         Assert.Null(session.State.Pending);
         Assert.Equal(setup.Id, session.State.Setup!.Id);
         Assert.Contains("failed", session.State.LastReceipt!);
+        Assert.Null(session.State.ConfirmedSetup);
+        var reopened = rig.Session();
+        await reopened.LoadAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(setup.Id, reopened.State.Setup!.Id);
+        Assert.Null(reopened.State.ConfirmedSetup);
     }
 
     [Fact]
@@ -289,7 +394,7 @@ public sealed class TrainWorkspaceTests
         var reopened = rig.Session();
         await reopened.LoadAsync(TestContext.Current.CancellationToken);
         Assert.Equal("jobs", reopened.State.SelectedKind);
-        Assert.Equal("resumed-job", reopened.State.SelectedId);
+        Assert.Equal(ChildJob, reopened.State.SelectedId);
         Assert.Null(reopened.State.Pending);
         Assert.True(new FileInfo(Path.Combine(rig.Root, "Train", "workspace-v1.json")).Length < 10000);
         Assert.DoesNotContain("history", reopened.State.LastReceipt!);
@@ -486,6 +591,61 @@ public sealed class TrainWorkspaceTests
     }
 
     [AvaloniaFact]
+    public async Task Rejected_revision_cannot_inherit_the_previous_saved_label_or_start_after_restart()
+    {
+        using var rig = new Rig();
+        var token = TestContext.Current.CancellationToken;
+        var session = rig.Session();
+        await session.LoadAsync(token);
+        var first = Setup();
+        await session.SaveAsync(first, token);
+        Assert.Equal(first.Id, session.State.ConfirmedSetup!.Id);
+        rig.Handler.FailRequest = "Backend cannot enforce the requested limits.";
+        var next = Setup() with { Objective = "Review the selected draft revision." };
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.SaveAsync(next, token));
+        using var page = new TrainPage(rig.Client, rig.Paths);
+        var window = new Window { Width = 1100, Height = 850, Content = page };
+        window.Show();
+        try
+        {
+            await page.ActivateAsync(token);
+            Click(page, "Resume draft");
+            Assert.Equal(next.Objective, Named<TextBox>(page, "Training objective").Text);
+            Click(page, "Resources");
+            Assert.StartsWith("Local draft", Named<TextBlock>(page, "Saved training setup").Text);
+            var start = Named<Button>(page, "Start training workflow");
+            Assert.False(start.IsEnabled);
+            start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => Named<TextBlock>(page, "Train status").Text?.Contains("Save the configuration revision") == true);
+            Assert.Equal(2, rig.Handler.Posts.Count);
+            Assert.DoesNotContain(rig.Handler.Posts, request => request.Path.EndsWith("/start", StringComparison.Ordinal));
+        }
+        finally { page.Deactivate(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Checkpoint_with_no_Home_review_cannot_resume_a_job()
+    {
+        using var rig = new Rig();
+        var token = TestContext.Current.CancellationToken;
+        await new TrainWorkspaceStore(rig.Paths).WriteAsync(new TrainWorkspaceState
+        { SelectedKind = "jobs", SelectedId = ParentJob }, token);
+        using var page = new TrainPage(rig.Client, rig.Paths);
+        var window = new Window { Width = 1100, Height = 850, Content = page };
+        window.Show();
+        try
+        {
+            await page.ActivateAsync(token);
+            Click(page, "View run");
+            Click(page, "Resume from checkpoint");
+            await UntilAsync(() => Named<TextBlock>(page, "Train status").Text?.Contains("original Home window") == true);
+            Assert.Contains("/v1/training/jobs/" + ParentJob + "/checkpoint", rig.Handler.Gets);
+            Assert.Empty(rig.Handler.Posts);
+        }
+        finally { page.Deactivate(); window.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Native_setup_saves_separately_then_start_sends_durable_workflow_intent()
     {
         using var rig = new Rig();
@@ -499,8 +659,8 @@ public sealed class TrainWorkspaceTests
             Assert.Equal("CPU test device · 16384 MiB · 35 °C",
                 Named<ComboBox>(page, "First training device").SelectedItem?.ToString());
             Assert.False(Named<Button>(page, "Start training workflow").IsEnabled);
-            Named<Button>(page, "Save training configuration").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await UntilAsync(() => rig.Handler.Posts.Count == 1 && Named<Button>(page, "Save training configuration").IsEnabled);
+            Named<Button>(page, "Save training setup").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => rig.Handler.Posts.Count == 1 && Named<Button>(page, "Save training setup").IsEnabled);
 
             Assert.Single(rig.Handler.Posts);
             Assert.Equal("/v1/training/objectives", rig.Handler.Posts.Single().Path);
@@ -533,8 +693,8 @@ public sealed class TrainWorkspaceTests
         {
             await page.ActivateAsync(TestContext.Current.CancellationToken);
             FillSetup(page);
-            Named<Button>(page, "Save training configuration").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await UntilAsync(() => rig.Handler.Posts.Count == 1 && Named<Button>(page, "Save training configuration").IsEnabled);
+            Named<Button>(page, "Save training setup").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(() => rig.Handler.Posts.Count == 1 && Named<Button>(page, "Save training setup").IsEnabled);
             var retiredStatus = Named<TextBlock>(page, "Train status");
             Named<Button>(page, "Start training workflow").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await rig.Handler.StartEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
@@ -568,19 +728,36 @@ public sealed class TrainWorkspaceTests
     {
         using var rig = new Rig();
         await new TrainWorkspaceStore(rig.Paths).WriteAsync(new TrainWorkspaceState
-        { SelectedKind = "jobs", SelectedId = "fixture-job" }, TestContext.Current.CancellationToken);
-        var page = new TrainPage(rig.Client, rig.Paths);
+        { SelectedKind = "jobs", SelectedId = ParentJob }, TestContext.Current.CancellationToken);
+        await using var home = new HomeNativeWindowsComposition(
+            new FileHomeCoreStateStore(Path.Combine(rig.Root, "home.json")),
+            new OperatingSystemPrincipalSource(), rig.Paths, new("9to1.home.train.test.v1"),
+            originalActionPolicies: [new TrainWorkflowApproval.Policy()]);
+        await home.StartOriginalAsync();
+        var actor = await home.Profiles.GetCurrentAsync(TestContext.Current.CancellationToken);
+        Assert.NotNull(actor);
+        var approvals = new HomeNativeApprovalWindowOwner(home.Runtime, home.Profiles, home.Permissions);
+        var page = new TrainPage(rig.Client, rig.Paths)
+        {
+            WorkflowApproval = new TrainWorkflowApproval(home, actor, approvals)
+        };
         var window = new Window { Width = 1100, Height = 850, Content = page };
         window.Show();
         try
         {
             await page.ActivateAsync(TestContext.Current.CancellationToken);
-            Named<Button>(page, "Resume training from checkpoint").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Click(page, "View run");
+            Click(page, "Resume from checkpoint");
+            Button? Approval() => window.GetVisualDescendants().OfType<Button>().SingleOrDefault(button =>
+                button.Name == "approval-accept" && button.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+            await UntilAsync(() => Approval() is not null);
+            Assert.Empty(rig.Handler.Posts);
+            Approval()!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(() => rig.Handler.Posts.Count == 1 && Named<TextBlock>(page, "Train status").Text!.Contains("accepted"));
             var resume = Assert.Single(rig.Handler.Posts);
-            Assert.Equal("/v1/training/jobs/fixture-job/resume", resume.Path);
+            Assert.Equal("/v1/training/jobs/" + ParentJob + "/resume", resume.Path);
             Assert.Equal(Digest, resume.Body["checkpoint_sha256"]!.ToString());
-            Assert.Contains("/v1/training/jobs/fixture-job/checkpoint", rig.Handler.Gets);
+            Assert.Contains("/v1/training/jobs/" + ParentJob + "/checkpoint", rig.Handler.Gets);
             page.Dispose();
             Assert.DoesNotContain(rig.Handler.Posts, x => x.Path.EndsWith("/pause") || x.Path.EndsWith("/cancel"));
         }
@@ -603,7 +780,7 @@ public sealed class TrainWorkspaceTests
         {
             await page.ActivateAsync(TestContext.Current.CancellationToken);
             Assert.True(Named<Button>(page, "Resume training from checkpoint").IsEnabled);
-            Click(page, "Run");
+            Click(page, "View run");
             window.UpdateLayout();
             Assert.Contains(Named<TextBlock>(page, "Training run progress"), page.GetVisualDescendants());
             Assert.Contains("Attempt's recorded phase: failed", Named<TextBlock>(page, "Training run progress").Text);
@@ -642,10 +819,10 @@ public sealed class TrainWorkspaceTests
         try
         {
             await page.ActivateAsync(TestContext.Current.CancellationToken);
-            var runs = Named<ComboBox>(page, "Saved training objectives and runs");
+            var runs = Named<ComboBox>(page, "Open a saved objective or run");
             Assert.True(runs.IsEnabled);
             Assert.False(Named<Button>(page, "Start training workflow").IsEnabled);
-            runs.SelectedItem = runs.ItemsSource!.Cast<object>().Single(x => x.ToString()!.EndsWith("fixture-job-b", StringComparison.Ordinal));
+            runs.SelectedItem = runs.ItemsSource!.Cast<object>().Single(x => x.ToString()!.StartsWith("other-workflow", StringComparison.Ordinal));
             await UntilAsync(() => Named<Button>(page, "Cancel training run").IsEnabled);
             Assert.Contains("/v1/training/cycles/fixture-cycle-b", rig.Handler.Gets);
 
@@ -726,11 +903,13 @@ public sealed class TrainWorkspaceTests
                 await other.WriteAsync(state, TestContext.Current.CancellationToken);
             }
             else rig.Handler.FailSecondJobRead = true;
-            var runs = Named<ComboBox>(page, "Saved training objectives and runs");
-            runs.SelectedItem = runs.ItemsSource!.Cast<object>().Single(x => x.ToString()!.EndsWith("fixture-job-b", StringComparison.Ordinal));
+            var runs = Named<ComboBox>(page, "Open a saved objective or run");
+            runs.SelectedItem = runs.ItemsSource!.Cast<object>().Single(x => x.ToString()!.StartsWith("other-workflow", StringComparison.Ordinal));
             await UntilAsync(() => Named<TextBlock>(page, "Train status").Text?.Contains(
                 persistenceFailure ? "another window" : "503", StringComparison.Ordinal) == true);
 
+            Assert.False(Named<Button>(page, "Cancel training run").IsEnabled);
+            Click(page, "View run");
             Assert.Contains("fixture-job-b", page.GetVisualDescendants().OfType<TextBlock>()
                 .Single(x => x.Name == "train-run-identity" || x.Text?.Contains("jobs · fixture-job-b", StringComparison.Ordinal) == true).Text);
             Assert.False(Named<Button>(page, "Cancel training run").IsEnabled);
@@ -744,7 +923,7 @@ public sealed class TrainWorkspaceTests
     }
 
     [AvaloniaFact]
-    public async Task Native_layout_stacks_the_Atlas_setup_cards_on_narrow_windows()
+    public async Task Native_layout_stacks_the_resource_columns_on_narrow_windows()
     {
         using var rig = new Rig();
         using var page = new TrainPage(rig.Client, rig.Paths);
@@ -753,10 +932,11 @@ public sealed class TrainWorkspaceTests
         try
         {
             await page.ActivateAsync(TestContext.Current.CancellationToken);
-            Click(page, "Setup");
+            Click(page, "New setup");
+            Click(page, "Resources");
             window.UpdateLayout();
-            var target = page.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Text == "Target & independent review");
-            var data = page.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Text == "Eligible data");
+            var target = page.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Text == "First device");
+            var data = page.GetVisualDescendants().OfType<TextBlock>().Single(x => x.Text == "Second device · optional");
             var wideTarget = target.TranslatePoint(default, page)!.Value;
             var wideData = data.TranslatePoint(default, page)!.Value;
             Assert.True(wideData.X > wideTarget.X + 100);
@@ -769,8 +949,9 @@ public sealed class TrainWorkspaceTests
             var narrowData = data.TranslatePoint(default, page)!.Value;
             Assert.InRange(Math.Abs(narrowData.X - narrowTarget.X), 0, 3);
             Assert.True(narrowData.Y > narrowTarget.Y + 100);
-            Assert.Equal(7, page.GetVisualDescendants().OfType<Button>().Count(x =>
-                new[] { "Overview", "Setup", "Run", "Episodes", "Candidate", "Checkpoints", "Preferences" }.Contains(x.Content?.ToString())));
+            foreach (var step in new[] { "Goal", "Models", "Data", "Resources" })
+                Assert.Single(page.GetVisualDescendants().OfType<Button>(),
+                    button => button.IsEffectivelyVisible && button.Content?.ToString() == step);
         }
         finally { page.Deactivate(); window.Close(); }
     }
@@ -798,15 +979,18 @@ public sealed class TrainWorkspaceTests
 
     private static void FillSetup(Control page)
     {
-        Click(page, "Setup");
+        Click(page, "New setup");
         Named<TextBox>(page, "Training objective").Text = "Teach precise software change reviews";
         Named<TextBox>(page, "Training instructions").Text = "Use independent held-out evidence and preserve source data.";
-        Named<TextBox>(page, "Training constraints").Text = "Use the selected device within all declared hard limits.";
+        Click(page, "Choose models");
         Named<ComboBox>(page, "Training mentor model").SelectedIndex = 0;
         Named<ComboBox>(page, "Training target").SelectedIndex = 2;
         Named<ComboBox>(page, "Independent training review model").SelectedIndex = 1;
         Named<ComboBox>(page, "Training backend").SelectedIndex = 0;
         Named<ComboBox>(page, "Registered training workflow").SelectedIndex = 0;
+        Click(page, "Add examples");
+        Named<TextBox>(page, "Training constraints").Text = "Use the selected device within all declared hard limits.";
+        Click(page, "Set limits");
         Named<ComboBox>(page, "First training device").SelectedIndex = 0;
     }
 
@@ -826,9 +1010,15 @@ public sealed class TrainWorkspaceTests
     private static T Named<T>(Control root, string name) where T : Control =>
         AuthoredCuiControls.Enumerate(root).OfType<T>().Single(x => AutomationProperties.GetName(x) == name);
 
-    private static void Click(Control root, string content) =>
-        root.GetVisualDescendants().OfType<Button>().Single(x => x.Content?.ToString() == content)
-            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    private static void Click(Control root, string content)
+    {
+        root.UpdateLayout();
+        var button = Assert.Single(root.GetVisualDescendants().OfType<Button>(),
+            x => x.IsEffectivelyVisible && x.Content?.ToString() == content);
+        Assert.True(button.IsEffectivelyEnabled);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        root.UpdateLayout();
+    }
 
     private static async Task UntilAsync(Func<bool> condition)
     {
@@ -872,7 +1062,7 @@ public sealed class TrainWorkspaceTests
         public ConcurrentDictionary<string, JsonNode> Objectives { get; } = new();
         private readonly ConcurrentDictionary<string, string> _receipts = new();
         public bool LosePostReply, ReceiptsUnavailable, OmitReceipt, UnknownOutcome, WrongReceiptIdentity, LargeResultHistory, OwnerSelectionFixture, FailSecondJobRead;
-        public string? FailRequest;
+        public string? FailRequest, ReceiptDefect;
         public string OwnerJobPhase = "paused", CyclePhase = "paused";
         public TaskCompletionSource? StatusGate, StartGate;
         public TaskCompletionSource StartEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -907,7 +1097,7 @@ public sealed class TrainWorkspaceTests
                     CyclePhase = "plan";
                     result = new JsonObject { ["id"] = path.Split('/')[4], ["phase"] = CyclePhase, ["requested_action"] = "resume" };
                 }
-                else if (path.EndsWith("/resume")) result = new JsonObject { ["id"] = "resumed-job", ["phase"] = "queued" };
+                else if (path.EndsWith("/resume")) result = new JsonObject { ["id"] = ChildJob, ["phase"] = "queued" };
                 else if (path.EndsWith("/cancel"))
                 {
                     var id = path.Split('/')[4];
@@ -934,6 +1124,11 @@ public sealed class TrainWorkspaceTests
                     ["outcome_unknown"] = UnknownOutcome, ["result"] = result,
                     ["error"] = FailRequest ?? (UnknownOutcome ? "Dispatch result unknown." : null)
                 };
+                if (ReceiptDefect == "missing") receipt.Remove("outcome_unknown");
+                if (ReceiptDefect == "text") receipt["outcome_unknown"] = "false";
+                if (ReceiptDefect == "null-result") receipt["result"] = null;
+                if (ReceiptDefect == "another-setup") result["id"] = "different";
+                if (ReceiptDefect == "missing-state") result.AsObject().Remove("state");
                 if (!OmitReceipt) _receipts[rid] = receipt.ToJsonString();
                 if (StartGate is not null && path.Contains("/objectives/") && path.EndsWith("/start"))
                 {
@@ -962,6 +1157,21 @@ public sealed class TrainWorkspaceTests
             if (path == "/v1/training/workflows")
                 return Reply(new JsonObject { ["items"] = new JsonArray(new JsonObject
                 { ["id"] = "fixture-workflow", ["model"] = "target", ["device"] = "GPU-CPU-FIXTURE", ["sha256"] = Digest }) }.ToJsonString());
+            if (path == "/v1/training/workflows/fixture-workflow")
+                return Reply(new JsonObject
+                {
+                    ["digest"] = Digest,
+                    ["manifest"] = new JsonObject
+                    {
+                        ["id"] = "fixture-workflow", ["schema"] = "dulche-independent-workflow-v1",
+                        ["purpose"] = "real_training", ["worker_protocol"] = "checkpoint-yield-v1",
+                        ["device"] = "cpu", ["model"] = "target",
+                        ["limits"] = new JsonObject { ["wall_seconds"] = 600, ["ram_mib"] = 1024 },
+                        ["executable"] = new JsonObject { ["sha256"] = Digest, ["path"] = "/cpu-fixture/worker" },
+                        ["dataset_manifest"] = new JsonObject { ["sha256"] = Digest, ["path"] = "/cpu-fixture/dataset.json" },
+                        ["cwd"] = "/cpu-fixture", ["dataset_root"] = "/cpu-fixture"
+                    }
+                }.ToJsonString());
             if (path == "/v1/training/objectives")
                 return Reply(new JsonObject { ["items"] = new JsonArray(Objectives.Values.Select(x => x.DeepClone()).ToArray()) }.ToJsonString());
             if (path == "/v1/training/cycles") return Reply("""{"items":[]}""");
@@ -974,8 +1184,9 @@ public sealed class TrainWorkspaceTests
             }
             if (path == "/v1/training/jobs")
                 return Reply(OwnerSelectionFixture
-                    ? """{"items":[{"id":"fixture-job","phase":"paused","workflow":"fixture-workflow"},{"id":"fixture-job-b","phase":"paused","workflow":"fixture-workflow"}]}"""
-                    : """{"items":[{"id":"fixture-job","phase":"paused","workflow":"fixture-workflow"}]}""");
+                    ? """{"items":[{"id":"fixture-job","phase":"paused","workflow":"fixture-workflow"},{"id":"fixture-job-b","phase":"paused","workflow":"other-workflow"}]}"""
+                    : new JsonObject { ["items"] = new JsonArray(new JsonObject
+                    { ["id"] = ParentJob, ["phase"] = "paused", ["workflow"] = "fixture-workflow" }) }.ToJsonString());
             if (path.EndsWith("/admission"))
             {
                 var admission = JsonNode.Parse("""{"schema":"train-admission-v1","ready":false,"blockers":["The new-objective corpus is not bound to this historical workflow."],"ticket":null,"cycle_id":null,"automatic_intent":{"state":"blocked"},"hardware_qualified":false}""")!;
@@ -991,12 +1202,13 @@ public sealed class TrainWorkspaceTests
                 return Reply(admission.ToJsonString());
             }
             if (path.EndsWith("/checkpoint"))
-                return Reply(new JsonObject { ["verified_now"] = true, ["checkpoint"] = new JsonObject { ["sha256"] = Digest, ["path"] = "/cpu-fixture/checkpoint" } }.ToJsonString());
+                return Reply(new JsonObject { ["job"] = path.Split('/')[4], ["verified_now"] = true, ["checkpoint"] = new JsonObject { ["sha256"] = Digest, ["path"] = "/cpu-fixture/checkpoint" } }.ToJsonString());
             if (path.StartsWith("/v1/training/jobs/"))
             {
                 if (FailSecondJobRead && path.EndsWith("fixture-job-b"))
                     return Reply("""{"error":"Injected selected-run observation failure."}""", HttpStatusCode.ServiceUnavailable);
-                var job = new JsonObject { ["id"] = path.Split('/').Last(), ["phase"] = path.EndsWith("resumed-job") ? "queued" : OwnerSelectionFixture ? OwnerJobPhase : "paused",
+                var job = new JsonObject { ["id"] = path.Split('/').Last(), ["phase"] = path.EndsWith(ChildJob) ? "queued" : OwnerSelectionFixture ? OwnerJobPhase : "paused",
+                    ["workflow"] = "fixture-workflow", ["workflow_digest"] = Digest,
                     ["checkpoint"] = new JsonObject { ["sha256"] = Digest } };
                 if (OwnerSelectionFixture) job["cycle"] = path.EndsWith("fixture-job-b") ? "fixture-cycle-b" : "fixture-cycle-a";
                 return Reply(job.ToJsonString());

@@ -1,21 +1,35 @@
 using System.Text.Json;
-using Haven.Application;
 using Haven.Application.Play;
-using Haven.Core;
 
 namespace Haven.Core.Tests;
 
 public sealed class PlayMatchServiceTests
 {
     [Fact]
-    public async Task NaturalLanguageMathsPromptCreatesPinnedInspectableGameAndTenSessionOpponents()
+    public async Task ReviewedNaturalLanguageDraftCreatesPinnedInspectableGameAndTenSessionOpponents()
     {
-        var settings = new MemorySettingsStore();
-        var service = new PlayMatchService(settings);
-        var generated = await service.GenerateGameAsync("Make a 15-question A-Level Maths quiz where I compete against 10 AI contestants", CancellationToken.None);
-
+        using var files = new PlayTestLibrary();
+        var service = new PlayMatchService(files.Open());
+        const string brief = "Make a 15-question A-Level Maths quiz where I compete against 10 AI contestants";
+        var response = JsonSerializer.Serialize(new
+        {
+            title = "Number practice", category = "Maths", maximumContestants = 11,
+            questions = Enumerable.Range(1, 15).Select(n => new
+            {
+                prompt = $"Double {n}.", options = new[] { (2 * n).ToString(), (2 * n + 1).ToString() },
+                correctOption = 0, explanation = $"Add {n} to itself."
+            })
+        });
+        var generated = await service.GenerateGameAsync(brief, (_, prompt, _) =>
+        {
+            Assert.Equal(brief, prompt);
+            return Task.FromResult(PlayApiResult<string>.Success(response));
+        }, CancellationToken.None);
         Assert.True(generated.Succeeded, generated.Error?.Message);
-        var game = Assert.IsType<PlayGameDefinition>(generated.Value);
+        Assert.Empty((await service.ListGamesAsync(default)).Value!);
+        var saved = await service.CreateGameAsync(generated.Value!, default);
+        Assert.True(saved.Succeeded, saved.Error?.Message);
+        var game = Assert.IsType<PlayGameDefinition>(saved.Value);
         Assert.Equal(15, game.Questions.Count);
         Assert.Equal(11, game.MaximumContestants);
         Assert.Equal(PlayTimingModel.Simultaneous, game.Timing);
@@ -47,7 +61,8 @@ public sealed class PlayMatchServiceTests
     [Fact]
     public async Task PersistentAgentReferenceIsPreservedAndIsNotClonedIntoSessionProfile()
     {
-        var service = new PlayMatchService(new MemorySettingsStore());
+        using var files = new PlayTestLibrary();
+        var service = new PlayMatchService(files.Open());
         var game = await CreateGameAsync(service, minimum: 2, maximum: 2);
         var agentId = Guid.NewGuid();
         var started = await service.StartMatchAsync(game.GameDefinitionId,
@@ -63,7 +78,8 @@ public sealed class PlayMatchServiceTests
     [Fact]
     public async Task SimultaneousAnswersStaySealedUntilAllSubmitThenRevealDeterministicScores()
     {
-        var service = new PlayMatchService(new MemorySettingsStore());
+        using var files = new PlayTestLibrary();
+        var service = new PlayMatchService(files.Open());
         var game = await CreateGameAsync(service, minimum: 2, maximum: 2);
         var started = await service.StartMatchAsync(game.GameDefinitionId,
             new PlayMatchConfiguration(ManualContestants: [new(PlayContestantKind.SessionAgent, "Opponent")]), CancellationToken.None);
@@ -99,8 +115,8 @@ public sealed class PlayMatchServiceTests
     [Fact]
     public async Task IllegalSubmissionDoesNotMutateMatchAndCheckpointReplaySurviveReload()
     {
-        var settings = new MemorySettingsStore();
-        var service = new PlayMatchService(settings);
+        using var files = new PlayTestLibrary();
+        var service = new PlayMatchService(files.Open());
         var game = await CreateGameAsync(service, minimum: 1, maximum: 1);
         var started = await service.StartMatchAsync(game.GameDefinitionId, new PlayMatchConfiguration(SessionAgentCount: 0), CancellationToken.None);
         Assert.True(started.Succeeded);
@@ -122,7 +138,7 @@ public sealed class PlayMatchServiceTests
         Assert.True(checkpoint.Succeeded);
         Assert.Empty(checkpoint.Value!.Snapshot.MatchState.Submissions);
 
-        var reloaded = new PlayMatchService(settings);
+        var reloaded = new PlayMatchService(files.Open());
         var recovered = await reloaded.GetMatchAsync(match.MatchId, CancellationToken.None);
         Assert.True(recovered.Succeeded);
         Assert.Equal(PlayMatchStatus.Completed, recovered.Value!.Status);
@@ -137,7 +153,8 @@ public sealed class PlayMatchServiceTests
     [Fact]
     public async Task TeamPrivateStateIsVisibleOnlyToTeamAndSpectatorViewDoesNotExposeIt()
     {
-        var service = new PlayMatchService(new MemorySettingsStore());
+        using var files = new PlayTestLibrary();
+        var service = new PlayMatchService(files.Open());
         var game = await CreateGameAsync(service, minimum: 2, maximum: 2, allowsTeams: true);
         var homeTeam = Guid.NewGuid();
         var otherTeam = Guid.NewGuid();
@@ -161,7 +178,8 @@ public sealed class PlayMatchServiceTests
     [Fact]
     public async Task RevisionConflictAndInvalidPaginationReturnStructuredErrors()
     {
-        var service = new PlayMatchService(new MemorySettingsStore());
+        using var files = new PlayTestLibrary();
+        var service = new PlayMatchService(files.Open());
         var game = await CreateGameAsync(service, minimum: 1, maximum: 1);
         var updated = await service.UpdateGameAsync(game.GameDefinitionId, game with { Title = "Updated" }, game.Revision, CancellationToken.None);
         Assert.True(updated.Succeeded);
@@ -183,34 +201,5 @@ public sealed class PlayMatchServiceTests
         var result = await service.CreateGameAsync(definition, CancellationToken.None);
         Assert.True(result.Succeeded, result.Error?.Message);
         return Assert.IsType<PlayGameDefinition>(result.Value);
-    }
-
-    private sealed class MemorySettingsStore : IVersionedSettingsStore
-    {
-        private readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
-        public Task<T?> GetAsync<T>(string key, CancellationToken cancellationToken) where T : class
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(_values.TryGetValue(key, out var json) ? JsonSerializer.Deserialize<T>(json) : null);
-        }
-        public Task SetAsync<T>(string key, T value, CancellationToken cancellationToken) where T : class
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            _values[key] = JsonSerializer.Serialize(value);
-            return Task.CompletedTask;
-        }
-        public Task RemoveAsync(string key, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            _values.Remove(key);
-            return Task.CompletedTask;
-        }
-        public Task<SettingsExportManifest> ExportAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new SettingsExportManifest { Settings = new Dictionary<string, string>(_values) });
-        public Task<SettingsImportResult> ImportAsync(SettingsExportManifest manifest, CancellationToken cancellationToken)
-        {
-            foreach (var item in manifest.Settings) _values[item.Key] = item.Value;
-            return Task.FromResult(new SettingsImportResult(true, new Dictionary<string, string>(_values), "Imported"));
-        }
     }
 }

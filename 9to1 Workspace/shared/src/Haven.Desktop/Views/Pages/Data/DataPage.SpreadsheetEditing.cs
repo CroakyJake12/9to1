@@ -76,6 +76,11 @@ public sealed partial class DataPage
     {
         var sheet = CurrentSheet; var surface = SpreadsheetSurface(); if (Workbook is null || sheet is null || surface is null) return;
         var range = EffectiveSpreadsheetRange(sheet, surface); if (!ValidateCommandRange(range, "create a table")) return;
+        if (DataSpreadsheetOperations.TableCreationError(Workbook, sheet.Id, ToCoreRange(range)) is { } problem)
+        {
+            _route.SetStatus(problem);
+            return;
+        }
         CaptureSpreadsheetUndo();
         Workbook.Tables.RemoveAll(table => table.SheetId == sheet.Id && RangesOverlap(table.Range, range));
         var suffix = Workbook.Tables.Count + 1; var name = $"Table{suffix}"; while (Workbook.Tables.Any(table => table.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) name = $"Table{++suffix}";
@@ -86,9 +91,26 @@ public sealed partial class DataPage
 
     private void RemoveSpreadsheetTable()
     {
-        var sheet = CurrentSheet; if (Workbook is null || sheet is null) return;
-        var table = CurrentTableDefinition(sheet); var legacy = DataSpreadsheetTableMetadata.Read(sheet.Metadata); if (table is null && legacy is null) return;
-        CaptureSpreadsheetUndo(); if (table is not null) Workbook.Tables.Remove(table); DataSpreadsheetTableMetadata.Write(sheet.Metadata, null); MarkDirty(); RenderCurrent(); _route.SetStatus("Removed the table definition. Cell data is unchanged.");
+        if (Workbook is null || CurrentSheet is not { } sheet || SpreadsheetSurface() is not { } surface) return;
+        var table = CurrentTableDefinition(sheet, surface);
+        var legacy = DataSpreadsheetTableMetadata.Read(sheet.Metadata);
+        if (table is null && legacy?.Contains(surface.ActiveRow, surface.ActiveColumn) != true)
+        {
+            _route.SetStatus("Select a cell in the table you want to remove.");
+            return;
+        }
+        if (table is not null && DataSpreadsheetOperations.TableRemovalError(Workbook, sheet.Id, table) is { } problem)
+        {
+            _route.SetStatus(problem);
+            return;
+        }
+        CaptureSpreadsheetUndo();
+        if (table is not null) Workbook.Tables.Remove(table);
+        if (legacy?.Contains(surface.ActiveRow, surface.ActiveColumn) is true)
+            DataSpreadsheetTableMetadata.Write(sheet.Metadata, null);
+        MarkDirty();
+        RenderCurrent();
+        _route.SetStatus("Removed the table definition. Cell data is unchanged.");
     }
 
     private void ApplySpreadsheetFilter()
@@ -116,6 +138,8 @@ public sealed partial class DataPage
         var sheet = CurrentSheet; var surface = SpreadsheetSurface(); if (Workbook is null || sheet is null || surface is null) return; var range = EffectiveSpreadsheetRange(sheet, surface); if (!ValidateCommandRange(range, "sort this range")) return;
         var table = CurrentTableDefinition(sheet, surface); var tableRange = table is not null && table.Range.StartRow == range.StartRow && table.Range.EndRow == range.EndRow && table.Range.StartColumn == range.StartColumn && table.Range.EndColumn == range.EndColumn;
         var hasHeaders = tableRange && table!.HasHeaders; var firstDataRow = range.StartRow + (hasHeaders ? 1 : 0); if (firstDataRow >= range.EndRow) { _route.SetStatus("The selected range needs at least two data rows to sort."); return; }
+        try { DataTableIdentity.ValidateSort(sheet, ToCoreRange(range), hasHeaders); }
+        catch (InvalidOperationException error) { _route.SetStatus(error.Message); return; }
         var sortColumn = Math.Clamp(surface.ActiveColumn, range.StartColumn, range.EndColumn);
         var activity = BeginDataActivity("Sort spreadsheet range", $"Sorting {Address(range.StartRow, range.StartColumn)}:{Address(range.EndRow, range.EndColumn)} by {ColumnNameForTools(sortColumn)}.");
         CaptureSpreadsheetUndo(); DataSpreadsheetOperations.SortRange(sheet, ToCoreRange(range), sortColumn, descending: !ascending, hasHeader: hasHeaders);

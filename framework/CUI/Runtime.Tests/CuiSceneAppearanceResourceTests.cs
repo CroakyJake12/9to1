@@ -33,7 +33,10 @@ public sealed class CuiSceneAppearanceResourceTests
             Assert.Empty(diagnostics);
             var panel = Assert.Single(root!.GetVisualDescendants().OfType<CuiContainerControl>(), control => control.Name == "surface");
             var label = Assert.Single(panel.GetVisualDescendants().OfType<TextBlock>(), control => control.Name == "label");
-            var palette = CuiSurfacePaletteCatalog.For("Imagine", appearance, loader.CurrentTheme);
+            var owner = CuiAppAccentCatalog.IdentityFor("Imagine");
+            var accent = CuiAccentPreference.Default.ResolveColour(owner ?? string.Empty);
+            var palette = CuiAccessibilityPalette.Resolve(
+                CuiSurfacePaletteCatalog.For("Imagine", appearance, loader.CurrentTheme, accent, owner));
             Assert.Equal(palette.Panel, Assert.IsAssignableFrom<ISolidColorBrush>(panel.Background).Color);
             Assert.Equal(palette.Text, Assert.IsAssignableFrom<ISolidColorBrush>(label.Foreground).Color);
             Assert.Equal(appearance.ToString(), label.Text);

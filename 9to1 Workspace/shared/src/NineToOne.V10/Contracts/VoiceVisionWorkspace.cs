@@ -4,12 +4,12 @@ namespace NineToOne.V10.Contracts;
 /// capture/typed-input contracts.</summary>
 public sealed record VoiceVisionRequest(
     string Action = "OpenStart",
-    string ConversationId = "conversation-7",
-    string SessionId = "voice-session-3",
+    string ConversationId = "",
+    string SessionId = "",
     string Mode = "Conversational",
-    string VoiceRoute = "Local voice route",
-    string Voice = "Hannah",
-    string ModelAvailability = "Qwen3.8 available",
+    string VoiceRoute = "",
+    string Voice = "",
+    string ModelAvailability = "Unknown",
     IReadOnlyList<string>? EntryCards = null,
     IReadOnlyList<string>? EntrySelectors = null,
     IReadOnlyList<string>? EntryPropertyRows = null,
@@ -24,16 +24,16 @@ public sealed record VoiceVisionRequest(
     bool ChangingSourceOrRetentionSilentlySelectsOthers = false,
     IReadOnlyList<string>? SessionSelectors = null,
     string LiveHeading = "A live conversation",
-    string LiveSubtitle = "Conversational · session voice-session-3",
+    string LiveSubtitle = "",
     string ConversationAction = "Conversation",
-    string CurrentStateBadge = "Listening",
+    string CurrentStateBadge = "Not started",
     string DevicesButton = "Devices & sources",
     IReadOnlyList<string>? SourceChips = null,
     IReadOnlyList<string>? InspectorCards = null,
     IReadOnlyList<string>? SessionContextRows = null,
     IReadOnlyList<string>? SharedSourceRows = null,
     IReadOnlyList<string>? SessionActions = null,
-    string ProcessingRetentionFooter = "Processing local · Recording off · Transcript retained",
+    string ProcessingRetentionFooter = "",
     bool LiveSessionHeadingSubtitleConversationActionAndSelectors = true,
     bool LivePanelLeftInspectorRightWithCentredChips = true,
     bool LiveModeCentredCaptionsInsetCaptureControlsInputFooter = true,
@@ -45,7 +45,7 @@ public sealed record VoiceVisionRequest(
     string PauseLabel = "Pause",
     string CamerasScreenLabel = "Camera / screen",
     string EndLabel = "End",
-    bool CaptionsVisible = true,
+    bool CaptionsVisible = false,
     bool Paused = false,
     bool Stopping = false,
     bool SessionEnded = false,
@@ -53,7 +53,7 @@ public sealed record VoiceVisionRequest(
     IReadOnlyList<string>? SourceChipStates = null,
     string TypedInputLabel = "Type into this conversation",
     string TypedInputPlaceholder = "Add a name, correction or message…",
-    string DraftText = "Check the second paragraph",
+    string? DraftText = null,
     string SendAction = "Send",
     bool SendDisabledForEmptyDraft = true,
     bool SendAddsMessageToSameConversation = true,
@@ -62,8 +62,9 @@ public sealed record VoiceVisionRequest(
     bool CaptionVisibilityDoesNotEnableRetention = true,
     bool OverlayUsesSameComposerAndDraftRevision = true,
     bool CaptionsModalityChangesOrReconnectsSubmitTextOrResumeInvalidGrant = false,
-    string DraftRevision = "draft-rev-4",
-    string Message = "Voice & Vision entry, live session and capture");
+    string? DraftRevision = null,
+    string Message = "Voice & Vision entry, live session and capture",
+    VoiceSessionSnapshot? Session = null);
 
 public interface IVoiceVisionService
 {
@@ -140,4 +141,38 @@ public sealed record VoiceVisionView(
     bool LiveMissingHeadingSelectorsBadgePanelsInspectorCardsSameIdentityOrSideEffect,
     bool CaptureControlsWrongOrderStateIconsSendEnabledEmptyFailureLosesDraftRetentionImpliedOverlayDivergesOrInvalidGrantResumed,
     string Message,
-    DateTimeOffset At);
+    DateTimeOffset At,
+    VoiceSessionControls Controls);
+
+public enum VoicePhase
+{
+    Inactive, Starting, Listening, UserSpeaking, Processing, AssistantSpeaking, Paused, Reconnecting, Stopping, Ended
+}
+
+public enum VoiceSourceState { Off, Active, Muted, Denied, Lost }
+
+/// <summary>Session owner observations shared by the full, overlay and floating presentations.
+/// A request to change capture is never evidence that the device has acted on it.</summary>
+public sealed record VoiceSessionSnapshot(
+    string SessionId,
+    string ConversationId,
+    VoicePhase Phase = VoicePhase.Inactive,
+    bool RouteAvailable = false,
+    VoiceSourceState Microphone = VoiceSourceState.Off,
+    VoiceSourceState Camera = VoiceSourceState.Off,
+    VoiceSourceState Screen = VoiceSourceState.Off,
+    bool CaptureStopped = false,
+    bool OutputStopped = false,
+    bool Recording = false,
+    bool TranscriptRetained = false,
+    string ProcessingLocality = "unknown",
+    string DraftText = "",
+    string DraftRevision = "",
+    IReadOnlyList<string>? AttachedMaterial = null);
+
+public sealed record VoiceSessionControls(
+    VoiceSessionSnapshot Session,
+    bool CanEnd,
+    bool CanReconnect,
+    bool CanSend,
+    bool FloatingVisible);

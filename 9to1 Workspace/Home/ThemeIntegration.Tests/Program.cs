@@ -94,6 +94,32 @@ try
         await restarted.RefreshAsync();
         Check(restarted.Context.Current.Theme.Name == "Retro" && restarted.Current.Revision == 5, "Restart reads exact latest persisted Home preference");
     }
+    var modeFile = Path.Combine(temporary, "display-modes.json");
+    NativeHomeThemePreferences OpenModes() => new(modeFile, scope, Project, _ => ValueTask.FromResult(true), callbacks.Enqueue);
+    foreach (var (mode, appearance) in new[] { ("Light", CuiAppearance.Bright), ("Dark", CuiAppearance.Dark) })
+    {
+        await using (var editor = OpenModes())
+        {
+            await editor.RefreshAsync();
+            var bindings = editor.SettingsBindings();
+            var themes = (Dictionary<string, object?>[])bindings["HomeThemeChoices"]!;
+            Check(themes.Select(choice => (string)choice["Name"]!).SequenceEqual(CuiThemeCatalog.Visible.Select(item => item.DisplayName)) &&
+                !themes.Any(choice => choice["Name"] is "Metallic" or "Western"),
+                $"The {mode} appearance editor offers only the shared visible presets");
+            var choices = (Dictionary<string, object?>[])bindings["HomeModeChoices"]!;
+            var target = choices.Single(choice => Equals(choice["Name"], mode))["Target"];
+            var receipt = await editor.ApplySettingsAsync(target);
+            Check(receipt.Succeeded && receipt.Value?.Preference.Appearance == appearance.ToString(),
+                $"{mode} commits the compatible startup appearance");
+            await editor.RefreshAsync();
+            Check(editor.Context.Current.Appearance == appearance && editor.Current.Revision == receipt.Value!.Preference.Revision,
+                $"{mode} reaches the current CUI context only through its committed revision");
+            Check(!(await editor.ApplySettingsAsync(target)).Succeeded, $"A stale {mode} command cannot save again");
+        }
+        await using var reopened = OpenModes();
+        await reopened.RefreshAsync();
+        Check(reopened.Context.Current.Appearance == appearance, $"{mode} survives reopening Settings");
+    }
     var beforeRace = Read();
     var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); var arrivals = 0;
     async Task<HomeThemeWriteResult> Race(string name)

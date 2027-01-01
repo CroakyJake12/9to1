@@ -40,7 +40,7 @@ PROJECTS = [
     "framework/CUI/Runtime.Tests/CakeOS.Cui.Runtime.Tests.csproj",
 ]
 SUMMARY = re.compile(r"Failed:\s*(\d+),\s*Passed:\s*(\d+),\s*Skipped:\s*(\d+),\s*Total:\s*(\d+)")
-FAILED_NAME = re.compile(r"^\s*(?:Failed|Error)\s+(\S+)", re.M)
+FAILED_NAME = re.compile(r"^[ \t]*(?:Failed|Error)[ \t]+(?!Message:)(\S+)", re.M)
 BUILD_ERROR = re.compile(r"error [A-Z]+\d+")
 
 

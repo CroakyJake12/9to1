@@ -51,7 +51,12 @@ class MeasureRuleTests(unittest.TestCase):
 
     def test_shell_surfaces_are_named_not_buried_in_a_total(self):
         now = sc.measure()
-        self.assertGreater(now["foreign_shell_total"], 30)
+        # Converting a shell page to CUI must not make this test fail. Every
+        # remaining foreign shell surface in the baseline still has to be named.
+        recorded = json.loads(sc.BASELINE.read_text())["foreign_shell_files"]
+        remaining = sorted(path for path in recorded if (sc.ROOT / path).is_file())
+        self.assertEqual(now["foreign_shell_files"], remaining)
+        self.assertEqual(now["foreign_shell_total"], len(remaining))
         joined = " ".join(now["foreign_shell_files"]).lower()
         for marker in ("mainview", "mainwindow", "sidebar", "/views/pages/"):
             self.assertIn(marker, joined, marker)

@@ -10,8 +10,8 @@ public sealed class PlaySessionServiceTests
     [Fact]
     public async Task ChessUsesLegalLocalMovesAndAlternatesTurnsThroughSemanticRoute()
     {
-        var settings = new MemorySettingsStore();
-        var service = CreateService(settings, out var router);
+        using var files = new PlayTestLibrary();
+        var service = CreateService(files.Open(), out var router);
         var session = await service.StartChessAsync(CancellationToken.None);
         var state = service.ReadChess(session);
 
@@ -40,13 +40,20 @@ public sealed class PlaySessionServiceTests
     [Fact]
     public async Task QuizScoresCompletesAndReloadsFromVersionedSettings()
     {
-        var settings = new MemorySettingsStore();
-        var service = CreateService(settings, out var router);
-        var session = await service.StartQuizAsync(CancellationToken.None);
+        using var files = new PlayTestLibrary();
+        var service = CreateService(files.Open(), out var router);
+        QuizQuestion[] questions =
+        [
+            new("Which planet is known as the Red Planet?", ["Venus", "Mars", "Jupiter", "Mercury"], 1, "Iron minerals oxidise."),
+            new("What does CPU stand for?", ["Central Processing Unit", "Computer Personal Utility"], 0, "Central Processing Unit."),
+            new("What is 12 × 8?", ["84", "92", "96", "108"], 2, "12 multiplied by 8 is 96."),
+            new("Which gas do plants absorb for photosynthesis?", ["Oxygen", "Nitrogen", "Carbon dioxide"], 2, "Plants use carbon dioxide."),
+            new("Which chess piece jumps over other pieces?", ["Bishop", "Knight", "Queen"], 1, "The knight jumps.")
+        ];
+        var session = await service.StartGeneratedQuizAsync("Quick quiz", questions, default);
 
-        for (var index = 0; index < service.Questions.Count; index++)
+        foreach (var question in questions)
         {
-            var question = service.Questions[index];
             var result = await RouteAsync(router, session.Id, "play.quiz.answer",
                 new { sessionId = session.Id, answerIndex = question.CorrectIndex }, GenUiEventSource.User);
             Assert.Equal(GenUiActionStatus.Completed, result.Status);
@@ -55,10 +62,10 @@ public sealed class PlaySessionServiceTests
 
         var quiz = service.ReadQuiz(session);
         Assert.True(quiz.Completed);
-        Assert.Equal(service.Questions.Count, quiz.Score);
+        Assert.Equal(questions.Length, quiz.Score);
         Assert.Equal(PlaySessionStatus.Completed, session.Status);
 
-        var reloaded = CreateService(settings, out _);
+        var reloaded = CreateService(files.Open(), out _);
         var recent = await reloaded.GetRecentAsync(CancellationToken.None);
         var summary = Assert.Single(recent);
         Assert.Equal(session.Id, summary.Id);
@@ -68,8 +75,8 @@ public sealed class PlaySessionServiceTests
     [Fact]
     public async Task ChessSupportsKingSideCastlingAfterPathClears()
     {
-        var settings = new MemorySettingsStore();
-        var service = CreateService(settings, out var router);
+        using var files = new PlayTestLibrary();
+        var service = CreateService(files.Open(), out var router);
         var session = await service.StartChessAsync(CancellationToken.None);
 
         foreach (var move in new[] { (52, 36), (8, 16), (62, 45), (16, 24), (61, 52), (9, 17) })
@@ -100,8 +107,8 @@ public sealed class PlaySessionServiceTests
     [Fact]
     public async Task ChessSupportsImmediateEnPassantCapture()
     {
-        var settings = new MemorySettingsStore();
-        var service = CreateService(settings, out var router);
+        using var files = new PlayTestLibrary();
+        var service = CreateService(files.Open(), out var router);
         var session = await service.StartChessAsync(CancellationToken.None);
 
         foreach (var move in new[] { (52, 36), (8, 16), (36, 28), (11, 27) })
@@ -130,8 +137,8 @@ public sealed class PlaySessionServiceTests
     [Fact]
     public async Task GeneratedQuizPersistsItsOwnQuestionsAndRestartKeepsThem()
     {
-        var settings = new MemorySettingsStore();
-        var service = CreateService(settings, out var router);
+        using var files = new PlayTestLibrary();
+        var service = CreateService(files.Open(), out var router);
         QuizQuestion[] generated =
         [
             new("  First prompt?  ", [" A ", " B "], 1, "  Because B.  "),
@@ -149,14 +156,17 @@ public sealed class PlaySessionServiceTests
             new { sessionId = session.Id, answerIndex = state.Questions[0].CorrectIndex }, GenUiEventSource.User);
         Assert.Equal(GenUiActionStatus.Completed, result.Status);
 
-        var reloaded = CreateService(settings, out _);
+        var reloaded = CreateService(files.Open(), out _);
         session = Assert.IsType<PlaySessionSnapshot>(await reloaded.GetAsync(session.Id, CancellationToken.None));
         state = reloaded.ReadQuiz(session);
         Assert.Equal(2, state.Questions.Count);
         Assert.Equal(1, state.QuestionIndex);
         Assert.Equal(1, state.Score);
 
-        session = await reloaded.RestartAsync(session.Id, CancellationToken.None);
+        var previous = session.Id;
+        session = await reloaded.RestartAsync(previous, CancellationToken.None);
+        Assert.NotEqual(previous, session.Id);
+        Assert.Equal(1, reloaded.ReadQuiz((await reloaded.GetAsync(previous, default))!).Score);
         state = reloaded.ReadQuiz(session);
         Assert.Equal(2, state.Questions.Count);
         Assert.Equal(0, state.QuestionIndex);
@@ -165,7 +175,21 @@ public sealed class PlaySessionServiceTests
         Assert.Equal("Second prompt?", state.Questions[1].Prompt);
     }
 
-    private static PlaySessionService CreateService(MemorySettingsStore settings, out GenerativeUiEventRouter router)
+    [Fact]
+    public async Task InvalidGeneratedRoundDoesNotCreateAShortenedSession()
+    {
+        using var files = new PlayTestLibrary();
+        var service = CreateService(files.Open(), out _);
+        QuizQuestion[] questions =
+        [
+            new("First", ["One", "Two"], 0, ""),
+            new("Second", ["Three", "Four"], 2, "")
+        ];
+        await Assert.ThrowsAsync<ArgumentException>(() => service.StartGeneratedQuizAsync("Round", questions, default));
+        Assert.Empty(await service.GetRecentAsync(default));
+    }
+
+    private static PlaySessionService CreateService(IVersionedSettingsStore settings, out GenerativeUiEventRouter router)
     {
         var appHandler = new GenUiAppEventHandler();
         var service = new PlaySessionService(settings, appHandler);
@@ -204,39 +228,5 @@ public sealed class PlaySessionServiceTests
             semanticEvent,
             new GenUiActionBinding(actionId, GenUiRouteKind.App, PlaySessionService.AppTargetKey, CapabilityRiskClass.Low, false),
             CancellationToken.None);
-    }
-
-    private sealed class MemorySettingsStore : IVersionedSettingsStore
-    {
-        private readonly Dictionary<string, string> _values = new(StringComparer.OrdinalIgnoreCase);
-
-        public Task<T?> GetAsync<T>(string key, CancellationToken cancellationToken) where T : class
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult(_values.TryGetValue(key, out var json) ? JsonSerializer.Deserialize<T>(json) : null);
-        }
-
-        public Task SetAsync<T>(string key, T value, CancellationToken cancellationToken) where T : class
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            _values[key] = JsonSerializer.Serialize(value);
-            return Task.CompletedTask;
-        }
-
-        public Task RemoveAsync(string key, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            _values.Remove(key);
-            return Task.CompletedTask;
-        }
-
-        public Task<SettingsExportManifest> ExportAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new SettingsExportManifest { Settings = new Dictionary<string, string>(_values) });
-
-        public Task<SettingsImportResult> ImportAsync(SettingsExportManifest manifest, CancellationToken cancellationToken)
-        {
-            foreach (var item in manifest.Settings) _values[item.Key] = item.Value;
-            return Task.FromResult(new SettingsImportResult(true, new Dictionary<string, string>(_values), "Imported"));
-        }
     }
 }

@@ -1,5 +1,15 @@
 namespace NineToOne.V10.Contracts;
 
+public sealed record SculptProjectReference(string ProjectId, string Revision, string NativeFile);
+
+/// <summary>Reported by the headless Blender integration for an opened native project.</summary>
+public sealed record HeadlessBlenderSession(
+    Scope Owner, SculptProjectReference Project, string SessionId, string Version, bool IsHeadless,
+    bool GeometryAvailable = false, bool NativeRoundTripVerified = false)
+{
+    public const string Backend = "Headless Blender";
+}
+
 /// <summary>Sculpt workspace and native project: scope, workspace layout, native
 /// project, Outliner, panel controls and view navigation.</summary>
 public sealed record SculptWorkspaceRequest(
@@ -8,12 +18,12 @@ public sealed record SculptWorkspaceRequest(
     IReadOnlyList<string>? InitialWorkspaceTabs = null,
     IReadOnlyList<string>? RemainingWorkspaces = null,
     string WorkspaceSelector = "Workspace selector",
-    string DonorVersion = "pinned-blender-donor-4.2",
-    bool DonorAdaptationsRecordedAgainstPinnedVersion = true,
+    string DonorVersion = "",
+    bool DonorAdaptationsRecordedAgainstPinnedVersion = false,
     bool ScopeExtendsBeyondInitialTabsAndGamesAssets = true,
     string Layout = "Viewport central; Outliner and Properties right; Asset Browser lower edge when open",
-    string ProjectName = "Island Sculpt",
-    string SaveRevisionState = "Saved rev-12",
+    string ProjectName = "",
+    string SaveRevisionState = "",
     bool HeaderShowsProjectSaveRevisionCheckpointRestoreAndDestinationLinks = true,
     IReadOnlyList<string>? SceneTree = null,
     bool OpenAndSavePreserveNativeBlendStructureAndLinkedAppendedData = true,
@@ -21,8 +31,8 @@ public sealed record SculptWorkspaceRequest(
     IReadOnlyList<string>? UnsupportedData = null,
     bool UnsupportedDataExplicitlyIdentifiedAndRecoverable = true,
     bool SilentlyDropsUnsupportedDataOnSave = false,
-    string SelectedObjectId = "object-terrain",
-    string SelectedOutlinerId = "object-terrain",
+    string SelectedObjectId = "",
+    string SelectedOutlinerId = "",
     bool OutlinerShowsHierarchyDisclosureArrowsAndTypeIcons = true,
     bool OutlinerSelectedRowTreatment = true,
     bool SelectingOutlinerSelectsSameObjectInViewportAndProperties = true,
@@ -32,14 +42,16 @@ public sealed record SculptWorkspaceRequest(
     bool AssetsPanelOpen = true,
     bool PanelControlsShowOrHideWithoutChangingProject = true,
     bool PanelActiveStateVisible = true,
-    string? ReopenedPanelSelection = "object-terrain / material-terrain",
+    string? ReopenedPanelSelection = null,
     bool ClosingPanelDeletesInspectedObjectOrAsset = false,
     IReadOnlyList<string>? ViewOrientations = null,
     bool OrbitAndZoomAvailable = true,
     bool CompactAxisIndicatorShowsOrientation = true,
     string CurrentOrientation = "Front",
     bool WireAndViewportDisplayControlsAlterDisplayOnly = true,
-    bool DisplayControlsCreateSourceRevisionsOrChangeTransforms = false);
+    bool DisplayControlsCreateSourceRevisionsOrChangeTransforms = false,
+    SculptProjectReference? Project = null,
+    HeadlessBlenderSession? Session = null);
 
 public interface ISculptWorkspaceService
 {
@@ -89,5 +101,6 @@ public sealed record SculptWorkspaceView(
     string CurrentOrientation,
     bool DisplayControlsAlterDisplayOnly,
     bool DisplayControlsCreateSourceRevisionsOrChangeTransforms,
+    bool BackendReady,
     string Message,
     DateTimeOffset At);

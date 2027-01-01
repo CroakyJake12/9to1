@@ -5,7 +5,7 @@ public sealed record DecksRequest(
     string Action = "Open",
     string SetId = "deck-set-1",
     string ArtifactId = "artifact-deck-1",
-    string Title = "Biology essentials",
+    string Title = "",
     string Owner = "learner-1",
     IReadOnlyList<string>? Cards = null,
     bool SetRemainsSameEditableArtifactWhenOpenedFromWorkFilesStudyOrConversation = true,

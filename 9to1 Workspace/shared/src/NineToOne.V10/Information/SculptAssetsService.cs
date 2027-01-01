@@ -10,39 +10,74 @@ public sealed class SculptAssetsService : ISculptAssetsService
         CancellationToken ct = default)
     {
         V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(request, nameof(request));
+        var backend = SculptSession.Resolve(request.Project, request.Session, ctx);
         var action = string.IsNullOrWhiteSpace(request.Action) ? "Open" : request.Action.Trim();
-        var tiles = (request.AssetTiles ??
-            [
-                new SculptAssetTile("terrain-mesh", "Owner: Sculpt", "mesh", "rev-3", true, "Link"),
-                new SculptAssetTile("rock-material", "Owner: Shared", "material", "rev-7", true, "Append"),
-                new SculptAssetTile("jungle-texture", "Owner: Library", "texture", "rev-2", false, "Import", "Source offline")
-            ]).ToList();
+        var tiles = (request.AssetTiles ?? []).Where(t => t is not null &&
+            !string.IsNullOrWhiteSpace(t.Name) && !string.IsNullOrWhiteSpace(t.Type) &&
+            !string.IsNullOrWhiteSpace(t.Owner) && !string.IsNullOrWhiteSpace(t.SourceRevision)).ToArray();
         var query = request.AssetSearchQuery?.Trim() ?? string.Empty;
         var filtered = query.Length == 0 ? tiles
             : tiles.Where(t => t.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                t.Type.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
-        var selected = tiles.FirstOrDefault(t =>
-            string.Equals(t.Name, request.SelectedAsset, StringComparison.OrdinalIgnoreCase));
-        var useMode = selected?.UseMode ?? request.UseMode;
-        var useValid = useMode is "Link" or "Append" or "Import";
+                t.Type.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var matches = filtered.Where(t =>
+            string.Equals(t.Name, request.SelectedAsset, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        var selected = matches.Length == 1 ? matches[0] : null;
+        var useMode = selected?.UseMode ?? string.Empty;
+        var useValid = selected is { Available: true } && useMode is "Link" or "Append" or "Import";
         var games = request.AssetUsedInGames;
-        var policyValid = request.Policy is "Follow source" or "Pinned revision";
-        var updateAvailable = request.AvailableSourceRevision != request.ReferencedRevision;
-        var checkpointAt = request.CheckpointCapturedAt == default
-            ? DateTimeOffset.UtcNow : request.CheckpointCapturedAt;
-        var checkpoints = (request.Checkpoints ??
-            [
-                new SculptCheckpointInfo("cp-1", request.CheckpointCaptureScope,
-                    request.ProjectRevision, checkpointAt,
-                    ["Scene: Island", "Object: Terrain", "Material: Terrain"])
-            ]).ToList();
-        var selectedCheckpoint = checkpoints.FirstOrDefault(c =>
-            string.Equals(c.CheckpointId, request.SelectedCheckpointId, StringComparison.OrdinalIgnoreCase));
-        var jobState = string.IsNullOrWhiteSpace(request.JobState) ? "Pending" : request.JobState.Trim();
-        var jobValid = new[] { "Pending", "Running", "Failed", "Cancelled", "Complete" }
-            .Contains(jobState, StringComparer.OrdinalIgnoreCase);
-        var dependencies = (request.ReviewDependencies ?? ["terrain-mesh rev-12", "material-terrain"])
-            .Select(d => d.Trim()).Where(d => d.Length > 0).ToList();
+        var policyValid = selected is not null && !string.IsNullOrWhiteSpace(request.ReferencedRevision) &&
+            request.Policy is "Follow source" or "Pinned revision";
+        var updateAvailable = policyValid && !string.IsNullOrWhiteSpace(request.AvailableSourceRevision) &&
+            request.AvailableSourceRevision != request.ReferencedRevision;
+
+        var project = request.Project;
+        var validProject = SculptSession.IsNative(project);
+        var checkpoints = (request.Checkpoints ?? []).Where(cp => validProject && cp is not null &&
+            cp.ProjectId == project!.ProjectId && !string.IsNullOrWhiteSpace(cp.CheckpointId) &&
+            !string.IsNullOrWhiteSpace(cp.ProjectRevision) && !string.IsNullOrWhiteSpace(cp.Scope) &&
+            cp.CapturedAt != default).ToArray();
+        var matching = checkpoints.Where(cp => cp.CheckpointId == request.SelectedCheckpointId).Take(2).ToArray();
+        var selectedCheckpoint = matching.Length == 1 ? matching[0] : null;
+        var restoreReviewed = selectedCheckpoint is { AffectedContent.Count: > 0 } &&
+            selectedCheckpoint.ProjectRevision == request.RestoreTargetRevision &&
+            request.RestoreShowsCheckpointAndAffectedContentBeforeApplication;
+        var restored = restoreReviewed && backend is { NativeRoundTripVerified: true } &&
+            !string.IsNullOrWhiteSpace(request.RestoredRevision) && request.RestoredRevision != project?.Revision &&
+            request.RestoredRevision != selectedCheckpoint?.ProjectRevision &&
+            request.RestorationCreatesRecoverableCurrentRevision && request.RetainsProjectAndAssetIdentities;
+
+        var dependencies = (request.ReviewDependencies ?? []).Where(d => !string.IsNullOrWhiteSpace(d))
+            .Select(d => d.Trim()).ToArray();
+        var output = request.ActiveCommand is "Export" or "Render" or "Bake";
+        var reviewReady = output && validProject &&
+            request.ReviewIdentifiesSourceRevisionSceneSelectionFrameRangeDependenciesSettingsDestination &&
+            !string.IsNullOrWhiteSpace(request.ReviewTarget) && !string.IsNullOrWhiteSpace(request.ReviewSettings) &&
+            (request.ActiveCommand != "Render" || !string.IsNullOrWhiteSpace(request.ReviewFrameRange)) &&
+            request.ReviewDependencies is not null && !string.IsNullOrWhiteSpace(request.ReviewDestination) &&
+            !Path.GetExtension(request.ReviewDestination).Equals(".blend", StringComparison.OrdinalIgnoreCase);
+        var owned = backend is not null && !string.IsNullOrWhiteSpace(request.JobId);
+        var state = request.JobState?.Trim().ToLowerInvariant() switch
+        {
+            "pending" when !string.IsNullOrWhiteSpace(request.JobId) => "Pending",
+            "running" when owned => "Running",
+            "failed" when !string.IsNullOrWhiteSpace(request.JobId) => "Failed",
+            "cancelled" when !string.IsNullOrWhiteSpace(request.JobId) => "Cancelled",
+            "complete" => "Unverified",
+            "idle" => "Idle",
+            _ => "Unknown"
+        };
+        string? verifiedOutputId = null;
+        if (state == "Unverified" && owned && reviewReady && request.OutputHasOwnRecordNotReplaceEditableProject &&
+            request.Receipt is { Verified: true } receipt && receipt.SessionId == backend!.SessionId &&
+            receipt.JobId == request.JobId && receipt.Project == project && receipt.Command == request.ActiveCommand &&
+            receipt.Destination == request.ReviewDestination && !string.IsNullOrWhiteSpace(receipt.OutputId))
+        {
+            state = "Complete";
+            verifiedOutputId = receipt.OutputId;
+        }
+        var jobValid = state is "Pending" or "Running" or "Failed" or "Cancelled" or "Complete";
+        var retry = request.ExposesRetryOrRepair && state is "Failed" or "Unverified";
         return Task.FromResult(new SculptAssetsView(
             "Sculpt assets, checkpoints and outputs",
             action,
@@ -50,7 +85,7 @@ public sealed class SculptAssetsService : ISculptAssetsService
             query,
             filtered,
             AssetBrowserShowsScopeSelectorAndSearchableTilesWithSourceRevision:
-                !string.IsNullOrWhiteSpace(request.AssetScope) && tiles.Count > 0,
+                !string.IsNullOrWhiteSpace(request.AssetScope) && tiles.Length > 0,
             AssetScopeSelector: request.AssetScope,
             SelectedAssetName: selected?.Name,
             SelectedAssetOwner: selected?.Owner,
@@ -63,7 +98,7 @@ public sealed class SculptAssetsService : ISculptAssetsService
                 useValid && request.StatesLinkAppendOrImportBeforeAccept,
             DistinguishesSourceReferenceFromIndependentCopy:
                 request.DistinguishesSourceReferenceFromIndependentCopy &&
-                useMode is "Link" or "Append" or "Import",
+                useValid,
             AssetSourceIdentity: selected is null ? null : $"{selected.Owner}/{selected.Type}/{selected.Name}@{selected.SourceRevision}",
             GamesRetainsSourceIdentityAndExplicitPolicy:
                 !games || (request.RetainsSourceIdentity && policyValid),
@@ -72,49 +107,43 @@ public sealed class SculptAssetsService : ISculptAssetsService
             ReferencedRevision: games ? request.ReferencedRevision : null,
             AvailableSourceRevision: games && updateAvailable ? request.AvailableSourceRevision : null,
             OpenInGamesOpensExistingReferenceWithoutDuplicating:
-                !games || request.OpenInGamesOpensExistingReference,
+                !games || (policyValid && !request.DuplicatesOrRegeneratesAsset && request.OpenInGamesOpensExistingReference),
             ShowsAvailableUpdateWithoutSilentlyOverwritingDestinationWork:
                 !games || !updateAvailable ||
-                request.ShowsReferencedRevisionAndAvailableUpdate,
-            ProjectId: request.ProjectId,
-            ProjectRevision: request.ProjectRevision,
+                !request.SilentlyOverwritesDestinationOwnedWork && request.ShowsReferencedRevisionAndAvailableUpdate,
+            ProjectId: project?.ProjectId ?? string.Empty,
+            ProjectRevision: project?.Revision ?? string.Empty,
             Checkpoints: checkpoints,
             SelectedCheckpointId: selectedCheckpoint?.CheckpointId,
             CheckpointCaptureScope: selectedCheckpoint?.Scope ?? request.CheckpointCaptureScope,
-            CheckpointCapturedAt: selectedCheckpoint?.CapturedAt ?? checkpointAt,
-            CheckpointCapturesChosenNativeRevisionScopeAndTime:
-                request.ProjectRevision.Length > 0 && selectedCheckpoint is not null &&
-                !string.IsNullOrWhiteSpace(request.CheckpointCaptureScope),
-            RestoreShowsSelectedCheckpointAndAffectedContent:
-                selectedCheckpoint is not null &&
-                request.RestoreShowsCheckpointAndAffectedContentBeforeApplication &&
-                selectedCheckpoint.AffectedContent.Count > 0,
-            RestorationCreatesRecoverableCurrentRevisionRetainingIdentities:
-                request.RestorationCreatesRecoverableCurrentRevision &&
-                request.RetainsProjectAndAssetIdentities,
+            CheckpointCapturedAt: selectedCheckpoint?.CapturedAt ?? default,
+            CheckpointCapturesChosenNativeRevisionScopeAndTime: selectedCheckpoint is not null &&
+                selectedCheckpoint.ProjectRevision == project?.Revision &&
+                selectedCheckpoint.Scope == request.CheckpointCaptureScope &&
+                selectedCheckpoint.CapturedAt == request.CheckpointCapturedAt,
+            RestoreShowsSelectedCheckpointAndAffectedContent: restoreReviewed,
+            RestorationCreatesRecoverableCurrentRevisionRetainingIdentities: restored,
             ResetsUnrelatedInterfacePreferences: false,
             SaveExportRenderBakeAreDistinctCommands:
                 request.SaveExportRenderBakeDistinctCommands &&
                 request.ActiveCommand is "Save" or "Export" or "Render" or "Bake",
             ActiveCommand: request.ActiveCommand,
-            ReviewIdentifiesSourceRevisionSceneSelectionFrameRangeDependenciesSettingsDestination:
-                request.ReviewIdentifiesSourceRevisionSceneSelectionFrameRangeDependenciesSettingsDestination &&
-                !string.IsNullOrWhiteSpace(request.ReviewDestination),
+            ReviewIdentifiesSourceRevisionSceneSelectionFrameRangeDependenciesSettingsDestination: reviewReady,
             ReviewDependencies: dependencies,
             ReviewDestination: request.ReviewDestination,
-            OutputHasOwnRecordNotReplaceEditableProject:
-                request.OutputHasOwnRecordNotReplaceEditableProject,
+            OutputHasOwnRecordNotReplaceEditableProject: verifiedOutputId is not null,
             JobId: request.JobId,
-            JobState: jobState,
+            JobState: state,
             DistinguishesPendingRunningFailedCancelledAndVerifiedCompletion: jobValid,
             ResourceFailureOrMissingDependenciesPreserveNativeEditsWithRetryRepair:
-                request.ResourceFailureOrMissingDependenciesPreserveNativeEdits &&
-                request.ExposesRetryOrRepair,
-            ExposesRetryOrRepair: request.ExposesRetryOrRepair,
+                request.ResourceFailureOrMissingDependenciesPreserveNativeEdits && retry,
+            ExposesRetryOrRepair: retry,
             CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources:
-                request.CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources,
+                owned && !request.CancelAffectsOtherJobs && request.CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources,
             CancelAffectsOtherJobs: false,
-            $"Sculpt assets/checkpoints/outputs ({action}): Asset Browser scope '{request.AssetScope}' search '{query}' tiles [{string.Join(", ", filtered.Select(t => $"{t.Name}:{t.Owner}:{t.Type}@{t.SourceRevision}:available={t.Available}:use={t.UseMode}:{t.Detail ?? "none"}"))}]; selected '{selected?.Name ?? "none"}' shows owner/type/availability ({request.SelectingAssetShowsOwnerTypeAndAvailability && selected is not null}); use mode {useMode} states Link/Append/Import before accept ({useValid && request.StatesLinkAppendOrImportBeforeAccept}) distinguishing source reference vs independent copy ({request.DistinguishesSourceReferenceFromIndependentCopy}). Games reference {games} retains source identity {request.RetainsSourceIdentity} with policy {request.Policy} ({!games || (request.RetainsSourceIdentity && policyValid)}); Open in Games opens existing reference without duplicate/regeneration ({!games || (request.OpenInGamesOpensExistingReference && !request.DuplicatesOrRegeneratesAsset)}); referenced revision {request.ReferencedRevision}, available update {request.AvailableSourceRevision}; shows revision/update without silently overwriting destination work ({!games || !updateAvailable || (request.ShowsReferencedRevisionAndAvailableUpdate && !request.SilentlyOverwritesDestinationOwnedWork)}). Checkpoint captures native revision {request.ProjectRevision}, scope '{selectedCheckpoint?.Scope ?? request.CheckpointCaptureScope}', time {checkpointAt:O} ({checkpointAt != default}); Restore shows checkpoint '{selectedCheckpoint?.CheckpointId ?? "none"}' and affected content [{string.Join(", ", selectedCheckpoint?.AffectedContent ?? [])}] ({selectedCheckpoint is not null && request.RestoreShowsCheckpointAndAffectedContentBeforeApplication}); restoration creates recoverable current revision retaining identities ({request.RestorationCreatesRecoverableCurrentRevision && request.RetainsProjectAndAssetIdentities}) and never resets unrelated interface preferences (false). Commands Save/Export/Render/Bake distinct ({request.SaveExportRenderBakeDistinctCommands}; active {request.ActiveCommand}); review identifies source revision, scene/selection, frame range, dependencies [{string.Join(", ", dependencies)}], settings and destination '{request.ReviewDestination}'; output has own record and never replaces editable project ({request.OutputHasOwnRecordNotReplaceEditableProject}). Job {request.JobId} state {jobState} distinguishes Pending/Running/Failed/Cancelled/Complete ({jobValid}); resource failure/missing deps preserve native edits with retry/repair ({request.ResourceFailureOrMissingDependenciesPreserveNativeEdits && request.ExposesRetryOrRepair}); cancel affects only owned job retaining completed output/source files ({request.CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources}) and other jobs unaffected (false).",
+            VerifiedOutputId: verifiedOutputId,
+            state == "Unverified" ? "The output has not been verified. Keep the native project and check the job."
+                : $"{action} · {state}",
             DateTimeOffset.UtcNow));
     }
 }

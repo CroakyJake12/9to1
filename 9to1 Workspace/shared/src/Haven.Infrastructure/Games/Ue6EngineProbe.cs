@@ -38,6 +38,11 @@ public sealed class Ue6EngineProbe : IUe6EngineProbe
         if (string.IsNullOrWhiteSpace(root)) return;
         try
         {
+            if (!Path.IsPathFullyQualified(root.Trim()))
+            {
+                _rootError = "Choose an absolute path to the Unreal Engine 6 source checkout.";
+                return;
+            }
             var full = Path.GetFullPath(root.Trim());
             if (full.Contains('\0'))
             {
@@ -125,7 +130,7 @@ public sealed class Ue6EngineProbe : IUe6EngineProbe
                 "The editor at " + editorPath + " reports version " + version.Text +
                 ", not the qualified " + GameEngineFoundation.PinnedUe6EngineVersion + " development version.");
 
-        return new Ue6EngineQualification(Ue6EngineState.EditorAvailable, _root, pin, revision, version.Text,
+        return new Ue6EngineQualification(Ue6EngineState.EditorAvailable, _root, pin, revision, GameEngineFoundation.PinnedUe6EngineVersion,
             true, editorPresent, toolchain, dependencies, editorPath,
             "Unreal Engine " + version.Text + " · " + Short(revision!) + " · " + editorPath);
     }
@@ -189,7 +194,7 @@ public sealed class Ue6EngineProbe : IUe6EngineProbe
         try
         {
             if (new FileInfo(path).Length > GameEngineFoundation.MaximumMetadataBytes) return null;
-            using var document = JsonDocument.Parse(File.ReadAllBytes(path));
+            using var document = JsonDocument.Parse(ReadMetadata(path), new JsonDocumentOptions { AllowDuplicateProperties = false });
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
             if (!root.TryGetProperty("MajorVersion", out var majorElement) ||
@@ -211,6 +216,18 @@ public sealed class Ue6EngineProbe : IUe6EngineProbe
         }
     }
 
+    private static string ReadMetadata(string path)
+    {
+        using var stream = File.OpenRead(path);
+        if (stream.Length > GameEngineFoundation.MaximumMetadataBytes)
+            throw new IOException("The UE6 qualification file exceeds its size limit.");
+        var bytes = new byte[(int)stream.Length];
+        stream.ReadExactly(bytes);
+        if (stream.ReadByte() >= 0)
+            throw new IOException("The UE6 qualification file changed during discovery.");
+        return System.Text.Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF');
+    }
+
     private static string? ReadRevision(string root)
     {
         try
@@ -220,7 +237,7 @@ public sealed class Ue6EngineProbe : IUe6EngineProbe
             if (Directory.Exists(git)) gitDirectory = git;
             else if (File.Exists(git))
             {
-                var pointer = File.ReadLines(git).FirstOrDefault(line => line.StartsWith("gitdir:", StringComparison.Ordinal));
+                var pointer = ReadMetadata(git).Split('\n').FirstOrDefault(line => line.StartsWith("gitdir:", StringComparison.Ordinal));
                 if (pointer is null) return null;
                 var value = pointer["gitdir:".Length..].Trim();
                 if (value.Length == 0 || value.Contains('\0')) return null;
@@ -232,23 +249,24 @@ public sealed class Ue6EngineProbe : IUe6EngineProbe
             var common = Path.Combine(gitDirectory, "commondir");
             if (File.Exists(common))
             {
-                var value = File.ReadAllLines(common).FirstOrDefault()?.Trim();
+                var value = ReadMetadata(common).Split('\n')[0].Trim();
                 if (!string.IsNullOrWhiteSpace(value))
                     commonDirectory = Path.IsPathFullyQualified(value) ? value : Path.GetFullPath(Path.Combine(gitDirectory, value));
             }
 
             var head = Path.Combine(gitDirectory, "HEAD");
             if (!File.Exists(head)) return null;
-            var text = File.ReadAllText(head).Trim();
+            var text = ReadMetadata(head).Trim();
             if (!text.StartsWith("ref:", StringComparison.Ordinal)) return NormalizeRevision(text);
             var reference = text["ref:".Length..].Trim();
-            if (reference.Length == 0 || reference.Contains("..", StringComparison.Ordinal) || Path.IsPathRooted(reference)) return null;
+            if (!reference.StartsWith("refs/", StringComparison.Ordinal) ||
+                !GamesCanonicalFormat.IsProjectRelativePath(reference) || reference.Contains("..", StringComparison.Ordinal)) return null;
 
             var direct = Path.Combine(commonDirectory, reference.Replace('/', Path.DirectorySeparatorChar));
-            if (File.Exists(direct)) return NormalizeRevision(File.ReadAllText(direct));
+            if (File.Exists(direct)) return NormalizeRevision(ReadMetadata(direct));
             var packed = Path.Combine(commonDirectory, "packed-refs");
             if (!File.Exists(packed)) return null;
-            foreach (var line in File.ReadLines(packed))
+            foreach (var line in ReadMetadata(packed).Split('\n'))
             {
                 if (line.Length < 42 || line[0] == '#' || line[0] == '^') continue;
                 var parts = line.Split(' ', 2);

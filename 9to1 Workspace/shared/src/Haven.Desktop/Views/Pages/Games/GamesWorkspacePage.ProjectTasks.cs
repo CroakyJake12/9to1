@@ -31,7 +31,6 @@ internal sealed partial class GamesWorkspacePage
         Input("agent-instruction").PropertyChanged += (_, change) =>
         { if (change.Property == TextBox.TextProperty) PresentProjectTasks(); };
         Select("agent-model").SelectionChanged += (_, _) => PresentProjectTasks();
-        Select("authoring-nodes").SelectionChanged += (_, _) => InvalidateChangedProjectTaskSelection();
         if (_projectTasks is not null) _projectTasks.StateChanged += OnProjectTaskStateChanged;
         PresentProjectTasks();
     }
@@ -41,9 +40,7 @@ internal sealed partial class GamesWorkspacePage
         if (!_disposed && !_retiring && ReferenceEquals(sender, _projectTasks)) PresentProjectTasks();
     });
 
-    private string? CurrentProjectTaskNode => _sceneDocument is { } document && _source is { } source
-        && document.SceneRelativePath == source.RelativePath && document.SourceText == source.Text
-            ? _selectedSceneNode : null;
+    private string? CurrentProjectTaskNode => _canonicalSelectedEntity?.EntityId;
 
     private ProjectTaskAction? CaptureProjectTaskAction(string action)
     {
@@ -52,7 +49,7 @@ internal sealed partial class GamesWorkspacePage
         if (action is "agent-bind" or "agent-submit" && _project is not null && _source is not null)
         {
             _pendingProjectTaskSelection?.PendingAdmission.Invalidate();
-            selection = new(_project, _source, _sourceRevision, _graphSourceSession, CurrentProjectTaskNode);
+            selection = new(_project, _source, _sourceRevision, _sourceSession, CurrentProjectTaskNode);
             _pendingProjectTaskSelection = selection;
         }
         return new(action, selection, (Select("agent-model").SelectedItem as ProjectTaskModelChoice)?.Model,
@@ -62,7 +59,7 @@ internal sealed partial class GamesWorkspacePage
     internal bool IsProjectTaskSelectionCurrent(GamesProjectTaskSelection selection) => !_disposed && !_retiring
         && selection.PendingAdmission.IsPending && ReferenceEquals(_project, selection.Project)
         && ReferenceEquals(_source, selection.Source) && _sourceRevision == selection.SourceRevision
-        && _graphSourceSession == selection.SourceSession && !HasDirtySource
+        && _sourceSession == selection.SourceSession && !HasDirtySource && IsCurrentResource
         && CurrentProjectTaskNode == selection.NodePath;
 
     private void DemandProjectTaskSelection(GamesProjectTaskSelection selection)
@@ -75,9 +72,10 @@ internal sealed partial class GamesWorkspacePage
     {
         Dispatcher.UIThread.VerifyAccess(); DemandProjectTaskSelection(selection);
         GamesProjectTaskContext.Validate(selection);
-        var actual = await _workspace.ReadAsync(selection.Project.Root, selection.Source.RelativePath, token);
+        var project = await _canonicalStore.OpenProjectAsync(selection.Project.Root, token);
+        var actual = await _canonicalStore.ReadResourceAsync(selection.Project.Root, selection.Source.RelativePath, token);
         token.ThrowIfCancellationRequested(); DemandProjectTaskSelection(selection);
-        if (actual != selection.Source)
+        if (actual != selection.Source.Text || project.Id != selection.Project.Id || project.Name != selection.Project.Name)
             throw new InvalidOperationException("The selected source changed on disk. Reload and review it before submitting a project task.");
     }
 
@@ -105,12 +103,12 @@ internal sealed partial class GamesWorkspacePage
                     Select("agent-model").SelectedItem = choices.SingleOrDefault(choice => choice.Model.Key == selected);
                     break;
                 case "agent-bind":
-                    var binding = request.Selection ?? throw new InvalidOperationException("Open the saved scene or script that should identify this project task.");
+                    var binding = request.Selection ?? throw new InvalidOperationException("Open the saved source that should identify this project task.");
                     DemandSaved(); await AdmitProjectTaskSelectionAsync(binding, token);
                     await tasks.BindProjectAsync(binding, token);
                     break;
                 case "agent-submit":
-                    var selection = request.Selection ?? throw new InvalidOperationException("Open the saved scene or script for this project task.");
+                    var selection = request.Selection ?? throw new InvalidOperationException("Open the saved source for this project task.");
                     var model = request.Model ?? throw new InvalidOperationException("Load the configured models and select one before submitting a task.");
                     DemandSaved(); await AdmitProjectTaskSelectionAsync(selection, token);
                     await tasks.SubmitAsync(new(selection, model, request.Instruction), token);
@@ -160,9 +158,9 @@ internal sealed partial class GamesWorkspacePage
         Input("agent-instruction").IsReadOnly = !ready;
         Enabled("agent-model", ready && state?.Preparing != true);
         Enabled("agent-models", ready && state?.Preparing != true);
-        Enabled("agent-bind", ready && _source is not null && !HasDirtySource && state?.Preparing != true
+        Enabled("agent-bind", ready && IsCurrentResource && !HasDirtySource && state?.Preparing != true
             && state?.Observing != true && state?.Stopping != true);
-        Enabled("agent-submit", ready && _source is not null && !HasDirtySource && state?.CanSubmit == true
+        Enabled("agent-submit", ready && IsCurrentResource && !HasDirtySource && state?.CanSubmit == true
             && GamesProjectTaskContext.SameRoot(state.BoundRoot, _project?.Root)
             && Select("agent-model").SelectedItem is ProjectTaskModelChoice && !string.IsNullOrWhiteSpace(Input("agent-instruction").Text));
         Enabled("agent-stop", !_disposed && !_retiring && state?.Observing == true

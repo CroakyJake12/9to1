@@ -486,11 +486,12 @@ public sealed partial class CanonicalCompatibleTaskContextCompositionTests
     // selected radio choice, so entering only a name and choosing Check and create
     // derives, creates and opens the child with no manual folder setup.
     [Fact]
-    public async Task Build_game_starter_advertises_the_Games_gameplay_language()
+    public async Task Developer_starters_only_advertise_their_own_materialisable_languages()
     {
         var templates = await new DeveloperStarterProjectProvider().GetTemplatesAsync(TestContext.Current.CancellationToken);
-        var game = Assert.Single(templates, item => item.TemplateId == "godot-game");
-        Assert.Equal("C#", Assert.Single(game.Languages));
+        Assert.Equal(["blank", "csharp-console", "csharp-cui", "python", "start-ai", "website-html"],
+            templates.Select(template => template.TemplateId).Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal("C#", Assert.Single(templates.Single(item => item.TemplateId == "csharp-console").Languages));
     }
 
     [AvaloniaFact]

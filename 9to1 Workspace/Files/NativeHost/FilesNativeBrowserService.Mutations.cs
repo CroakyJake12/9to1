@@ -302,14 +302,21 @@ public sealed partial class FilesNativeBrowserService
         await start.ConfigureAwait(false);
         ArgumentNullException.ThrowIfNull(lifetime);
         var broker = _mutationBroker ?? throw new NotSupportedException("Home-reviewed Files editing is not configured.");
-        if (operation is "CreateFolder" or "Rename" &&
+        var createFolder = DurableDriveProvider.CreatesFolder(operation);
+        if ((createFolder || operation == "Rename") &&
             (string.IsNullOrWhiteSpace(name) || name.Length > 255 || name is "." or ".." ||
-             operation == "CreateFolder" && (name.StartsWith('.') || name.EndsWith('.') || name.EndsWith(' ')) ||
+             createFolder && (name.StartsWith('.') || name.EndsWith('.') || name.EndsWith(' ')) ||
              name.Any(c => char.IsControl(c) || "/\\<>:\"|?*".Contains(c))))
             throw new FilesNameException("Use a name without hidden prefixes, trailing spaces or path characters.");
-        if (operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Delete" or "Restore" or "Copy" or "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or "SetTimelineDeadlineDate" or "AddCatalogueField" or "SetCatalogueLocalValue" or "SetSheetOpeningPolicy" or "RemoveSheetAppearance" or "ConnectTreeItem" or "DisconnectTreeItem" or "ReorderStashItem" or "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "RemoveMatrixColumn" or "RemoveOrganisationSection" or "SortOrganisationSectionItems" or "PinSmartItem" or "UnpinSmartItem") || string.IsNullOrWhiteSpace(name)
-            || operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" && (name.Length > 255 || name is "." or ".."
-                || name.Any(character => char.IsControl(character) || "/\\<>:\"|?*".Contains(character)))
+        if ((!createFolder && operation is not
+                ("Rename" or "Delete" or "Restore" or "Copy" or
+                 "Purge" or "AddOrganisationSection" or "MoveOrganisationItem" or "AddSmartRule" or
+                 "RemoveSmartRule" or "SetSmartMode" or "SetTimelineDateSource" or "SetTimelineAssignedDate" or
+                 "SetTimelineDeadlineDate" or "AddCatalogueField" or "SetCatalogueLocalValue" or "SetSheetOpeningPolicy" or
+                 "RemoveSheetAppearance" or "ConnectTreeItem" or "DisconnectTreeItem" or "ReorderStashItem" or
+                 "RenameOrganisationSection" or "AddMatrixColumn" or "AssignMatrixColumn" or "RemoveMatrixColumn" or
+                 "RemoveOrganisationSection" or "SortOrganisationSectionItems" or "PinSmartItem" or "UnpinSmartItem"))
+            || string.IsNullOrWhiteSpace(name)
             || string.IsNullOrWhiteSpace(sessionId) || sessionId.Length > 256)
             throw new ArgumentException("Choose a supported operation and a single bounded file name.");
         if ((operation is "AddOrganisationSection" or "MoveOrganisationItem" or "RenameOrganisationSection") && (name.Length > 255 || name is "." or ".."
@@ -787,7 +794,7 @@ public sealed partial class FilesNativeBrowserService
                 ? sectionParent.Value : throw new InvalidOperationException("The original organisation folder is unavailable.");
             parents.Add(new(scopeItem.Id, scopeItem.CurrentRevisionId));
         }
-        else if (operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet")
+        else if (createFolder)
         {
             if (row is not null || page.ParentID is not { } parentId)
                 throw new InvalidOperationException("Open a folder before creating a child folder.");
@@ -827,11 +834,11 @@ public sealed partial class FilesNativeBrowserService
         // Copy keeps both items: uniquify the displayed name against this page now; the
         // provider transaction repeats the policy for any race after review.
         var effectiveName = operation == "Copy" ? UniqueCopyName(page, scopeItem) : name;
-        var itemId = operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" ? HostedItemId.New() : scopeItem.Id;
+        var itemId = createFolder ? HostedItemId.New() : scopeItem.Id;
         var intent = new FilesOperation(new(Guid.NewGuid()), actor.ActorId, itemId, scopeItem.ParentId,
-            operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" ? scopeItem.Id
+            createFolder ? scopeItem.Id
                 : operation == "Copy" ? new HostedItemId(page.ParentID!.Value) : null, operation,
-            operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet") ? scopeItem.CurrentRevisionId : null, null, FilesOperationState.Pending, now, now, null, null);
+            createFolder ? null : scopeItem.CurrentRevisionId, null, FilesOperationState.Pending, now, now, null, null);
         if (operation == "Purge" && _canonicalRetentionGate is { } retentionGate)
         {
             var blocked = await retentionGate.CheckPurgeAsync(intent.ItemId.Value, token).ConfigureAwait(false);
@@ -858,7 +865,7 @@ public sealed partial class FilesNativeBrowserService
                 ? scopeItem.ParentId?.Value : page.ParentID,
             expectedRevision = intent.BaseRevisionId?.ToString(), operation, name = effectiveName });
         string? deviceParent = null;
-        if (operation == "CreateFolder")
+        if (createFolder)
         {
             deviceParent = await ResolvePhysicalDirectoryAsync(workspace, scopeItem.Id.Value, token).ConfigureAwait(false);
             if (deviceParent is null || !FilesPhysicalDirectory.IsDirectDirectory(deviceParent))
@@ -952,7 +959,7 @@ public sealed partial class FilesNativeBrowserService
         bool Alive() => !original.Retired && original.Lifetime();
         if (!Alive()) throw new ObjectDisposedException("Original Files view");
         await RevalidateMutationPagesAsync(original, token).ConfigureAwait(false);
-        if (original.OriginalOperation.Operation == "CreateFolder" &&
+        if (DurableDriveProvider.CreatesFolder(original.OriginalOperation.Operation) &&
             (original.DeviceParent is null || original.Page.ParentID is not { } parent ||
              original.OriginalOperation.DestinationParentId?.Value != parent ||
              await ResolvePhysicalDirectoryAsync(original.Workspace, parent, token).ConfigureAwait(false) != original.DeviceParent))

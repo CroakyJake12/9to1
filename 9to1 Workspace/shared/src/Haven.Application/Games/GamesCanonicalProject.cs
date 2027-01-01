@@ -4,9 +4,7 @@ namespace Haven.Application.Games;
 
 /// <summary>Version and schema identifiers for the canonical authored games format.
 /// Version 2 is the UE6-project form: the .9to1game file is the sole project
-/// entry and .scene is the sole scene form. Godot native files are never named
-/// here. The existing version 1 manifest remains a legacy-format document owned
-/// by GameProjectManifest and is not reinterpreted by this format.</summary>
+/// entry and .scene is the sole scene form. Older manifests remain untouched.</summary>
 public static class GamesCanonicalFormat
 {
     public const string ProjectSchema = "9to1.game-project";
@@ -25,6 +23,21 @@ public static class GamesCanonicalFormat
     public const string InWorld = "In World";
     public const string Lit = "Lit";
     public const int MaximumDocumentBytes = 2 * 1024 * 1024;
+
+    /// <summary>Validate portable project paths before resolving them. Callers
+    /// must still check on-disk ancestry, links and the current authority.</summary>
+    public static bool IsProjectRelativePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Length > 4096 ||
+            path.Any(c => char.IsControl(c) || c is '\\' or ':' or '<' or '>' or '|' or '"' or '?' or '*'))
+            return false;
+        foreach (var segment in path.Split('/'))
+            if (segment.Length == 0 || segment[0] == '.' || segment[^1] is ' ' or '.' ||
+                segment.Equals("bin", StringComparison.OrdinalIgnoreCase) ||
+                segment.Equals("obj", StringComparison.OrdinalIgnoreCase) ||
+                segment.Equals("node_modules", StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
     public const int MaximumScenes = 512;
     public const int MaximumEntities = 4096;
     public const int MaximumComponentsPerEntity = 128;
@@ -235,7 +248,7 @@ public sealed class GamesCanonicalException : Exception
 
 /// <summary>The canonical project/scene operations the engine-independent store
 /// provides. The engine adapter and any UI consume these; no operation in this
-/// interface starts an engine, edits a Godot project or writes an engine-native file.</summary>
+/// interface starts an engine or writes an engine-native file.</summary>
 public interface IGamesCanonicalProjectStore
 {
     Task<GamesCanonicalProject> CreateAsync(string parentDirectory, string name, string dimension,
@@ -295,6 +308,10 @@ public interface IGamesCanonicalProjectStore
     Task<string> ReadResourceAsync(string projectRoot, string relativePath, CancellationToken token);
 
     Task WriteResourceAsync(string projectRoot, string relativePath, string text, CancellationToken token);
+    /// <summary>Refuse a stale project identity or resource revision at publication.</summary>
+    Task WriteReviewedResourceAsync(string projectRoot, string projectId, string relativePath,
+        string expectedText, string text, CancellationToken token);
+    Task<byte[]> ReadPictureResourceAsync(string projectRoot, string projectId, string relativePath, CancellationToken token);
 
     Task SetPropertyAsync(string projectRoot, string scenePath, string entityId, string componentId,
         string key, JsonElement value, CancellationToken token);

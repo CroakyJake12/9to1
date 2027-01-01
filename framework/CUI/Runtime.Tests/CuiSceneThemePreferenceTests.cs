@@ -508,8 +508,14 @@ public sealed class CuiSceneThemePreferenceTests
                 // The current selected app remains the owner when Home changes the theme.
                 Assert.True(host.UpdatePresentationScope(new("Build", "app.dev")));
                 source.Change("Professional", CuiAppearance.Dark);
-                Assert.Equal(CuiSurfacePaletteCatalog.For("Build", CuiAppearance.Dark, CuiTheme.Professional, null, "app.dev").AccentPalette.Primary.Middle,
-                    Resource<Color>(input, "CuiAccentPrimaryColor"));
+                // Professional publishes contrast-adjusted, solid action colours.
+                var actions = new ResourceDictionary();
+                CuiThemeResourceApplier.ApplyToResources(actions,
+                    CuiSurfacePaletteCatalog.For("Build", CuiAppearance.Dark, CuiTheme.Professional, null, "app.dev"));
+                var primary = Assert.IsAssignableFrom<ISolidColorBrush>(actions["CuiAccentPrimaryBrush"]).Color;
+                Assert.Equal(primary, Resource<Color>(host, "CuiAccentPrimaryColor"));
+                Assert.Equal(primary, Resource<Color>(input, "CuiAccentPrimaryColor"));
+                Assert.True(CuiContrast.Ratio(primary, Colors.White) >= 4.5);
                 Assert.Same(root, host.Content);
                 return true;
             }

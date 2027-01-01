@@ -4,7 +4,7 @@ namespace NineToOne.V10.Contracts;
 public sealed record DecksSearchRequest(
     string Action = "Search",
     string SetId = "deck-set-1",
-    string SearchQuery = "mitochondria",
+    string SearchQuery = "",
     bool SearchSetsExpanded = true,
     IReadOnlyList<string>? ScopeFilters = null,
     string SelectedFilter = "All cards",

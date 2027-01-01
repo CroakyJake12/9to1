@@ -13,7 +13,8 @@ public sealed class DeveloperProjectTemplateMaterializerTests
         var provider = new DeveloperStarterProjectProvider();
         var catalog = new DeveloperProjectCatalog([provider]);
         var options = (await catalog.SearchAsync(new())).Value!;
-        Assert.Equal(7, options.Count);
+        Assert.Equal(["blank", "csharp-console", "csharp-cui", "python", "start-ai", "website-html"],
+            options.Select(x => x.Template.TemplateId).Order(StringComparer.Ordinal).ToArray());
         var materializer = new DeveloperProjectTemplateMaterializer([provider]);
         foreach (var option in options.Where(option => option.Template.TemplateId != "start-ai"))
         {
@@ -21,11 +22,6 @@ public sealed class DeveloperProjectTemplateMaterializerTests
             Assert.True(result.Succeeded);
             Assert.NotEmpty(result.Value!.Files);
             Assert.True(materializer.IsIssued(result.Value));
-            if (option.Template.TemplateId == "godot-game")
-            {
-                Assert.Contains(result.Value.Files, f => f.RelativePath == "project.godot" && f.Text.Contains("res://main.tscn"));
-                Assert.Contains(result.Value.Files, f => f.RelativePath == "main.tscn" && f.Text.Contains("Node2D"));
-            }
             if (option.Template.TemplateId == "csharp-cui")
             {
                 Assert.Contains(result.Value.Files, f => f.RelativePath == "Program.cs" && f.Text.Contains("CuiControlLoader"));

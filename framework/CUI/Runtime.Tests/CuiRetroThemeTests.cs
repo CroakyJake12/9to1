@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Themes;
+using CakeOS.Cui.Themes.Fonts;
 using Xunit;
 
 namespace CakeOS.Cui.Runtime.Tests;
@@ -13,9 +14,9 @@ namespace CakeOS.Cui.Runtime.Tests;
 public sealed class CuiRetroThemeTests
 {
     [Theory]
-    [InlineData(CuiAppearance.Dark, "#18120B", "#271D0F", "#382B17", "#FFDC94", "#CAA763")]
-    [InlineData(CuiAppearance.Bright, "#F2DFB8", "#FFEDC8", "#E7CC96", "#4A2D0B", "#75521F")]
-    public void Retro_uses_the_current_Atlas_amber_material_in_both_appearance_modes(
+    [InlineData(CuiAppearance.Dark, "#16171A", "#1D1E22", "#26272C", "#ECECF0", "#A6A8B1")]
+    [InlineData(CuiAppearance.Bright, "#F7F8FA", "#EFF0F3", "#E6E8EC", "#202127", "#565966")]
+    public void Retro_uses_the_V10_neutral_editor_surfaces_in_both_appearance_modes(
         CuiAppearance appearance, string canvas, string panel, string raised, string text, string muted)
     {
         var palette = CuiSurfacePaletteCatalog.For("Home", appearance, CuiTheme.Retro, null);
@@ -76,13 +77,13 @@ public sealed class CuiRetroThemeTests
             CuiThemeResourceApplier.ApplyToResources(resources, palette, settings);
             var retainedBackground = Colour(resources, "CuiBackgroundBrush");
             var retainedFont = Assert.IsType<FontFamily>(resources["CuiInterfaceFontFamily"]);
-            Assert.Equal(new FontFamily(CuiTypography.RetroInterfaceFontFamily), retainedFont);
+            Assert.Equal(new FontFamily(CuiFontLibrary.BundledInterfaceFamily), retainedFont);
             Assert.NotEqual(palette.TideBase, retainedBackground);
             Assert.Equal(0d, Assert.IsType<double>(resources["CuiMotionDurationScale"]));
 
             CuiThemeResourceApplier.ApplyToResources(resources, palette, settings with { HighContrast = true });
             Assert.Equal(CuiTheme.Retro, resources["CuiTheme"]);
-            Assert.Equal(new FontFamily(CuiTypography.InterfaceFontFamily), resources["CuiInterfaceFontFamily"]);
+            Assert.Equal(new FontFamily(CuiFontLibrary.BundledInterfaceFamily), resources["CuiInterfaceFontFamily"]);
             foreach (var key in new[] { "CuiBackgroundBrush", "CuiPanelBrush", "CuiPanel2Brush", "CuiPopupSurfaceBrush" })
                 Assert.Equal(255, Colour(resources, key).A);
             Contrast(Colour(resources, "CuiTextBrush"), Colour(resources, "CuiPanelBrush"), 7, "high contrast text");
@@ -109,11 +110,14 @@ public sealed class CuiRetroThemeTests
                 var scoped = new ResourceDictionary();
                 CuiThemeResourceApplier.ApplyToResources(scoped, palette, settings);
                 CuiThemeResourceApplier.Apply(palette, settings, appearanceOverride: CuiAppearance.Dark);
-                var expected = fontOverride is null && theme == CuiTheme.Retro
-                    ? CuiTypography.RetroInterfaceFontFamily : CuiTypography.ResolveInterfaceFontFamily(fontOverride);
+                // Only catalogue entries can become a live font. The preference
+                // retains its requested name even when it is unavailable here.
+                var expected = CuiTypography.ResolveInterfaceFontFamily(fontOverride);
+                var face = CuiFontLibrary.TryResolve(fontOverride, out var chosen)
+                    ? chosen : new FontFamily(CuiFontLibrary.BundledInterfaceFamily);
                 foreach (var resources in new[] { scoped, Application.Current!.Resources })
                 {
-                    Assert.Equal(new FontFamily(expected), resources["CuiInterfaceFontFamily"]);
+                    Assert.Equal(face, resources["CuiInterfaceFontFamily"]);
                     Assert.Equal(expected, resources["CuiFontFamilyInterface"]);
                     Assert.Equal(CuiTypography.CodeFontFamily, resources["CuiFontFamilyCode"]);
                 }
@@ -191,7 +195,7 @@ public sealed class CuiRetroThemeTests
                     Assert.Same(field, root.GetVisualDescendants().OfType<TextBox>().Single());
                     Assert.Equal("Unsaved project title", field.Text);
                     Assert.Equal(selection, (field.SelectionStart, field.SelectionEnd, field.CaretIndex));
-                    Assert.Equal(new FontFamily(CuiTypography.RetroInterfaceFontFamily), button.FontFamily);
+                    Assert.Equal(new FontFamily(CuiFontLibrary.BundledInterfaceFamily), button.FontFamily);
                     Assert.Equal("monospace", explicitLabel.FontFamily.Name);
                     Assert.Equal("serif", authored.FontFamily.Name);
                     Assert.Same(Brushes.DarkBlue, authored.Foreground);
@@ -205,11 +209,11 @@ public sealed class CuiRetroThemeTests
                 window.MouseUp(point.Value, MouseButton.Left);
                 Assert.Equal(1, clicked);
                 preferences.Publish(preferences.Current with { Name = "Professional" });
-                Assert.Equal(new FontFamily(CuiTypography.InterfaceFontFamily), button.FontFamily);
+                Assert.Equal(new FontFamily(CuiFontLibrary.BundledInterfaceFamily), button.FontFamily);
                 Assert.Equal("Unsaved project title", field.Text);
                 Assert.Equal("serif", authored.FontFamily.Name);
                 preferences.Publish(preferences.Current with { Name = "Retro", Accessibility = new() { InterfaceFontFamilyOverride = "Montserrat" } });
-                Assert.Equal(new FontFamily(CuiTypography.InterfaceFontFamily), button.FontFamily);
+                Assert.Equal(new FontFamily(CuiFontLibrary.BundledInterfaceFamily), button.FontFamily);
             }
             finally { window.Close(); }
         }, CancellationToken.None);

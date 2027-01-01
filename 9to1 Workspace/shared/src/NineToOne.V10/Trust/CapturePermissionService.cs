@@ -29,7 +29,7 @@ public sealed class CapturePermissionService : ICapturePermissionService
         V10Guard.EnsureContext(ctx, ct);
         V10Guard.NotNull(request, nameof(request));
         V10Guard.Required(request.SessionId, nameof(request.SessionId));
-        if (request.Choices.Count != Sources.Length ||
+        if (request.Choices is null || request.Choices.Count != Sources.Length || request.Choices.Any(choice => choice is null) ||
             request.Choices.Select(choice => choice.Source).Distinct(StringComparer.Ordinal).Count() != Sources.Length ||
             request.Choices.Any(choice => !Sources.Contains(choice.Source, StringComparer.Ordinal)))
         {
@@ -42,7 +42,8 @@ public sealed class CapturePermissionService : ICapturePermissionService
         var stated = new List<CaptureSourceState>();
         foreach (var source in Sources)
         {
-            var chosen = request.Choices.Single(choice => choice.Source == source).Chosen;
+            var choice = request.Choices.Single(choice => choice.Source == source);
+            var chosen = choice.Chosen;
             var granted = false;
             var state = "off";
             if (chosen)
@@ -58,7 +59,8 @@ public sealed class CapturePermissionService : ICapturePermissionService
                     : decision.ReasonCode == "capability_unregistered" ? "unavailable" : "denied";
             }
 
-            stated.Add(new CaptureSourceState(source, chosen, granted, state, principalId, DateTimeOffset.UtcNow));
+            stated.Add(new CaptureSourceState(source, chosen, granted, state, principalId, DateTimeOffset.UtcNow,
+                granted && !string.IsNullOrWhiteSpace(choice.SourceId) ? choice.SourceId.Trim() : null));
         }
 
         CapturePermissionState saved;
@@ -67,14 +69,26 @@ public sealed class CapturePermissionService : ICapturePermissionService
         {
             saved = await _state.MutateAsync(state =>
             {
+                state.Sessions.TryGetValue(request.SessionId, out var existing);
+                if (existing is not null && existing.PrincipalId != principalId)
+                    throw V10Guard.Denied("capture.session_denied", "F-TRUST",
+                        "The capture session belongs to another principal.", ctx.TraceId);
+                var conversation = string.IsNullOrWhiteSpace(request.ConversationId) ? null : request.ConversationId.Trim();
+                if (existing?.ConversationId is not null && existing.ConversationId != conversation)
+                    throw V10Guard.Conflict("capture.conversation_changed", "F-TRUST",
+                        "Use a new capture session for a different conversation.");
+                var overlayOpen = existing?.OverlayOpen ?? true;
+                var running = existing?.VoiceSessionRunning == true &&
+                    stated.Any(item => item.Source == "microphone" && item.State == "active");
                 var created = new CapturePermissionState(
                     request.SessionId,
                     principalId,
                     stated,
-                    BuildIndicator(request.SessionId, stated, overlayOpen: true, voiceRunning: false),
-                    OverlayOpen: true,
-                    VoiceSessionRunning: false,
-                    DateTimeOffset.UtcNow);
+                    BuildIndicator(request.SessionId, stated, overlayOpen, running),
+                    overlayOpen,
+                    running,
+                    DateTimeOffset.UtcNow,
+                    conversation);
                 state.Sessions[request.SessionId] = created;
                 return created;
             }, ct).ConfigureAwait(false);
@@ -129,7 +143,7 @@ public sealed class CapturePermissionService : ICapturePermissionService
                     if (item.State == "active" && item.Source != "retention" &&
                         (source is null || string.Equals(item.Source, source, StringComparison.Ordinal)))
                     {
-                        updatedSources.Add(item with { Chosen = false, State = "off" });
+                        updatedSources.Add(item with { Chosen = false, State = "off", SourceId = null });
                         detached.Add(item.Source);
                     }
                     else

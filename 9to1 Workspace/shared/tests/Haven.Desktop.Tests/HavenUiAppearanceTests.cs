@@ -1,6 +1,6 @@
 using Avalonia.Headless.XUnit;
 using Avalonia.Controls;
-using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.Media;
 using Avalonia.Styling;
 using CakeOS.Cui.Themes;
@@ -8,7 +8,8 @@ using Avalonia.VisualTree;
 using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Controls;
-using Haven.Desktop.Views.Pages.Settings;
+using Haven.Desktop.Views.Pages.Home;
+using Haven.Desktop.Services;
 using HavenOS.Home.Core;
 
 namespace Haven.Desktop.Tests;
@@ -16,7 +17,7 @@ namespace Haven.Desktop.Tests;
 public sealed class HavenUiAppearanceTests
 {
     [Fact]
-    public void Appearance_enum_matches_the_four_slider_positions()
+    public void Legacy_appearance_values_retain_their_four_serialised_ordinals()
     {
         Assert.Equal(
             [HavenUiAppearance.SuperBright, HavenUiAppearance.Bright, HavenUiAppearance.Dark, HavenUiAppearance.SuperDark],
@@ -221,33 +222,67 @@ public sealed class HavenUiAppearanceTests
     }
 
     [AvaloniaFact]
-    public void Settings_control_exposes_exactly_four_snap_positions_and_applies_selection()
+    public async Task Settings_mode_selection_updates_the_live_palette_and_commits_each_display_revision()
     {
         using var paths = new TemporaryPaths();
-        var preferences = new UserPreferencesService(paths);
-        var view = new HavenAppearanceSettingsView(preferences);
-        var window = new Window { Content = view };
+        var token = TestContext.Current.CancellationToken;
+        var file = Path.Combine(paths.DataDirectory, "preferences.json");
+        var scope = new HomeThemeScope(HomeDataScope.DeviceLocal, "appearance-test");
+        var seed = HomeThemePreference.Default(scope) with { Revision = 1, Appearance = "Dark" };
+        Assert.True((await HomeNativePreferenceFile.CompareExchangeAsync(file, scope, 0, seed,
+            UserPreferencesService.ProjectLegacyHomeTheme, _ => ValueTask.FromResult(true), token)).Succeeded);
+        await using var source = new NativeHomeThemePreferences(file, scope, UserPreferencesService.ProjectLegacyHomeTheme,
+            _ => ValueTask.FromResult(true), callback => Dispatcher.UIThread.Post(callback));
+        var page = new HomeSettingsDestinationPage(source, _ => Task.CompletedTask);
+        page.SetInitialRoute(AppContentAddress.Parse("browse://home/settings/settings-theme-options"));
+        var window = new Window { Width = 1140, Height = 860, Content = page };
         try
         {
+            await page.ActivateAsync(token);
             window.Show();
-            var slider = Assert.Single(view.GetVisualDescendants().OfType<Slider>());
-            Assert.Equal(0, slider.Minimum);
-            Assert.Equal(3, slider.Maximum);
-            Assert.Equal(1, slider.TickFrequency);
-            Assert.True(slider.IsSnapToTickEnabled);
-
-            var expectedLabels = new[] { "Super Bright", "Bright", "Dark", "Super Dark" };
-            var buttons = view.GetVisualDescendants()
-                .OfType<Button>()
-                .Where(item => item.Content is string label && expectedLabels.Contains(label, StringComparer.Ordinal))
-                .ToArray();
-            Assert.Equal(expectedLabels, buttons.Select(item => item.Content));
-            buttons[3].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.Equal(HavenUiAppearance.SuperDark, preferences.Appearance);
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var modes = Assert.Single(page.GetVisualDescendants().OfType<ComboBox>(),
+                control => control.Name == "home-theme-options-mode-choice");
+            Assert.True(modes.IsEffectivelyVisible);
+            Assert.True(modes.IsEffectivelyEnabled);
+            Assert.Equal(["Dark", "Follow system", "Light"], modes.Items.Cast<string>().Order(StringComparer.Ordinal));
+            foreach (var (label, expected) in new[] { ("Light", HomeDisplayMode.Light), ("Dark", HomeDisplayMode.Dark) })
+            {
+                // The write receipt and the file watcher publication are separate.
+                // Listen before selecting so an early notification cannot be lost.
+                var previous = seed.Revision;
+                var published = new TaskCompletionSource<CuiThemePreferenceSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+                void Changed(object? sender, EventArgs args)
+                {
+                    var snapshot = source.Current;
+                    if (snapshot.Revision > previous) published.TrySetResult(snapshot);
+                }
+                source.Changed += Changed;
+                try
+                {
+                    modes.SelectedIndex = modes.Items.IndexOf(label);
+                    await page.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(20), token);
+                    Dispatcher.UIThread.RunJobs();
+                    window.UpdateLayout();
+                    Assert.True(page.LastWrite!.ConfirmedWrite!.Succeeded);
+                    Assert.True(page.LastWrite.ConfirmedWrite.Value!.Preference.Revision > seed.Revision);
+                    seed = page.LastWrite.ConfirmedWrite.Value.Preference;
+                    var saved = HomeNativePreferenceFile.Resolve(HomeNativePreferenceFile.Read(file), scope,
+                        UserPreferencesService.ProjectLegacyHomeTheme);
+                    Assert.Equal(expected, saved.EffectiveDisplay().Mode);
+                    var live = await published.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
+                    Assert.Equal(saved.Revision, live.Revision);
+                    Assert.Equal(expected == HomeDisplayMode.Light ? CuiAppearance.Bright : CuiAppearance.Dark, live.Appearance);
+                    Assert.Equal(live.Appearance, source.Current.Appearance);
+                }
+                finally { source.Changed -= Changed; }
+            }
         }
         finally
         {
             window.Close();
+            await page.CloseAndDrainAsync();
         }
     }
 
@@ -509,7 +544,7 @@ public sealed class HavenUiAppearanceTests
     private static void AssertBrush(string key)
     {
         Assert.True(Avalonia.Application.Current!.Resources.TryGetValue(key, out var value));
-        Assert.IsType<SolidColorBrush>(value);
+        Assert.True(Assert.IsAssignableFrom<ISolidColorBrush>(value).Color.A > 0);
     }
 
     private sealed class TemporaryPaths : IAppPaths, IDisposable

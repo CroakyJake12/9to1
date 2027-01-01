@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
@@ -98,6 +99,14 @@ public sealed class CuiViewModelDispatchRegressionTests
             model.Set("IsDashboard", true);
             model.Set("IsSettings", false);
             model.Set("NavigationStatus", "Ready");
+            // The fixture has no appearance owner. As on the hosted Settings
+            // route, keep the three selectors bound to empty collections.
+            model.Set("HomeModeChoices.Labels", Array.Empty<string>());
+            model.Set("HomeModeChoices.SelectedIndex", -1);
+            model.Set("HomeAccentModeChoices.Labels", Array.Empty<string>());
+            model.Set("HomeAccentModeChoices.SelectedIndex", -1);
+            model.Set("HomeAccentAppNames", Array.Empty<string>());
+            model.Set("HomeAccentAppIndex", -1);
             var settingsCalls = 0;
             model.On("NavigateSettings", _ =>
             {
@@ -108,7 +117,14 @@ public sealed class CuiViewModelDispatchRegressionTests
             });
             model.On("NavigateSpaces", _ => model.Set("NavigationStatus", "Spaces navigation is not connected in this host."));
             model.SetActionAvailability("NavigateSpaces", false);
-            var loader = new CuiControlLoader();
+            var registry = new CuiControlRegistry();
+            // The application normally supplies the icon resolver. Only accept
+            // the icon scheme here so invalid external image paths still fail.
+            registry.RegisterImageSourceResolver((key, _) => key.StartsWith("icon:", StringComparison.Ordinal)
+                ? new DrawingImage(new GeometryDrawing
+                    { Geometry = new RectangleGeometry(new Rect(0, 0, 16, 16)), Brush = Brushes.Black })
+                : null);
+            var loader = new CuiControlLoader(registry);
             var window = new Window { Width = 1200, Height = 900 };
             try
             {

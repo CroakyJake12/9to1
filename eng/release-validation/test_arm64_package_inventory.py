@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
 """Unit tests for eng/release-validation/arm64_package_inventory.py."""
 
+import json
 import struct
 import tempfile
 import unittest
 from pathlib import Path
 
 import arm64_package_inventory as inv
+
+
+def write_games_manifest(root: Path, rid: str) -> None:
+    (root / "9to1-package-manifest.json").write_text(json.dumps({
+        "schema": 1, "runtime_identifier": rid, "games_engine": None,
+        "games": {"engine": "UE6", "provisioning": "external"}
+    }))
 
 
 def write_fake_elf(path: Path, machine: int) -> None:
@@ -39,7 +47,7 @@ class Arm64PackageInventoryTests(unittest.TestCase):
             self.assertEqual(by_name["Haven"]["status"], "ok")
             self.assertEqual(by_name["home-root-launcher"]["status"], "missing")
             self.assertEqual(by_name["libcakeos_canvas_rnote_poc.so"]["status"], "missing")
-            self.assertEqual(by_name["engines/godot"]["status"], "directory_missing")
+            self.assertEqual(by_name["games-editor"]["status"], "missing")
 
     def test_x86_64_rnote_binary_in_arm64_package_is_rejected_as_wrong_architecture(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -53,7 +61,7 @@ class Arm64PackageInventoryTests(unittest.TestCase):
                 "libonnxruntime.so",
             ]:
                 write_fake_elf(root / core, 183)
-            write_fake_elf(root / "engines/godot/godot-runtime", 183)
+            write_games_manifest(root, "linux-arm64")
             # Wrong architecture: x86-64 (62) instead of AArch64 (183)
             write_fake_elf(root / "libcakeos_canvas_rnote_poc.so", 62)
 
@@ -75,9 +83,9 @@ class Arm64PackageInventoryTests(unittest.TestCase):
                 "libe_sqlite3.so",
                 "libonnxruntime.so",
                 "libcakeos_canvas_rnote_poc.so",
-                "engines/godot/godot-arm64",
             ]:
                 write_fake_elf(root / core, 183)
+            write_games_manifest(root, "linux-arm64")
 
             report = inv.audit_package(root, "linux-arm64")
             self.assertTrue(report["releaseAccepted"])
@@ -86,6 +94,15 @@ class Arm64PackageInventoryTests(unittest.TestCase):
             self.assertEqual(report["requiredFailureCount"], 0)
             self.assertEqual(report["foreignElfCount"], 0)
 
+
+    def test_games_editor_contract_rejects_other_abis_and_embedded_engines(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_games_manifest(root, "linux-arm64")
+            self.assertEqual(inv._check_games_editor(root, "linux-arm64").status, "ok")
+            self.assertEqual(inv._check_games_editor(root, "linux-x64").status, "invalid")
+            write_fake_elf(root / "engines/extra/editor", 183)
+            self.assertEqual(inv._check_games_editor(root, "linux-arm64").status, "invalid")
 
     def test_mixed_arch_copies_of_required_artifact_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -97,9 +114,9 @@ class Arm64PackageInventoryTests(unittest.TestCase):
                 "libHarfBuzzSharp.so",
                 "libe_sqlite3.so",
                 "libonnxruntime.so",
-                "engines/godot/godot-arm64",
             ]:
                 write_fake_elf(root / core, 183)
+            write_games_manifest(root, "linux-arm64")
             # Correct copy present, but a foreign copy of the same required
             # artifact is also bundled: the check must not pass on "any match".
             write_fake_elf(root / "libcakeos_canvas_rnote_poc.so", 183)
@@ -122,9 +139,9 @@ class Arm64PackageInventoryTests(unittest.TestCase):
                 "libe_sqlite3.so",
                 "libonnxruntime.so",
                 "libcakeos_canvas_rnote_poc.so",
-                "engines/godot/godot-arm64",
             ]:
                 write_fake_elf(root / core, 183)
+            write_games_manifest(root, "linux-arm64")
             write_fake_elf(root / "tools/x86-helper", 62)
 
             report = inv.audit_package(root, "linux-arm64")
@@ -196,6 +213,7 @@ def write_bundled_chromium(root: Path, tamper: bool = False) -> None:
 
 
 def write_complete_x64_core(root: Path) -> None:
+    write_games_manifest(root, "linux-x64")
     for core in [
         "Haven",
         "home-root-launcher",
@@ -204,7 +222,6 @@ def write_complete_x64_core(root: Path) -> None:
         "libe_sqlite3.so",
         "libonnxruntime.so",
         "libcakeos_canvas_rnote_poc.so",
-        "engines/godot/godot",
     ]:
         write_fake_elf(root / core, 62)
 

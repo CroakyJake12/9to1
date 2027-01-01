@@ -89,7 +89,7 @@ public sealed partial class DataRecordViewControl
                 field.Set("Value", value);
                 field.Set("Locked", locked);
                 field.Set("Pick", pick);
-                field.Set("TextInput", !pick);
+                field.Set("TextInput", !locked && !pick);
                 field.Set("Choices", choices.Select(choice => choice.Length == 0 ? "No value" : choice).ToArray());
                 field.Set("Index", Math.Max(0, Array.IndexOf(choices, value)));
 

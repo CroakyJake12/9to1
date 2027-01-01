@@ -261,13 +261,17 @@ public sealed record GameDirectionalButtonView(
     string Label,
     string AccessibleMovementLabel);
 
+/// <summary>Confirmation supplied by the UE6 runtime for one preview of one scene.</summary>
+public sealed record GamePreviewConfirmation(string ProjectId, string SceneId, string SessionId);
+
 public sealed record GamePreviewStartRequest(
     string ProjectId,
     string? SceneId = null,
     bool GameLevelPlay = false,
     bool IncludeAuthoredHud = true,
-    string RuntimeAvailability = "Available",
-    string? RuntimeDiagnostics = null);
+    string RuntimeAvailability = "Unavailable",
+    string? RuntimeDiagnostics = null,
+    GamePreviewConfirmation? Confirmation = null);
 
 public sealed record GamePreviewSessionView(
     bool IsOpen,

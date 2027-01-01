@@ -49,13 +49,13 @@ public sealed partial class App
             yield return ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
                 "play", "Play", HavenAppRouteKind.Play, (actor, run, request) =>
                 {
-                    var turns = _services.GetService<IPlayDulcheTurns>();
-                    if (turns is null && LocalText(actor, request) is { } local)
-                        turns = new LocalPlayTurns(local);
+                    var local = LocalText(actor, request) is { } text ? new LocalPlayTurns(text) : null;
+                    var turns = _services.GetService<IPlayDulcheTurns>() ?? local;
                     return new PlayPage(_services.GetRequiredService<PlaySessionService>(),
                         _services.GetRequiredService<GenerativeUiEventRouter>(), turns)
                     {
                         InterfaceTheme = theme, RunInTab = run, AdmitLibrary = EnsureLayoutStoreAsync,
+                        GenerateQuiz = local is null ? null : local.GenerateQuizAsync,
                         OpenDraft = async token =>
                         {
                             const string prompt = "Help me design a new Play game. Ask me who is playing and what kind of game I want.";

@@ -43,6 +43,7 @@ try
     Assert(!SubscriptionPolicy.FreeSiteOnline(created, created, created.AddDays(31)), "initial inactivity");
     Assert(SubscriptionPolicy.FreeSiteOnline(created, created.AddDays(120), created.AddDays(400)), "annual activity");
     Assert(SubscriptionPolicy.ListPresets().All(p => p.Allocation is null), "unknown commercial quantities not invented");
+    AccountIdentitySpecs.Run(root);
     var identity = new CakeIdentityService(Path.Combine(root, "identity.json"),
         new Dictionary<string, IReadOnlySet<string>> { ["desktop"] = new HashSet<string> { "http://127.0.0.1:48111/callback" } });
     var verifier = new string('a', 64);

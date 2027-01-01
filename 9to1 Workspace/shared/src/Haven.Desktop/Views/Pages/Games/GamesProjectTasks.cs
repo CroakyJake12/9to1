@@ -8,9 +8,17 @@ using Haven.Core;
 
 namespace Haven.Desktop.Views.Pages.Games;
 
+internal sealed record GamesTaskProject(string Root, string Name, string Id);
+
+internal sealed record GamesSourceSnapshot(string RelativePath, string Text, string Sha256, bool Utf8Bom = false)
+{
+    internal static GamesSourceSnapshot FromText(string path, string text) => new(path, text,
+        Convert.ToHexString(SHA256.HashData(new UTF8Encoding(false, true).GetBytes(text))).ToLowerInvariant());
+}
+
 /// <summary>The existing Games editor owns these exact immutable snapshots. The selection
 /// is context for an explicit task, never a Home project input, action grant or file writer.</summary>
-internal sealed record GamesProjectTaskSelection(GodotProjectSnapshot Project, GodotSourceSnapshot Source,
+internal sealed record GamesProjectTaskSelection(GamesTaskProject Project, GamesSourceSnapshot Source,
     long SourceRevision, long SourceSession, string? NodePath)
 {
     internal GamesProjectTaskSelectionFence PendingAdmission { get; } = new();
@@ -97,11 +105,14 @@ internal static class GamesProjectTaskContext
         ArgumentNullException.ThrowIfNull(selection.Project); ArgumentNullException.ThrowIfNull(selection.Source);
         _ = CanonicalRoot(selection.Project.Root);
         var source = selection.Source;
-        if (GodotDiagnostics.SafeProjectRelativePath(source.RelativePath) != source.RelativePath
+        if (!GamesCanonicalFormat.IsProjectRelativePath(source.RelativePath)
+            || string.IsNullOrWhiteSpace(selection.Project.Id) || string.IsNullOrWhiteSpace(selection.Project.Name)
             || selection.SourceRevision < 0 || selection.SourceSession < 0
             || source.Sha256 is not { Length: 64 } || !source.Sha256.All(Uri.IsHexDigit)
             || source.Text is null || source.Text.Contains('\0')
-            || !selection.Project.Files.Any(file => file.RelativePath == source.RelativePath && file.CanEdit))
+            || Utf8.GetByteCount(source.Text) > GamesCanonicalFormat.MaximumDocumentBytes
+            || !(source.RelativePath.StartsWith("scripts/", StringComparison.Ordinal)
+                || source.RelativePath.StartsWith("ui/", StringComparison.Ordinal)))
             throw new InvalidDataException("The saved Games source selection is invalid. Reopen it before submitting a project task.");
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         if (source.Utf8Bom) hash.AppendData(new byte[] { 0xef, 0xbb, 0xbf });

@@ -4965,8 +4965,8 @@ public sealed class VerificationRunner
         var owner = rt.OwnerContext;
         var unpromoted = await rt.Training.AdmitAsync(
             new TrainingAdmissionRequest("verify-tb-base-unpromoted", "sha256:tb-base-unpromoted", "ALORA",
-                "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["router", "shared-experts"],
-                "{\"rank\":8}", "dulche-verify"), owner).ConfigureAwait(false);
+                "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["base", "router", "shared-experts"],
+                "{\"rank\":8}", "dulche-verify", VerificationTrainingPlan("baseline")), owner).ConfigureAwait(false);
         _ = await rt.Training.RunAsync(unpromoted.TrainingRunId, owner).ConfigureAwait(false);
         _ = await rt.Training.CheckpointAsync(unpromoted.TrainingRunId, "artifact:tb-unpromoted-step-1",
             "optimizer+sampler+state", owner).ConfigureAwait(false);
@@ -4979,8 +4979,8 @@ public sealed class VerificationRunner
 
         var admitted = await rt.Training.AdmitAsync(
             new TrainingAdmissionRequest("verify-tb-base-promoted", "sha256:tb-base-promoted", "ALORA",
-                "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["router", "shared-experts"],
-                "{\"rank\":8}", "dulche-verify"), owner).ConfigureAwait(false);
+                "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["base", "router", "shared-experts"],
+                "{\"rank\":8}", "dulche-verify", VerificationTrainingPlan("baseline")), owner).ConfigureAwait(false);
         _ = await rt.Training.RunAsync(admitted.TrainingRunId, owner).ConfigureAwait(false);
         _ = await rt.Training.CheckpointAsync(admitted.TrainingRunId, "artifact:tb-promoted-step-1",
             "optimizer+sampler+state", owner).ConfigureAwait(false);
@@ -9806,20 +9806,15 @@ public sealed class VerificationRunner
         Expect(created.PanelsLayout == "beside" && created.ActivePanelPosition == "left" &&
                created.RetainedPanelPosition == "right" &&
                created.ActivePanelTitle == "Active context & candidate" &&
-               created.ActiveContextRows.Count == 6 &&
+               created.ActiveContextRows.Count == 7 &&
                created.ActiveContextRows.Select(row => row.Label).SequenceEqual(
-                   ["Current cycle strategy", "Active context revision", "Candidate revision",
+                   ["Next response", "Current cycle strategy", "Active context revision", "Candidate revision",
                     "Candidate state", "Source cut", "Audit receipt"], StringComparer.Ordinal) &&
-               created.ActiveContextRows[0].Value == "Cumulative" &&
-               created.ActiveContextRows[1].Value == "ctx-r5" &&
-               created.ActiveContextRows[2].Value == "candidate-r7" &&
-               created.ActiveContextRows[3].Value == "ready" &&
-               created.ActiveContextRows[4].Value == "cut-9" &&
-               created.ActiveContextRows[5].Value == "Missing" &&
+               created.ActiveContextRows.Select(row => row.Value).SequenceEqual(
+                   ["Cumulative", "Cumulative", "ctx-r5", "candidate-r7", "ready", "cut-9", "Missing"], StringComparer.Ordinal) &&
                created.AuditReceipt is null && !created.AuditStale &&
                !created.BoundarySwitchCompleted && !created.FutureContextInvalidated &&
-               created.CandidateStatusExplanation.Contains("missing", StringComparison.OrdinalIgnoreCase) &&
-               created.CandidateStatusExplanation.Contains("boundary switch", StringComparison.OrdinalIgnoreCase) &&
+               created.CandidateStatusExplanation == "No audit receipt was recorded. The original context is still in use." &&
                created.CurrentCycleStrategy == "Cumulative" &&
                created.FuturePolicyStrategy == "Cumulative" &&
                created.DraftStrategy == "Cumulative" &&
@@ -9872,9 +9867,10 @@ public sealed class VerificationRunner
                !saved.PendingStrategyChange && !saved.SaveAvailable &&
                !saved.Strategy.SaveForNextResponse.Enabled &&
                saved.AuditReceipt is null && !saved.BoundarySwitchCompleted &&
-               saved.CandidateStatusExplanation.Contains("missing", StringComparison.OrdinalIgnoreCase) &&
-               (saved.Message ?? string.Empty).Contains("future policy changes", StringComparison.OrdinalIgnoreCase) &&
-               (saved.Message ?? string.Empty).Contains("current cycle retains", StringComparison.OrdinalIgnoreCase),
+               saved.ActiveContextRows[0].Value == "Summary" && saved.ActiveContextRows[1].Value == "Cumulative" &&
+               saved.ActiveContextRows[6].Value == "Missing" &&
+               saved.CandidateStatusExplanation == "No audit receipt was recorded. The original context is still in use." &&
+               saved.Message == "Saved Summary for the next response. Any response in progress keeps its original strategy.",
             "saving future policy did not retain the current cycle strategy, update the policy revision or keep an absent audit from completing the boundary switch");
 
         var reopened = await rt.ContextCompactions.OpenAsync("conv-compaction", owner).ConfigureAwait(false);
@@ -9888,7 +9884,7 @@ public sealed class VerificationRunner
         var staleAudit = await rt.ContextCompactions.RecordAuditAsync("conv-compaction", "audit-500", true, owner).ConfigureAwait(false);
         Expect(staleAudit.AuditReceipt == "audit-500" && staleAudit.AuditStale &&
                !staleAudit.BoundarySwitchCompleted &&
-               staleAudit.ActiveContextRows[5].Value == "audit-500" &&
+               staleAudit.ActiveContextRows[6].Value == "audit-500" &&
                staleAudit.CandidateStatusExplanation.Contains("stale", StringComparison.OrdinalIgnoreCase) &&
                staleAudit.CandidateStatusExplanation.Contains("not completed", StringComparison.OrdinalIgnoreCase),
             "a stale audit receipt was presented as a completed boundary switch");
@@ -13823,7 +13819,7 @@ public sealed class VerificationRunner
                frame.ProjectRevision == "project-r7" &&
                frame.InspectedCandidateId is null && frame.CurrentCandidateId is null &&
                frame.Candidates.Count == 0 &&
-               frame.Message.Contains("beside the selected asset", StringComparison.OrdinalIgnoreCase),
+               frame.Message == "Frame saved the brief with its source assets, output type and constraints.",
             "Frame Create brief did not place the conversation beside the selected asset or retain source assets/output type/constraints");
 
         foreach (var entry in new[]
@@ -14978,8 +14974,8 @@ public sealed class VerificationRunner
 
         var trainingRun = await rt.Training.AdmitAsync(new TrainingAdmissionRequest(
             "verify-experiment-base", "sha256:experiment-base", "ALORA", "licence:apache-2.0", true,
-            "dataset:experiment-owned", ["gate", "up", "down"], ["router", "shared-experts"],
-            "{\"rank\":8}", "dulche-verify"), owner).ConfigureAwait(false);
+            "dataset:experiment-owned", ["gate", "up", "down"], ["base", "router", "shared-experts"],
+            "{\"rank\":8}", "dulche-verify", VerificationTrainingPlan("baseline-experiment")), owner).ConfigureAwait(false);
         _ = await rt.Training.RunAsync(trainingRun.TrainingRunId, owner).ConfigureAwait(false);
         _ = await rt.Training.CheckpointAsync(trainingRun.TrainingRunId, "artifact:experiment-step-1",
             "optimizer+sampler+state", owner).ConfigureAwait(false);
@@ -19330,31 +19326,39 @@ public sealed class VerificationRunner
         var defaultsPage = await rt.PermissionsTrust.OpenPermissionsPageAsync(new PermissionsPageRequest(
             null, "Approval defaults"), owner).ConfigureAwait(false);
         Expect(defaultsPage.ActiveTab == "Approval defaults" && defaultsPage.ApprovalDefaultsTabSelected &&
-               defaultsPage.ApprovalDefaults.Count == 3 &&
+               defaultsPage.ApprovalDefaults.Count == 6 &&
                defaultsPage.ApprovalDefaults.Select(item => item.Label).SequenceEqual(
-                   ["Ask for approval", "Approve for me", "Run automatically"], StringComparer.Ordinal) &&
+                   ["Block All Actions", "Always Ask", "Allow Basic Commands", "Auto-Review", "Trusted Access", "Allow All Actions"],
+                   StringComparer.Ordinal) &&
                defaultsPage.ApprovalDefaults.All(item => item.HasCheckMark == item.Selected &&
                    item.CannotWidenFileAppInternetDeviceOrSandboxAuthority &&
                    item.ConversationNarrowingAndProtectedActionReviewRemainGovernedByS4 &&
                    !string.IsNullOrWhiteSpace(item.Explanation) && !string.IsNullOrWhiteSpace(item.Scope)) &&
-               defaultsPage.ApprovalDefaults.Single(item => item.Selected).Label == "Ask for approval" &&
-               defaultsPage.ApprovalDefaults.Single(item => item.Label == "Ask for approval").RequiresExplicitApproval,
-            "Approval defaults did not expose Ask for approval/Approve for me/Run automatically with selected check mark, explanation, scope and no authority widening");
+               defaultsPage.ApprovalDefaults.Single(item => item.Selected).Label == "Always Ask" &&
+               defaultsPage.ApprovalDefaults.Single(item => item.Label == "Always Ask").RequiresExplicitApproval,
+            "Guardian must show all six choices with Always Ask selected, an explanation, scope and protected-action limits");
+        var beforeDefault = await rt.Permissions.ListGrantsAsync(caller.Principal.PrincipalId, null, owner)
+            .ConfigureAwait(false);
         var selectedDefault = await rt.PermissionsTrust.SelectApprovalDefaultAsync(
-            new PermissionsApprovalDefaultSelectRequest("Approve for me"), owner).ConfigureAwait(false);
+            new PermissionsApprovalDefaultSelectRequest("Allow Basic Commands"), owner).ConfigureAwait(false);
+        var afterDefault = await rt.Permissions.ListGrantsAsync(caller.Principal.PrincipalId, null, owner)
+            .ConfigureAwait(false);
         Expect(selectedDefault.ActiveTab == "Approval defaults" &&
                selectedDefault.ApprovalDefaults.Single(item => item.Selected) is
                {
-                   Label: "Approve for me",
+                   Label: "Allow Basic Commands",
                    HasCheckMark: true,
-                   RequiresExplicitApproval: false
+                   RequiresExplicitApproval: false,
+                   CannotWidenFileAppInternetDeviceOrSandboxAuthority: true,
+                   ConversationNarrowingAndProtectedActionReviewRemainGovernedByS4: true
                } &&
-               selectedDefault.ApprovalDefaults.Single(item => item.Label == "Ask for approval").Selected == false &&
-               selectedDefault.ApprovalDefaults.Single(item => item.Label == "Approve for me")
-                   .Explanation.Contains("low-risk", StringComparison.OrdinalIgnoreCase) &&
-               selectedDefault.Message.Contains("cannot widen file, app, internet, device or sandbox authority", StringComparison.Ordinal) &&
-               selectedDefault.Message.Contains("conversation narrowing plus protected-action review", StringComparison.Ordinal),
-            "Selecting Approve for me did not move the check mark, explanation and scope or preserve conversation/protected-action review limits");
+               selectedDefault.ApprovalDefaults.Single(item => item.Label == "Always Ask").Selected == false &&
+               selectedDefault.ApprovalDefaults.Single(item => item.Label == "Allow Basic Commands")
+                   .Explanation == "Allow reads and isolated work. Ask before changes and device commands." &&
+               selectedDefault.Message.Contains("Existing chat choices and protected actions keep their own restrictions.",
+                   StringComparison.Ordinal) &&
+               System.Text.Json.JsonSerializer.Serialize(beforeDefault) == System.Text.Json.JsonSerializer.Serialize(afterDefault),
+            "Selecting Allow Basic Commands must preserve existing grants, conversation restrictions and protected-action review");
         await ExpectV10Async(
             () => rt.PermissionsTrust.SelectApprovalDefaultAsync(
                 new PermissionsApprovalDefaultSelectRequest("Always allow everything"), owner),
@@ -24285,6 +24289,9 @@ public sealed class VerificationRunner
         return "Stacks owns history, branch ancestry, freeze boundaries and conflict resolution without creating another authoring or file authority. Workspace places project/review state in header with View history (history icon) and Review changes (comparison arrows); sidebar shows project selector, protected main branch and indented Branch/Twig/Leaf hierarchy where each level retains identity/ancestry, active domain has selected-row treatment and Current domain card repeats name/type/parent/local-incoming counts/Active badge. Protected boundaries follow the card with separate Root/lock and Frozen/snowflake restrictions; selecting Freeze opens target/descendant scope, boundary rules cannot be bypassed by Agent instructions/descendant views, and ordinary files outside remain editable. Freeze details replace the main review area while retaining the sidebar, show Boundary details/frozen resource/Frozen badge/X close and project/scope breadcrumb, a wider left Domain/Relation/Effective state table covering scope parent, inheriting descendants including newly created and neighbours outside scope while distinguishing named-subtree freeze from every file in an active Leaf, and right policy/history with creator/time/revision/expiry/new-descendant treatment/labelled Reason/Edit scope plus queued upstream changes and explicit View history/Review thaw; editing/thawing needs management permission and thaw/expiry recheck active work and queued changes without silently applying or completing them; Close returns without thawing. Conflict review shows alert/count/file/+added/-removed badge, proposed resolution with Base/Local/Incoming and Resolution details chevron, identifiers stay attached and domain selection never retargets; equal Local/Proposed panes have headings/line-numbered monospace, tinted edge-marked removed/added lines, local availability note and proposal explanation; narrow stacks panes while retaining horizontal scrolling without altering text; validation strip lists state dot/result/schema/protected scopes/unresolved markers; bottom Reject/Accept without Merging/filled branch-merge Accept and Merge keep commit/push/merge/deployment distinct and never inferred from closing. Reject retains source, Accept without Merging saves for later, Accept and Merge commits/merges only when authorised and valid. Validation and principal isolation verified";
     }
 
+    private static GameProjectCreateRequest VerifiedGameProject(string name, string location, string? thumbnail = null) =>
+        new(name, location, thumbnail, ProjectValidated: true, UnderlyingProjectEstablished: true);
+
     private async Task<string> GamesWorkspaceAsync()
     {
         var rt = _runtime;
@@ -24309,38 +24316,47 @@ public sealed class VerificationRunner
                !section.IntroducesUnregisteredCompetingCapability && !section.IntroducesCompetingAuthority,
             "Games section did not own scene/runtime/asset semantics while reusing NAV-01 Home, Build/UI editing and existing Source/Data/Sites ownership without a competing authority");
 
-        var native = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var native = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Aurora", "/projects/aurora", "/thumbs/aurora.png"), owner).ConfigureAwait(false);
         var nativeId = native.ProjectId;
         Expect(!string.IsNullOrWhiteSpace(nativeId) && native.Name == "Aurora" &&
                native.Location == "/projects/aurora" && native.Thumbnail == "/thumbs/aurora.png" &&
                native.SaveState == "Saved" && native.SetupState == "Ready" &&
                native.ProjectFormat == ".9to1game" && native.IsNativeNineToOneGameFormat &&
-               !native.ExposesProjectGodotAsCanonicalEntry && !native.Pinned &&
-               native.IdentityPreserved && native.Ue6Donor && !native.LegacyGodotAdapterSupported &&
+               !native.Pinned && native.EngineCompatibility.Contains("UE6", StringComparison.Ordinal) &&
+               native.IdentityPreserved && native.Ue6Donor && native.DependencyDisclosure.Contains("not been checked", StringComparison.Ordinal) &&
                native.UpstreamAttributionPreserved && native.EngineCompatibilityDisclosed &&
                native.DependenciesAndFailuresDisclosedAccurately &&
                native.ActuallyEstablishesAndValidatesProject && !native.PlaceholderWorkspace,
-            "Native Games project creation did not establish/validate the project, use .9to1game format without exposing project.godot, or retain identity/save/setup state, UE6 donor attribution and accurate engine/dependency disclosure");
+            "Native Games project creation did not establish/validate the project, use .9to1game format, or retain identity/save/setup state, UE6 donor attribution and accurate engine/dependency disclosure");
 
-        var legacy = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
-            "Legacy Quest", "/projects/legacy-quest", LegacyGodotProject: true,
-            UpstreamAttribution: "Godot upstream attribution preserved; legacy adapter supported.",
-            EngineCompatibility: "Godot legacy adapter; compatible existing projects only.",
-            DependencyDisclosure: "Legacy plugin dependency missing; limitation disclosed.",
-            AddCustomProject: true), owner).ConfigureAwait(false);
-        var legacyId = legacy.ProjectId;
-        Expect(!string.IsNullOrWhiteSpace(legacyId) && legacy.Name == "Legacy Quest" &&
-               legacy.Thumbnail is null && legacy.ProjectFormat == "Legacy Godot project (adapted)" &&
-               !legacy.IsNativeNineToOneGameFormat && !legacy.ExposesProjectGodotAsCanonicalEntry &&
-               legacy.LegacyGodotAdapterSupported && legacy.UpstreamAttributionPreserved &&
-               legacy.EngineCompatibilityDisclosed && legacy.DependenciesAndFailuresDisclosedAccurately &&
-               legacy.ActuallyEstablishesAndValidatesProject && legacy.AddCustomProject &&
-               !legacy.PlaceholderWorkspace,
-            "Legacy Godot project was not supported through the legacy adapter with preserved attribution, accurate compatibility/dependency/failure disclosure, add-custom support or no project.godot canonical entry");
+        var custom = await rt.Games.CreateProjectAsync(VerifiedGameProject("Summit Quest", "/projects/summit-quest") with
+        {
+            UpstreamAttribution = "UE6",
+            EngineCompatibility = "Awaiting UE6 check.",
+            DependencyDisclosure = "A required plugin is missing.",
+            AddCustomProject = true
+        }, owner).ConfigureAwait(false);
+        var customId = custom.ProjectId;
+        Expect(!string.IsNullOrWhiteSpace(customId) && custom.Name == "Summit Quest" &&
+               custom.Thumbnail is null && custom.ProjectFormat == ".9to1game" &&
+               custom.IsNativeNineToOneGameFormat && custom.Ue6Donor &&
+               custom.UpstreamAttributionPreserved && custom.UpstreamAttribution == "UE6" &&
+               custom.EngineCompatibilityDisclosed && custom.EngineCompatibility == "Awaiting UE6 check." &&
+               custom.DependenciesAndFailuresDisclosedAccurately &&
+               custom.DependencyDisclosure == "A required plugin is missing." &&
+               custom.ActuallyEstablishesAndValidatesProject && custom.AddCustomProject && !custom.PlaceholderWorkspace,
+            "A custom UE6 project lost its attribution, compatibility or missing dependency details");
         await ExpectV10Async(
-            () => rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
-                "Fake", "/projects/fake", PlaceholderWorkspace: true), owner),
+            () => rt.Games.CreateProjectAsync(new GameProjectCreateRequest("Pending", "/projects/pending"), owner),
+            "games.project_not_validated", "creating an unverified Games project").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.CreateProjectAsync(VerifiedGameProject("Wrong engine", "/projects/wrong") with
+                { Engine = "Other" }, owner),
+            "games.engine_unsupported", "accepting an unsupported project engine").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.CreateProjectAsync(VerifiedGameProject("Fake", "/projects/fake") with
+                { PlaceholderWorkspace = true }, owner),
             "games.project_not_validated", "creating a placeholder Games project").ConfigureAwait(false);
 
         var home = await rt.Games.OpenHomeAsync(new GameHomeRequest(), owner).ConfigureAwait(false);
@@ -24351,8 +24367,7 @@ public sealed class VerificationRunner
                home.PinnedProjectId is null && home.OpenProjectEntersProjectHome &&
                home.ProjectHomeNavigationId == "NAV-01" && home.ContentsIsSeparateScopedDestination &&
                home.NativeProjectFormat == ".9to1game" &&
-               !home.ExposesProjectGodotAsCanonicalEntry && home.Ue6Donor &&
-               home.LegacyGodotProjectsSupported && home.UpstreamAttributionPreserved &&
+               home.Ue6Donor && home.UpstreamAttributionPreserved &&
                home.EngineCompatibilityDisclosed && home.DependenciesAndFailuresDisclosedAccurately &&
                home.CreationAndOpeningEstablishValidatedProject && !home.PlaceholderOnly &&
                home.SearchAndPinningPreserveIdentity &&
@@ -24360,42 +24375,41 @@ public sealed class VerificationRunner
                    project.Name == "Aurora" && project.Location == "/projects/aurora" &&
                    project.Thumbnail == "/thumbs/aurora.png" && project.SaveState == "Saved" &&
                    project.SetupState == "Ready") &&
-               home.ProjectCards.Any(project => project.ProjectId == legacyId &&
-                   project.Name == "Legacy Quest" && project.IdentityPreserved),
-            "Games Home did not show the Unreal-style 9UI Home with embedded Project Browser (not pop-out), search/pin/create/open/add Build or custom projects, project cards with identity/name/location/thumbnail/state, NAV-01 project home entry, separate Contents destination, native .9to1game format, legacy adapter or accurate attribution/compatibility/disclosure without placeholders");
+               home.ProjectCards.Any(project => project.ProjectId == customId &&
+                   project.Name == "Summit Quest" && project.IdentityPreserved),
+            "Games Home did not show the Unreal-style 9UI Home with embedded Project Browser (not pop-out), search/pin/create/open/add Build or custom projects, project cards with identity/name/location/thumbnail/state, NAV-01 project home entry, separate Contents destination, native .9to1game format or accurate attribution/compatibility/disclosure without placeholders");
 
-        var pinned = await rt.Games.PinProjectAsync(new GameProjectPinRequest(legacyId), owner).ConfigureAwait(false);
-        Expect(pinned.ProjectId == legacyId && pinned.Pinned && pinned.IdentityPreserved &&
-               pinned.Name == "Legacy Quest",
+        var pinned = await rt.Games.PinProjectAsync(new GameProjectPinRequest(customId), owner).ConfigureAwait(false);
+        Expect(pinned.ProjectId == customId && pinned.Pinned && pinned.IdentityPreserved &&
+               pinned.Name == "Summit Quest",
             "Pinning a Games project did not preserve its project identity");
         var pinnedHome = await rt.Games.OpenHomeAsync(new GameHomeRequest(), owner).ConfigureAwait(false);
-        Expect(pinnedHome.PinnedProjectId == legacyId &&
-               pinnedHome.ProjectCards[0].ProjectId == legacyId && pinnedHome.ProjectCards[0].Pinned &&
+        Expect(pinnedHome.PinnedProjectId == customId &&
+               pinnedHome.ProjectCards[0].ProjectId == customId && pinnedHome.ProjectCards[0].Pinned &&
                pinnedHome.SearchAndPinningPreserveIdentity,
             "Pinned project was not shown with preserved identity in the Games Home browser");
-        var searchedLegacy = await rt.Games.OpenHomeAsync(new GameHomeRequest("Legacy"), owner).ConfigureAwait(false);
+        var searchedCustom = await rt.Games.OpenHomeAsync(new GameHomeRequest("Summit"), owner).ConfigureAwait(false);
         var searchedNative = await rt.Games.OpenHomeAsync(new GameHomeRequest("Aurora"), owner).ConfigureAwait(false);
-        Expect(searchedLegacy.Search == "Legacy" && searchedLegacy.ProjectCards.Count == 1 &&
-               searchedLegacy.ProjectCards[0].ProjectId == legacyId &&
-               searchedLegacy.PinnedProjectId == legacyId &&
+        Expect(searchedCustom.Search == "Summit" && searchedCustom.ProjectCards.Count == 1 &&
+               searchedCustom.ProjectCards[0].ProjectId == customId &&
+               searchedCustom.PinnedProjectId == customId &&
                searchedNative.Search == "Aurora" && searchedNative.ProjectCards.Count == 1 &&
                searchedNative.ProjectCards[0].ProjectId == nativeId,
             "Searching the Games project browser did not preserve project identity or pin state");
 
-        var projectHome = await rt.Games.OpenProjectAsync(new GameProjectOpenRequest(legacyId), owner)
+        var projectHome = await rt.Games.OpenProjectAsync(new GameProjectOpenRequest(customId), owner)
             .ConfigureAwait(false);
-        Expect(projectHome.IsOpen && projectHome.ProjectId == legacyId &&
-               projectHome.ProjectName == "Legacy Quest" &&
+        Expect(projectHome.IsOpen && projectHome.ProjectId == customId &&
+               projectHome.ProjectName == "Summit Quest" &&
                projectHome.ProjectHomeHeading == "Games project Home" &&
                projectHome.NavigationId == "NAV-01" &&
                projectHome.ContentsIsSeparateScopedDestination &&
                projectHome.ContentsDestinationLabel == "Contents" &&
                projectHome.ManageGameDestinationLabel == "Manage Game" &&
                projectHome.ProjectListAccessAvailable &&
-               projectHome.ProjectFormat == "Legacy Godot project (adapted)" &&
-               !projectHome.ExposesProjectGodotAsCanonicalEntry &&
+               projectHome.ProjectFormat == ".9to1game" &&
                projectHome.MainSceneId is null && projectHome.ActiveRuntimeLevelId is null,
-            "Opening a Games project did not enter its project Home under NAV-01 with separate Contents/Manage Game destinations, project-list access and no project.godot canonical entry");
+            "Opening a Games project did not enter its project Home under NAV-01 with separate Contents/Manage Game destinations, project-list access and native format");
 
         var manage = await rt.Games.OpenManageGameAsync(new GameManageRequest(nativeId), owner).ConfigureAwait(false);
         Expect(manage.ProjectId == nativeId && manage.ProjectName == "Aurora" &&
@@ -24426,10 +24440,16 @@ public sealed class VerificationRunner
                hud.AvailableThroughSupportedProjectAssetIntegration && hud.PreservesAssetAndReferences &&
                !hud.DuplicatesOrFlattensResource,
             "HUD asset did not open in the shared CUI Visual Builder with Unreal workflow in an ordinary project-bound Haven tab, stable original asset identity, integrated editor persistence or preserved references");
+        await ExpectV10Async(
+            () => rt.Games.OpenAssetAsync(new GameAssetOpenRequest(nativeId, "model", "HUD Main", hud.AssetId), owner),
+            "games.asset_identity", "rerouting a HUD to a different asset editor").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenAssetAsync(new GameAssetOpenRequest(customId, "hud", "HUD Main", hud.AssetId), owner),
+            "games.asset_not_found", "reopening another project's HUD").ConfigureAwait(false);
         var reopenedHud = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
-            nativeId, "hud", "HUD Main", AssetId: hud.AssetId, AssetExtension: ".ui"), owner)
+            nativeId, "hud", "HUD Main", AssetId: hud.AssetId), owner)
             .ConfigureAwait(false);
-        Expect(reopenedHud.AssetId == hud.AssetId &&
+        Expect(reopenedHud.AssetId == hud.AssetId && reopenedHud.AssetExtension == ".ui" &&
                reopenedHud.StableOriginalAssetIdentity == hud.StableOriginalAssetIdentity &&
                reopenedHud.OwningIntegratedEditor == "CUI Visual Builder" &&
                !reopenedHud.DuplicatesOrFlattensResource,
@@ -24451,8 +24471,10 @@ public sealed class VerificationRunner
         foreach (var route in routes)
         {
             var opened = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
-                nativeId, route.Kind, route.Name), owner).ConfigureAwait(false);
-            Expect(opened.OwningIntegratedEditor == route.Editor &&
+                nativeId, route.Kind, route.Name, AssetExtension: route.Editor == "Sculpt" ? ".blend" : null), owner)
+                .ConfigureAwait(false);
+            Expect(opened.RequiredBackend == (route.Editor == "Sculpt" ? "Headless Blender" : null) &&
+                   opened.OwningIntegratedEditor == route.Editor &&
                    opened.UsesRecognisablyUnrealWorkflowForUi == route.UnrealUi &&
                    opened.OpensInOrdinaryHavenTab && opened.GameProjectContext &&
                    !string.IsNullOrWhiteSpace(opened.StableOriginalAssetIdentity) &&
@@ -24467,6 +24489,14 @@ public sealed class VerificationRunner
         await ExpectV10Async(
             () => rt.Games.OpenAssetAsync(new GameAssetOpenRequest(nativeId, "binary", "Unknown"), owner),
             "games.asset_kind_invalid", "opening an asset kind with no integrated editor route").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.Games.OpenAssetAsync(new GameAssetOpenRequest(nativeId, "script", "Mesh", AssetExtension: ".blend"), owner),
+            "games.asset_route", "opening a Blender project as a script").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.Games.OpenAssetAsync(new GameAssetOpenRequest(nativeId, "scene", "Other", AssetExtension: ".bin"), owner),
+            "games.asset_route", "opening an unsupported file as a native scene").ConfigureAwait(false);
 
         var contents = await rt.Games.OpenContentsAsync(new GameContentsRequest(nativeId, "/art", Compact: false), owner)
             .ConfigureAwait(false);
@@ -24523,12 +24553,12 @@ public sealed class VerificationRunner
                mainScene.Dimension == "3D" && mainScene.IsMainScene &&
                mainScene.MainSceneId == mainSceneId && mainScene.SavingState == "Saved" &&
                mainScene.SceneFormat == ".scene" && mainScene.NativeSceneFormat &&
-               !mainScene.LegacyTscnAdapter && mainScene.Loadable &&
+               mainScene.Loadable &&
                mainScene.StableIdentity == $"{nativeId}/{mainSceneId}" &&
                mainScene.SceneIdentityPreservedAcrossRenameAndReorder &&
                mainScene.Message.Contains(".scene", StringComparison.Ordinal) &&
-               mainScene.Message.Contains("not canonical authored scenes", StringComparison.Ordinal),
-            "Creating a 3D scene did not use native .scene format, make it the main scene, retain stable identity, surface UE6/legacy internal adapter semantics or set saved/loadable state");
+               mainScene.Message.Contains(mainScene.SavingState, StringComparison.Ordinal),
+            "Creating a 3D scene did not use native .scene format, make it the main scene, retain stable identity, show the saved format or set saved/loadable state");
 
         var spriteScene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
             nativeId, "Sprite Level", "2D", SetAsMainScene: false,
@@ -24538,16 +24568,17 @@ public sealed class VerificationRunner
         Expect(!string.IsNullOrWhiteSpace(spriteId) && spriteScene.Dimension == "2D" &&
                !spriteScene.IsMainScene && spriteScene.MainSceneId == mainSceneId &&
                spriteScene.SceneFormat == ".scene" && spriteScene.NativeSceneFormat &&
-               !spriteScene.LegacyTscnAdapter && spriteScene.Loadable &&
+               spriteScene.Loadable &&
                spriteScene.StableIdentity == $"{nativeId}/{spriteId}",
             "Creating a 2D scene did not keep 2D dimension, avoid replacing the main scene, use native .scene format or retain stable identity");
-        var legacyScene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
-            nativeId, "Legacy Level", "3D", SetAsMainScene: false, LegacyTscn: true), owner).ConfigureAwait(false);
-        Expect(legacyScene.SceneFormat == ".tscn (legacy adapter)" &&
-               !legacyScene.NativeSceneFormat && legacyScene.LegacyTscnAdapter &&
-               !legacyScene.IsMainScene && legacyScene.MainSceneId == mainSceneId &&
-               legacyScene.Loadable,
-            "A compatible .tscn input was not handled through the legacy adapter while leaving the main scene unchanged");
+        await ExpectV10Async(() => rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            nativeId, "Invalid", Objects: [new GameSceneObjectInput("cube", "Cube", "Model", ScaleX: double.NaN)]), owner),
+            "games.scene_transform_invalid", "persisting a non-finite transform").ConfigureAwait(false);
+        var secondaryScene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            nativeId, "Secondary Level", "3D", SetAsMainScene: false), owner).ConfigureAwait(false);
+        Expect(secondaryScene.SceneFormat == ".scene" && secondaryScene.NativeSceneFormat &&
+               !secondaryScene.IsMainScene && secondaryScene.MainSceneId == mainSceneId && secondaryScene.Loadable,
+            "A second UE6 scene changed the main level or lost its native format");
         var brokenScene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
             nativeId, "Broken Level", "3D", SetAsMainScene: false, Loadable: false), owner).ConfigureAwait(false);
         Expect(!brokenScene.Loadable && !brokenScene.IsMainScene &&
@@ -24562,12 +24593,12 @@ public sealed class VerificationRunner
                renamed.Dimension == "2D",
             "Renaming a scene did not retain its stable scene identity, main-scene status or dimension");
         var reordered = await rt.Games.ReorderScenesAsync(new GameSceneOrderRequest(
-            nativeId, [spriteId, mainSceneId, legacyScene.SceneId, brokenScene.SceneId]), owner)
+            nativeId, [spriteId, mainSceneId, secondaryScene.SceneId, brokenScene.SceneId]), owner)
             .ConfigureAwait(false);
         Expect(reordered.ProjectId == nativeId && reordered.MainSceneId == mainSceneId &&
                reordered.SceneIdentitiesPreserved &&
                reordered.Scenes.Select(scene => scene.SceneId).SequenceEqual(
-                   [spriteId, mainSceneId, legacyScene.SceneId, brokenScene.SceneId], StringComparer.Ordinal) &&
+                   [spriteId, mainSceneId, secondaryScene.SceneId, brokenScene.SceneId], StringComparer.Ordinal) &&
                reordered.Scenes.Single(scene => scene.SceneId == spriteId).StableIdentity == spriteScene.StableIdentity &&
                reordered.Scenes.Single(scene => scene.SceneId == mainSceneId).IsMainScene &&
                reordered.Scenes.Single(scene => scene.SceneId == spriteId).SceneName == "Sprite Level Renamed",
@@ -24577,7 +24608,7 @@ public sealed class VerificationRunner
             "games.scene_order_invalid", "reordering with an incomplete scene list").ConfigureAwait(false);
 
         var unconfirmedLoad = await rt.Games.LoadLevelAsync(new GameLevelLoadRequest(
-            nativeId, mainSceneId, EngineConfirmed: false), owner).ConfigureAwait(false);
+            nativeId, mainSceneId), owner).ConfigureAwait(false);
         Expect(unconfirmedLoad.LevelLoadContract == "Level.Load()" &&
                unconfirmedLoad.PreviousActiveLevelId is null &&
                unconfirmedLoad.ActiveRuntimeLevelId is null &&
@@ -24593,6 +24624,11 @@ public sealed class VerificationRunner
                firstLoad.ActiveRuntimeLevelId == mainSceneId &&
                firstLoad.OnlyOneGameplayLevelLoaded && firstLoad.EditorTabsRemainIndependent,
             "Engine-confirmed Level.Load() did not set the active runtime level or report load complete");
+        var reopenedHost = new Development.GamesService(rt.DataDirectory, rt.Sources);
+        var restoredProject = await reopenedHost.OpenProjectAsync(new GameProjectOpenRequest(nativeId), owner)
+            .ConfigureAwait(false);
+        Expect(restoredProject.ActiveRuntimeLevelId is null && restoredProject.MainSceneId == mainSceneId,
+            "Reopening a project after a host restart claimed an active engine level or lost the main scene");
         var pendingSecondLoad = await rt.Games.LoadLevelAsync(new GameLevelLoadRequest(
             nativeId, spriteId, EngineConfirmed: false), owner).ConfigureAwait(false);
         Expect(!pendingSecondLoad.LoadCompleted &&
@@ -24832,7 +24868,7 @@ public sealed class VerificationRunner
         var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-stranger",
             PrincipalKind.User, "Games Stranger", "games-stranger-pass").ConfigureAwait(false);
         await ExpectV10Async(
-            () => rt.Games.OpenProjectAsync(new GameProjectOpenRequest(legacyId), stranger),
+            () => rt.Games.OpenProjectAsync(new GameProjectOpenRequest(customId), stranger),
             "games.project_not_found", "opening a Games project as another principal").ConfigureAwait(false);
         await ExpectV10Async(
             () => rt.Games.OpenSceneAsync(new GameSceneOpenRequest(nativeId, mainSceneId), stranger),
@@ -24844,7 +24880,7 @@ public sealed class VerificationRunner
             () => rt.Games.SetLightingStyleAsync(new GameLightingStyleRequest(nativeId, mainSceneId, "Lit"), stranger),
             "games.project_not_found", "setting lighting as another principal").ConfigureAwait(false);
 
-        return "Games owns scene, runtime and asset semantics while reusing NAV-01 Home and Build/UI editing. Games Home is an Unreal-style 9UI Home with embedded Project Browser (not pop-out) providing search, pinning, creation/opening and adding Build/custom projects; project cards retain identity/name/location/thumbnail/save/setup state; new projects use native .9to1game format and never expose project.godot as canonical; compatible Godot projects use the legacy adapter with preserved upstream attribution and accurate engine/dependency/failure disclosure; creation/opening validate the real project, not a placeholder; search/pinning preserve identity. Manage Game is the project-bound NAV-01 management view with Project settings/separate Contents, replacing the fixed view strip with project-bound document workspace and ordinary Haven tabs, contextual Play test and project-list access; Contents uses the shared Files browser wrapper with Games icon/accent/scope, inherits Files capabilities and game-specific New/+ Add options, routes creation, shows asset types/context commands like Set as Main Scene and retains project identity; the Scene Contents drawer reuses the same compact browser/assets. Scenes use native .scene files, 2D/3D, Set as Main Scene with stable identity across rename/reorder, legacy .tscn through the adapter and validated engine-confirmed Level.Load switching one active runtime level without conflating editor tabs; missing/unloadable levels surface errors. Integrated asset routing opens HUD/menus/widgets in CUI Visual Builder with Unreal workflow, graphs in the graph editor, scripts/shaders in Code, images/sprites/textures in Frame/Picture, models in Sculpt, music/SFX in Wave and cutscenes/videos in Motion, each in ordinary project-bound Haven tabs with stable original asset identity and owning-editor persistence; opening an existing asset updates it, preserves references and does not duplicate/flatten or use a separate donor. Scene editor opens in its own ordinary Haven tab with project/scene identity/saving, contextual authoring/play-test toolbar, Scene Graph, viewport, selected-object inspector, compact Contents drawer, resizable/collapsible responsive panels and animation timeline; hierarchy/viewport/inspector select the same object. Viewport tools Select/Move/Rotate/Scale with local/world-space controls suit the authored dimension; 2D/3D are not rigid app tabs; 3D supports 2D cameras/hybrid; alternative views retain scene/object identities and never convert dimension. Component Properties shows icon/name/type above Transform with applicable axes only, no unsupported Z for 2D, Movement Speed/Jump height units and collision facts or Checkpoint trigger/target/action, View source below; field changes retain values and refresh authored representation, Development keeps same component properties, numeric controls expose bounds/step. Scene Lighting Style is exactly In World or Lit with clear unlit explanation, preserved per level, applied in Scene/play testing, without changing other levels. Validation and principal isolation verified";
+        return "UE6 project and scene metadata, stable CUI asset routing, pending/confirmed level loads and owner isolation verified headlessly.";
     }
 
     private async Task<string> GamesUiPlayAsync()
@@ -24866,7 +24902,7 @@ public sealed class VerificationRunner
                !uiSection.IntroducesUnregisteredCompetingCapability && !uiSection.IntroducesCompetingAuthority,
             "Game UI section did not retain CUI Visual Builder ownership/capabilities while keeping authored UI distinct from gameplay source/runtime preview or avoid competing authority");
 
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "UI Play Project", "/projects/ui-play"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
 
@@ -24969,6 +25005,32 @@ public sealed class VerificationRunner
                    ["Top left", "Top right", "Bottom left", "Bottom right"], StringComparer.Ordinal),
             "HUD asset did not open in 9UI Visual Builder in an ordinary project-bound Haven tab with retained hierarchy/canvas/properties/toolbar capabilities, same hierarchy/canvas selection, actual project/asset identity, no disconnected copy, and Content-first/edge-anchored Layout property panel with anchor/offset/width or exposed non-edge parent layout/binding");
 
+        await ExpectV10Async(
+            () => rt.Games.OpenGameUiAsync(new GameUiOpenRequest(projectId, "HUD", "HUD Main", hudId,
+                Elements: [hudElements[0], hudElements[0]]), owner),
+            "games.ui_element_duplicate", "accepting duplicate CUI identities in a single update").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenGameUiAsync(new GameUiOpenRequest(projectId, "HUD", "HUD Main", hudId,
+                Elements: [hudElements[1] with { Width = double.PositiveInfinity }]), owner),
+            "games.ui_layout_invalid", "persisting a non-finite HUD width").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.UpdateGameUiElementAsync(new GameUiElementUpdateRequest(
+                projectId, hudId, "hud-panel", Label: "Do not save", X: double.NaN), owner),
+            "games.ui_layout_invalid", "moving a CUI element to a non-finite position").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenGameUiAsync(new GameUiOpenRequest(projectId, "Menu", "HUD Main", hudId), owner),
+            "games.asset_identity", "turning an existing HUD into another asset kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenGameUiAsync(new GameUiOpenRequest(projectId, "HUD", "Stale", "missing"), owner),
+            "games.ui_asset_not_found", "recreating a removed HUD by stale identity").ConfigureAwait(false);
+        var afterInvalid = await rt.Games.OpenGameUiAsync(new GameUiOpenRequest(projectId, "HUD", "HUD Main", hudId), owner)
+            .ConfigureAwait(false);
+        Expect(afterInvalid.Elements.Single(item => item.ElementId == "hud-panel").Label == panel.Label,
+            "A rejected HUD edit partially mutated its label");
+        var reappliedUi = await rt.Games.OpenGameUiAsync(new GameUiOpenRequest(
+            projectId, "HUD", "HUD Main", AssetId: hudId, Elements: hudElements), owner).ConfigureAwait(false);
+        Expect(reappliedUi.AssetId == hudId && reappliedUi.Elements.Count == hudElements.Length,
+            "Resubmitting the same CUI element IDs should update the same HUD");
         var reopenedUi = await rt.Games.OpenGameUiAsync(new GameUiOpenRequest(
             projectId, "HUD", "HUD Main", AssetId: hudId, SelectedElementId: "score-label"), owner)
             .ConfigureAwait(false);
@@ -25258,9 +25320,32 @@ public sealed class VerificationRunner
                !playSection.IntroducesCompetingAuthority,
             "Play testing section did not register preview/play/runtime/diagnostics/packaging owners, keep temporary preview separate or treat scene preview as not evidence of build/physics/diagnostics");
 
+        var pending = await rt.Games.StartPreviewAsync(new GamePreviewStartRequest(projectId, GameLevelPlay: true), owner)
+            .ConfigureAwait(false);
+        Expect(!pending.RuntimeAvailable && !pending.Playing && !pending.SupportsControllablePlayer &&
+               !pending.GameLevelPlayStartedFromMainScene && pending.Controls.SequenceEqual(["Stop"]) &&
+               pending.DirectionalButtons.Count == 0 && pending.RelevantDiagnostics.Count > 0,
+            "A scene with a player received active runtime controls before UE6 confirmation");
+        var unconfirmed = await rt.Games.StartPreviewAsync(new GamePreviewStartRequest(projectId,
+            GameLevelPlay: true, RuntimeAvailability: "Available"), owner).ConfigureAwait(false);
+        Expect(!unconfirmed.RuntimeAvailable && !unconfirmed.UsesRealSupportedEngineRuntime,
+            "Runtime availability alone confirmed a running UE6 session");
+        var closed = await rt.Games.StopPreviewAsync(new GamePreviewStopRequest(projectId,
+            RuntimeExecutionVerified: true), owner).ConfigureAwait(false);
+        Expect(!closed.RuntimeExecutionVerified && closed.DisclosesUnavailableResults,
+            "An unavailable session was reported as runtime evidence");
+        await ExpectV10Async(
+            () => rt.Games.StartPreviewAsync(new GamePreviewStartRequest(projectId, GameLevelPlay: true,
+                RuntimeAvailability: "Available", Confirmation: new(projectId, otherSceneId, "stale")), owner),
+            "games.preview_confirmation", "starting a preview with another scene's confirmation").ConfigureAwait(false);
         var preview = await rt.Games.StartPreviewAsync(new GamePreviewStartRequest(
             projectId, GameLevelPlay: true, IncludeAuthoredHud: true, RuntimeAvailability: "Available",
-            RuntimeDiagnostics: "No runtime errors."), owner).ConfigureAwait(false);
+            RuntimeDiagnostics: "No runtime errors.", Confirmation: new(projectId, mainSceneId, "confirmed-preview")),
+            owner).ConfigureAwait(false);
+        Expect(preview.PreviewSessionId == "confirmed-preview", "The UE6 preview session identity was lost");
+        await ExpectV10Async(
+            () => rt.Games.StartPreviewAsync(new GamePreviewStartRequest(projectId, SceneId: otherSceneId), owner),
+            "games.preview_active", "replacing a running preview with a pending request").ConfigureAwait(false);
         var previewHudPanel = preview.AuthoredHudElements.Single(item => item.ElementId == "hud-panel");
         var previewHudScore = preview.AuthoredHudElements.Single(item => item.ElementId == "score-label");
         Expect(preview.IsOpen && !string.IsNullOrWhiteSpace(preview.PreviewSessionId) &&
@@ -25490,7 +25575,7 @@ public sealed class VerificationRunner
         var rt = _runtime;
         var owner = rt.OwnerContext;
 
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Immersive Scope Project", "/projects/immersive-scope"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene3d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -25608,7 +25693,7 @@ public sealed class VerificationRunner
         var rt = _runtime;
         var owner = rt.OwnerContext;
 
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Immersive Layout Project", "/projects/immersive-layout"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -25786,7 +25871,7 @@ public sealed class VerificationRunner
         var rt = _runtime;
         var owner = rt.OwnerContext;
 
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Immersive State Project", "/projects/immersive-state"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -25985,7 +26070,7 @@ public sealed class VerificationRunner
         var rt = _runtime;
         var owner = rt.OwnerContext;
 
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Immersive Appearance Project", "/projects/immersive-appearance"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
 
@@ -26075,7 +26160,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Transform Tools Project", "/projects/transform-tools"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene3d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -26400,7 +26485,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Input Gizmo Project", "/projects/input-gizmo"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene3d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -26726,7 +26811,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Entity Toolbar Project", "/projects/entity-toolbar"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -26933,7 +27018,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Properties Panel Project", "/projects/properties-panel"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene3d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -27162,7 +27247,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Scene Tree Project", "/projects/scene-tree"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -27412,7 +27497,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Contents Strip Project", "/projects/contents-strip"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -27650,7 +27735,7 @@ public sealed class VerificationRunner
                !opaqueTheme.DrawerUsesTranslucency && opaqueTheme.UsesTranslucencyOnlyWhereThemePermits,
             "Contents drawer did not honor the rounded theme surface or theme translucency permission");
 
-        var sparse = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var sparse = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Sparse Contents", "/projects/sparse-contents"), owner).ConfigureAwait(false);
         var only = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
             sparse.ProjectId, "Scene", "OnlyScene"), owner).ConfigureAwait(false);
@@ -27698,7 +27783,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Creation Placement Project", "/projects/creation-placement"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
 
@@ -28026,7 +28111,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "History Camera Preview Project", "/projects/history-camera-preview"), owner)
             .ConfigureAwait(false);
         var projectId = project.ProjectId;
@@ -28144,8 +28229,14 @@ public sealed class VerificationRunner
         Expect(workspaceSaved.SelectedEntityId == "floor-main",
             "Could not stage the selected entity before preview");
 
+        await ExpectV10Async(() => PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Unknown")),
+            "games.preview_action_invalid", "unrecognised action starting a preview").ConfigureAwait(false);
+        var pendingPreview = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId)).ConfigureAwait(false);
+        Expect(!pendingPreview.PreviewActive && !pendingPreview.NativeRuntimeStarted &&
+               pendingPreview.EditingOverlaysVisible && pendingPreview.EditingStateRetained,
+            "An unconfirmed editor preview hid controls or claimed a live runtime");
         var failedPreview = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Start",
-            SimulateStartFailure: true)).ConfigureAwait(false);
+            RuntimeAvailability: "Failed")).ConfigureAwait(false);
         Expect(failedPreview.PreviewFailed && failedPreview.FailureReported &&
                !failedPreview.PreviewActive && !failedPreview.PreviewStarted &&
                failedPreview.EditingStateRetained && failedPreview.EditingSceneUnchanged &&
@@ -28170,7 +28261,8 @@ public sealed class VerificationRunner
 
         var rowsBeforePreview = (await rt.Games.OpenSceneTreeAsync(
             new GameSceneTreeRequest(projectId, scene3DId), owner).ConfigureAwait(false)).RowCount;
-        var previewStarted = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Start"))
+        var previewStarted = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Start",
+            RuntimeAvailability: "Available", Confirmation: new(projectId, scene3DId, "editor-preview")))
             .ConfigureAwait(false);
         Expect(previewStarted.PreviewActive && previewStarted.PreviewStarted &&
                previewStarted.PreviewSessionId is not null && previewStarted.PreviewButtonPresent &&
@@ -28185,6 +28277,10 @@ public sealed class VerificationRunner
                previewStarted.EditingSceneUnchanged && !previewStarted.PreviewFailed,
             "Preview did not start the existing native runtime, hide editing overlays/gizmos/selection outlines, offer Exit Preview, capture previous editing state or keep transient changes separate");
 
+        await ExpectV10Async(() => PreviewAsync(new GameEditorPreviewRequest(projectId, scene2DId, "Exit")),
+            "games.preview_scene_mismatch", "exiting preview through a different scene").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Games.StopPreviewAsync(new GamePreviewStopRequest(projectId), owner),
+            "games.editor_preview_active", "bypassing editor preview restoration").ConfigureAwait(false);
         var previewExited = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Exit"))
             .ConfigureAwait(false);
         Expect(!previewExited.PreviewActive && previewExited.PreviewStopped &&
@@ -28223,7 +28319,8 @@ public sealed class VerificationRunner
         Expect(rowsAfterPreview == rowsBeforePreview,
             "Preview committed transient gameplay changes that altered the editing scene");
 
-        var previewStartedAgain = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Start"))
+        var previewStartedAgain = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Start",
+            RuntimeAvailability: "Available", Confirmation: new(projectId, scene3DId, "editor-preview-2")))
             .ConfigureAwait(false);
         Expect(previewStartedAgain.PreviewActive && previewStartedAgain.ExitPreviewControlAvailable,
             "Could not start preview again for the Escape check");
@@ -28324,7 +28421,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Motion Feedback Project", "/projects/motion-feedback"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -33028,7 +33125,7 @@ public sealed class VerificationRunner
             await rt.MapsPlaces.ApplyAsync(request, owner).ConfigureAwait(false);
 
         var search = await MapsAsync(new MapsPlacesRequest("Search", MapId: "map-1",
-            Query: "coffee", ActiveSource: "Provider A",
+            Query: "coffee", ActiveSource: "Provider A", SourceDetails: "Updated 2 min ago",
             SupportedQueryTypes: ["place names", "addresses", "categories", "coordinates"],
             AmbiguousResults: ["Cafe A", "Cafe B"])).ConfigureAwait(false);
         Expect(search.SectionHeading == "Maps places and map surface" &&
@@ -33045,6 +33142,12 @@ public sealed class VerificationRunner
                !search.LocationPermissionDenialState &&
                search.NoMatchSourceFailureAndPermissionDenialAreSeparateStates,
             "Map search did not accept active-source query types, show result context/freshness or keep ambiguous results selectable");
+        var incomplete = await MapsAsync(new MapsPlacesRequest("Search", ActiveSource: "Provider A",
+            AmbiguousResults: ["Cafe A", "Cafe B"])).ConfigureAwait(false);
+        Expect(incomplete.SearchResultCount == 2 && !incomplete.ResultsShowNameAddressOrLocationContextSourceAndFreshness,
+            "A bare result name was treated as provider freshness evidence");
+        await ExpectV10Async(() => MapsAsync(new MapsPlacesRequest("MoveMap", PanX: double.NaN)),
+            "maps.viewport.invalid", "placing a non-finite pan on the map").ConfigureAwait(false);
         var noMatch = await MapsAsync(new MapsPlacesRequest("Search", NoMatch: true))
             .ConfigureAwait(false);
         Expect(noMatch.NoMatchState && !noMatch.SourceFailureState &&
@@ -33098,7 +33201,7 @@ public sealed class VerificationRunner
                renamedSaved.SavedRecordRetainsCanonicalIdentityDespiteDisplayNameChange,
             "Renaming a saved place lost its canonical identity");
         var removedSaved = await MapsAsync(new MapsPlacesRequest("RemoveSavedPlace",
-            RemoveSavedPlace: true, SelectedPlaceId: "place-1")).ConfigureAwait(false);
+            RemoveSavedPlace: true, SelectedPlaceId: "place-1", RemovalConfirmed: true)).ConfigureAwait(false);
         Expect(removedSaved.SavedPlaceRemoved &&
                removedSaved.RemoveSavedPlaceRemovesPersonalEntryNotProviderPublicPlace &&
                removedSaved.ProviderPublicPlaceStillExists,
@@ -33132,7 +33235,7 @@ public sealed class VerificationRunner
             "Approximate position was not distinguished from precise observed location");
 
         var evidence = await MapsAsync(new MapsPlacesRequest("ProviderEvidence",
-            IllustrativeOrStaleMap: true, AgentLookup: true, AgentRouting: true,
+            ActiveSource: "Provider A", IllustrativeOrStaleMap: true, AgentLookup: true, AgentRouting: true,
             AgentResultCitation: "route:verified", AgentProseOnly: "It is probably near the station."))
             .ConfigureAwait(false);
         Expect(evidence.ProviderEvidenceReflectsActualProvider &&
@@ -33142,6 +33245,21 @@ public sealed class VerificationRunner
                evidence.ContextualAgentPerformsSupportedLookupOrRoutingAndCitesResult &&
                !evidence.ProseAloneCreatesVerifiedPlaceAccessibleRouteOrLiveTravelTime,
             "Provider evidence did not reflect actual provider, label stale/illustrative maps, cite Agent lookup/routing or reject prose-only verification");
+
+        var empty = await MapsAsync(new MapsPlacesRequest()).ConfigureAwait(false);
+        var unsupported = await MapsAsync(new MapsPlacesRequest("ProviderEvidence",
+            AgentLookup: true, AgentProseOnly: "A plausible route", Save: true, RemoveSavedPlace: true,
+            LocationPermissionDenied: true, Recenter: true, RecenterPermissionGranted: true,
+            LocationState: "Precise observed")).ConfigureAwait(false);
+        Expect(empty.SelectedPlaceId is null && empty.SelectedCoordinates is null &&
+               !empty.ProviderEvidenceReflectsActualProvider && !empty.CopyCoordinatesVisible &&
+               !unsupported.ContextualAgentPerformsSupportedLookupOrRoutingAndCitesResult &&
+               unsupported.LocationUnavailableExplicitlyShown && !unsupported.SaveFormOpen &&
+               !unsupported.SavedPlaceRemoved,
+            "An empty map or unsupported lookup fabricated a place, citation, save or location grant");
+        var pendingRemoval = await MapsAsync(new MapsPlacesRequest("RemoveSavedPlace",
+            RemoveSavedPlace: true, SelectedPlaceId: "place-1")).ConfigureAwait(false);
+        Expect(!pendingRemoval.SavedPlaceRemoved, "An unacknowledged place removal appeared complete");
 
         return "Maps places/search: search accepts place names, addresses, categories and coordinates supported by the active source; results show name, address/location context, source and available freshness; ambiguous results remain selectable candidates; no-match, source failure and location-permission denial are separate states. Selecting a result/marker opens a place card with actual name, location and available source details, with Directions, Save, applicable Open source and Copy coordinates visible; selection does not begin navigation or request continuous background location. Save opens a compact name/note form showing selected coordinates and destination collection; the saved record retains canonical identity across display-name changes; removing a saved place removes the personal entry without deleting the provider's public place. Panning, zoom controls and keyboard equivalents retain the selected place and panel context; recenter requests/uses location permission and shows unavailable location explicitly; approximate and precise observed positions are distinguished. Routes, coordinates and labels reflect actual provider evidence; illustrative/stale maps are labelled; the contextual Agent performs supported lookup/routing and cites results; prose alone never creates a verified place, accessible route or live travel-time estimate. Validation verified";
     }
@@ -33158,8 +33276,8 @@ public sealed class VerificationRunner
             SelectedMode: "Walk", SelectedCandidateId: "candidate-1",
             CandidateDuration: "12 min", CandidateDistance: "900 m",
             CandidateCharacteristics: ["Step-free", "Quieter streets"],
-            MapGeometry: "geometry:candidate-1",
-            BeginsLiveNavigationOnSelection: false)).ConfigureAwait(false);
+            MapGeometry: "geometry:candidate-1", AccessibilityUnknown: false,
+            SupportedTravelModes: ["Walk", "Cycle", "Drive"], BeginsLiveNavigationOnSelection: true)).ConfigureAwait(false);
         Expect(panel.SectionHeading == "Maps routes and options" &&
                panel.RouteId == "route-1" && panel.Origin == "Home" &&
                panel.Destination == "Office" && panel.DirectionsOpensOrderedOriginDestinationForm &&
@@ -33177,19 +33295,29 @@ public sealed class VerificationRunner
             "Route panel did not show ordered origin/destination form, Walk/Cycle/Drive choices or candidate duration/distance/characteristics/geometry without live navigation");
 
         var stops = await RoutesAsync(new MapsRoutesRequest("Stops",
-            Stops: ["Home", "Museum", "Park", "Office"], AddStop: "Museum",
+            Origin: "Home", Destination: "Office", Stops: ["Home", "Museum", "Office"], AddStop: "Park",
             ReorderStop: "Park", RemoveStop: "Park",
             FailedLeg: "leg:Home->Museum")).ConfigureAwait(false);
-        Expect(stops.AddedStop == "Museum" &&
+        Expect(stops.AddedStop == "Park" &&
                stops.AddStopInsertsSearchablePlaceFieldIntoOrderedRoute &&
                stops.ReorderedStop == "Park" &&
                stops.ReorderedStopSequence.SequenceEqual(
                    ["Home", "Park", "Museum", "Office"], StringComparer.Ordinal) &&
-               stops.ReorderingShowsNewSequenceAndRecomputesAffectedLegs &&
+               !stops.ReorderingShowsNewSequenceAndRecomputesAffectedLegs &&
                stops.RemovedStop == "Park" && stops.RemoveStopAppliesToRouteOnly &&
+               stops.Stops.SequenceEqual(["Home", "Museum", "Office"]) &&
                stops.FailedLeg == "leg:Home->Museum" &&
                stops.FailedLegRemainsIdentifiedWhileValidAuthoredStopsPreserved,
             "Stops did not add searchable stop, show reordered sequence/recomputed legs, apply Remove to route only or preserve valid stops beside a failed leg");
+
+        var recomputed = await RoutesAsync(new MapsRoutesRequest("Stops",
+            Origin: "Home", Destination: "Office", Stops: ["Museum", "Park"], ReorderStop: "Park",
+            AffectedLegsRecomputed: true, RouteSource: "Provider Routing", ComputationTime: "12:01:00",
+            SelectedCandidateId: "candidate-2", CandidateDistance: "1 km", CandidateDuration: "15 min"))
+            .ConfigureAwait(false);
+        Expect(recomputed.ReorderingShowsNewSequenceAndRecomputesAffectedLegs &&
+               recomputed.Stops.SequenceEqual(["Home", "Park", "Museum", "Office"]),
+            "A recomputed route lost its stop order or evidence");
 
         var options = await RoutesAsync(new MapsRoutesRequest("Options",
             Stops: ["Home", "Cafe", "Office"], ApplyOptions: true,
@@ -33212,8 +33340,7 @@ public sealed class VerificationRunner
             ProviderCannotSatisfyPreference: true,
             UnsatisfiedPreference: "Prefer quieter streets",
             RequiredAttributeUnknown: true, UnknownAttribute: "Step-free route",
-            RouteSource: "Provider Routing", ComputationTime: "12:00:05",
-            SupersededSlowerResult: true, OverwriteNewerSelectedModeOrDestination: true))
+            RouteSource: "Provider Routing", ComputationTime: "12:00:05"))
             .ConfigureAwait(false);
         Expect(preferences.PreferenceResultExplainedWhenProviderCannotSatisfyOrAttributeUnknown &&
                preferences.UnsatisfiedPreference == "Prefer quieter streets" &&
@@ -33224,7 +33351,13 @@ public sealed class VerificationRunner
                !preferences.SupersededSlowerResultOverwritesNewerSelection,
             "Preference results did not explain unsatisfied/unknown preferences, keep source/time or prevent superseded slower result overwrite");
 
+        await ExpectV10Async(() => RoutesAsync(new MapsRoutesRequest("Options",
+            SupersededSlowerResult: true, OverwriteNewerSelectedModeOrDestination: true)),
+            "maps.route.superseded", "a superseded result must not replace the selected route").ConfigureAwait(false);
+
         var started = await RoutesAsync(new MapsRoutesRequest("Start", StartRoute: true,
+            RouteId: "route-1", Origin: "Home", Destination: "Office", SupportedTravelModes: ["Walk"],
+            CandidateDuration: "12 min", CandidateDistance: "900 m", RouteSource: "Provider Routing", ComputationTime: "12:00:05",
             SelectedCandidateId: "candidate-1", RoutingBackendAvailable: true,
             NavigationSupported: true)).ConfigureAwait(false);
         Expect(started.StartRoute && started.StartRouteIsDistinctPrimaryAction &&
@@ -33236,7 +33369,7 @@ public sealed class VerificationRunner
         var unavailable = await RoutesAsync(new MapsRoutesRequest("Start", StartRoute: true,
             RoutingBackendAvailable: false, NavigationSupported: false,
             SimulatesMovementAsLiveProgress: true)).ConfigureAwait(false);
-        Expect(!unavailable.RoutingBackendAvailable && !unavailable.NavigationSupported &&
+        Expect(!unavailable.StartRoute && !unavailable.RoutingBackendAvailable && !unavailable.NavigationSupported &&
                unavailable.MissingBackendOrUnsupportedNavigationKeepsRouteInspectableAndStatesLimitation &&
                !unavailable.SimulatesMovementAsLiveProgress,
             "Missing routing backend/unsupported navigation simulated movement as live progress or removed route inspection");
@@ -33244,15 +33377,33 @@ public sealed class VerificationRunner
         var shared = await RoutesAsync(new MapsRoutesRequest("Share", ShareRoute: true,
             Origin: "Home", Destination: "Office", Stops: ["Home", "Cafe", "Office"],
             PrivateSavedPlaceDetails: true, ExposesPrivateMetadata: false,
+            RouteId: "route-1", IncludedPrivateDetails: ["Use the side entrance"],
             PlannerReferenceRouteId: "route-1")).ConfigureAwait(false);
         Expect(shared.ShareRoute &&
                shared.SharedPreviewEndpointsAndStops.SequenceEqual(
-                   ["Home", "Office", "Home", "Cafe", "Office"], StringComparer.Ordinal) &&
-               shared.SharedPrivateSavedPlaceDetails.Count == 1 &&
+                   ["Home", "Cafe", "Office"], StringComparer.Ordinal) &&
+               shared.SharedPrivateSavedPlaceDetails.SequenceEqual(["Use the side entrance"]) &&
                shared.SharingPreviewsEndpointsStopsAndIncludedPrivateDetails &&
                shared.PlannerOrOtherAppReferencesOpenSameCanonicalRouteOrPlace &&
                !shared.SharingExposesPrivateMetadataThroughHiddenField,
             "Sharing did not preview endpoints/stops/included private details, open same canonical route/place or leaked hidden private metadata");
+
+        var incomplete = await RoutesAsync(new MapsRoutesRequest("Share", Origin: "Start", ShareRoute: true,
+            PrivateSavedPlaceDetails: true, IncludedPrivateDetails: ["Private entry"])).ConfigureAwait(false);
+        Expect(!incomplete.ShareRoute && incomplete.SharedPrivateSavedPlaceDetails.Count == 0 &&
+               !incomplete.SharingPreviewsEndpointsStopsAndIncludedPrivateDetails,
+            "A route without a destination exposed saved-place notes");
+        var restricted = await RoutesAsync(new MapsRoutesRequest("Share", ShareRoute: true,
+            Origin: "Start", Destination: "Finish", Stops: ["Market"], AddStop: "Library",
+            RemoveStop: "Finish", ReorderStop: "Missing", ExposesPrivateMetadata: true,
+            IncludedPrivateDetails: ["Do not include"], AccessibilityUnknown: true,
+            CandidateCharacteristics: ["Step-free", "Paved"], SupportedTravelModes: ["Walk", "Fly"]))
+            .ConfigureAwait(false);
+        Expect(restricted.SharedPreviewEndpointsAndStops.SequenceEqual(["Start", "Market", "Library", "Finish"]) &&
+               restricted.RemovedStop is null && restricted.ReorderedStop is null &&
+               restricted.SharedPrivateSavedPlaceDetails.Count == 0 && !restricted.Message.Contains("Do not include") &&
+               restricted.CandidateCharacteristics.SequenceEqual(["Paved"]) && restricted.TravelModeChoices.SequenceEqual(["Walk"]),
+            "Route edits dropped an endpoint, fabricated a stop, exposed private metadata or verified unknown accessibility");
 
         return "Maps route panel: Directions opens ordered origin/destination form with Walk/Cycle/Drive choices; candidates show duration, distance, relevant characteristics and selected state; selecting a candidate updates map geometry/details without live navigation. Add a stop inserts a searchable place field into the ordered route; reordering shows the new sequence and recomputes affected legs; Remove stop applies only to the route; a failed leg remains identified while valid authored stops are preserved. Route options is a compact panel with Travel mode, ordered Stops, Add a stop, supported preferences, then Cancel and Apply options; quiet-streets/avoid-steep/step-free preferences appear only with supported meaning and unknown accessibility stays unknown rather than verified. Preference results explain provider inability or unknown required attributes, keep source/computation time and never let a superseded slower result overwrite a newer choice. Start route is a distinct primary action on the reviewed route, identifies route/location needs, and missing backend/unsupported navigation keeps the route inspectable with its limitation rather than simulated live progress. Sharing previews endpoints/stops and included private saved-place details, opens the same canonical route/place for app references and never exposes hidden private metadata. Validation verified";
     }
@@ -33267,7 +33418,7 @@ public sealed class VerificationRunner
         var active = await NavAsync(new MapsNavigationRequest("Start", RouteId: "route-1",
             SavedPlanId: "plan-1", ComputedRouteId: "route-current-1",
             ObservedProgress: ["Approaching Cafe", "Turn completed"],
-            Start: true, PauseSupported: true, StopSupported: true,
+            Start: true, StartAcknowledged: true, PauseSupported: true, StopSupported: true,
             EndNavigation: false)).ConfigureAwait(false);
         Expect(active.DistinguishesSavedPlanCurrentComputedRouteAndObservedProgress &&
                active.SavedPlanId == "plan-1" && active.CurrentComputedRouteId == "route-current-1" &&
@@ -33327,7 +33478,7 @@ public sealed class VerificationRunner
             "Reroute did not identify changed path, preserve required stops or silently removed authored destination");
 
         var failedReroute = await NavAsync(new MapsNavigationRequest("Reroute", Recalculate: true,
-            ChangedPath: null, RecalculationFailed: true, LastAvailableRouteStale: true,
+            ChangedPath: null, RecalculationFailed: true, ComputedRouteId: "route-current-1", LastAvailableRouteStale: true,
             OfferRetry: true, OfferStop: true)).ConfigureAwait(false);
         Expect(failedReroute.RecalculationFailed &&
                !failedReroute.IdentifiesChangedPath &&
@@ -33382,6 +33533,24 @@ public sealed class VerificationRunner
                expandedSheet.KeyboardAvoidsSelectedFieldAndApplyStart &&
                !expandedSheet.KeyboardCoveredSelectedFieldOrApplyStart,
             "Expanded phone bottom sheet did not expose route details, reposition map controls or avoid keyboard covering field/Apply/Start");
+
+        var start = new MapsNavigationRequest("Start", RouteId: "route-1", ComputedRouteId: "route-current-1",
+            Start: true, PresentedAsLiveGuidance: true);
+        var pending = await NavAsync(start).ConfigureAwait(false);
+        Expect(pending.NavigationState == "Starting" && pending.ObservedProgress.Count == 0 &&
+               !pending.LiveGuidanceAllowed && !pending.PresentedAsLiveGuidance,
+            "Start alone invented progress or live guidance before acknowledgement");
+        foreach (var blocked in new[] { start with { PermissionDenied = true }, start with { OfflineMode = true },
+            start with { OfflineFailure = true, RegionDownloaded = true, OfflineRegion = "Metro region" },
+            start with { StaleTraffic = true }, start with { LocationSignalLost = true },
+            start with { Recalculate = true, RecalculationFailed = true, ChangedPath = "unverified" } })
+        {
+            var state = await NavAsync(blocked with { StartAcknowledged = true }).ConfigureAwait(false);
+            Expect(state.NavigationState == "Blocked" && !state.LiveGuidanceAllowed && !state.PresentedAsLiveGuidance &&
+                   state.LastReliableTime is null && state.ChangedPath is null && !state.OfflineMapCoversRequestedRegion &&
+                   !string.IsNullOrWhiteSpace(state.RecoveryMessage),
+                "A blocked route claimed live guidance, stale coverage or fabricated location evidence");
+        }
 
         return "Maps navigation and recovery: active route distinguishes saved plan, current computed route and observed progress; Start, pause/stop where supported and return-to-overview controls remain reachable; ending navigation preserves saved route/places. Location/source loss shows last reliable time and scoped recovery without presenting stale traffic or missing accessibility as live guidance; a new location grant never silently enables unrelated background tracking. Reroute identifies changed path, preserves required stops and authored destination, never silently removes the destination for a shorter result; failed recalculation keeps the last route visibly stale and offers retry/stop. Permission denial prevents location; offline map covers only a downloaded region, never claims coverage for an undownloaded region, and offline failure shows last-known state explicitly. On phones the place/route panel is a reachable bottom sheet with clear handle and compact summary state; expanding exposes route details while map controls reposition and the keyboard avoids the selected field and Apply/Start action. Validation verified";
     }
@@ -36688,12 +36857,42 @@ public sealed class VerificationRunner
         return "Motion render and recovery: Render sequence sheet names project/sequence with labelled Range/Format/Resolution/Frame rate/Quality/Include audio/File name/Destination rows and validation above Cancel/Add to render queue. Entire sequence or explicit In/Out range identifies duration and matches sequence timebase; empty/invalid range is explained before queueing and changing render range never trims authored sequence. Settings expose supported resolution/rate/audio combinations and actual selected values, not just preset names; unsupported options remain unavailable with reasons. Dependency review checks captured revision/sources/title fonts/effects/encoder/destination, names blocking objects with repair and never silently substitutes proxy/low-quality for original media. Queue rows show output name/source revision/range/status/cancel/retry; editing after queueing never retargets a job, newer renders capture newer revisions and outputs are distinguished. Queued/Rendering/Finalising/Failed/Cancelled/Complete are distinct; cancel stops only selected render and cleans only owned partial output; interrupted renders retain project/completed outputs; retry binds same reviewed settings/revision, revalidates permissions/reconciles output and never overwrites completed output. Completion requires usable written output and exposes actual path/dimensions/frame rate/duration/audio with Open/Show in Files; completed records without bytes are reported missing/not success. Validation verified";
     }
 
+    private static HeadlessBlenderSession VerificationBlenderSession(RequestContext owner) =>
+        new(owner.Scope, new SculptProjectReference("project-island", "rev-12", "Island.blend"),
+            "blender-session", "4.2", IsHeadless: true, GeometryAvailable: true, NativeRoundTripVerified: true);
+
     private async Task<string> SculptWorkspaceProjectAsync()
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
         async Task<SculptWorkspaceView> SculptAsync(SculptWorkspaceRequest request) =>
             await rt.SculptWorkspace.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var session = VerificationBlenderSession(owner);
+        var empty = await SculptAsync(new SculptWorkspaceRequest()).ConfigureAwait(false);
+        Expect(!empty.BackendReady && !empty.OpenAndSavePreserveNativeBlendStructureAndLinkedAppendedDataSemantics &&
+               !empty.SelectingOutlinerSelectsSameObjectInViewportAndProperties &&
+               !empty.OutlinerSelectedRowTreatment && empty.SceneTree.Count == 0 && empty.UnsupportedData.Count == 0 &&
+               empty.SaveRevisionState == "Save unconfirmed",
+            "Opening Sculpt without a project or backend invented a saved scene, selection or native round trip");
+        foreach (var invalid in new[]
+        {
+            session with { IsHeadless = false },
+            session with { Owner = owner.Scope with { WorkspaceId = "elsewhere" } },
+            session with { Project = session.Project with { Revision = "rev-11" } },
+            session with { SessionId = "" }
+        })
+        {
+            var rejected = await SculptAsync(new SculptWorkspaceRequest("SaveAndReopen",
+                Project: session.Project, Session: invalid, SaveRevisionState: "Saved")).ConfigureAwait(false);
+            Expect(!rejected.BackendReady && rejected.SaveRevisionState == "Save unconfirmed" &&
+                   !rejected.ScenesCollectionsObjectsDataBlocksMaterialsRetainIdentities,
+                "A stale, mismatched or non-headless session confirmed a saved native project");
+        }
+        var foreignFile = session.Project with { NativeFile = "export.glb" };
+        var nonNative = await SculptAsync(new SculptWorkspaceRequest(Project: foreignFile,
+            Session: session with { Project = foreignFile })).ConfigureAwait(false);
+        Expect(!nonNative.BackendReady, "An exported model was treated as a native Blender project");
 
         var scope = await SculptAsync(new SculptWorkspaceRequest("Open",
             RetainedScope:
@@ -36717,6 +36916,7 @@ public sealed class VerificationRunner
             "Sculpt scope did not retain full compatible Blender-derived scope, extend beyond initial tabs or record pinned-donor adaptations");
 
         var workspace = await SculptAsync(new SculptWorkspaceRequest("Open",
+            Project: session.Project, Session: session,
             InitialWorkspaceTabs: ["Layout", "Modeling", "Sculpting", "Shading"],
             RemainingWorkspaces: ["UV Editing", "Texture Paint", "Animation", "Rendering"],
             WorkspaceSelector: "Workspace selector",
@@ -36735,13 +36935,20 @@ public sealed class VerificationRunner
                workspace.HeaderShowsProjectSaveRevisionCheckpointRestoreAndDestinationLinks,
             "Sculpt workspace did not place viewport centrally, provide initial/remaining tabs via selector, or show project/save/revision/checkpoint/restore/destination in header");
 
+        var unsafeSave = await SculptAsync(new SculptWorkspaceRequest("SaveAndReopen",
+            Project: session.Project, Session: session, UnsupportedData: ["Extension"],
+            SilentlyDropsUnsupportedDataOnSave: true)).ConfigureAwait(false);
+        Expect(!unsafeSave.OpenAndSavePreserveNativeBlendStructureAndLinkedAppendedDataSemantics &&
+               unsafeSave.SaveRevisionState == "Save unconfirmed",
+            "Sculpt claimed a safe save while dropping unsupported data");
         var native = await SculptAsync(new SculptWorkspaceRequest("SaveAndReopen",
+            Project: session.Project, Session: session,
             SceneTree:
             [
                 "Scene: Island", "Collection: Terrain", "Object: Terrain", "Material: Terrain"
             ],
             UnsupportedData: ["Experimental geometry-node node"],
-            SilentlyDropsUnsupportedDataOnSave: true)).ConfigureAwait(false);
+            SilentlyDropsUnsupportedDataOnSave: false)).ConfigureAwait(false);
         Expect(native.OpenAndSavePreserveNativeBlendStructureAndLinkedAppendedDataSemantics &&
                native.ScenesCollectionsObjectsDataBlocksMaterialsRetainIdentities &&
                native.SceneTree.Count == 4 &&
@@ -36811,6 +37018,14 @@ public sealed class VerificationRunner
         async Task<SculptEditingView> SculptAsync(SculptEditingRequest request) =>
             await rt.SculptEditing.ApplyAsync(request, owner).ConfigureAwait(false);
 
+        var session = VerificationBlenderSession(owner);
+        var unsupported = await SculptAsync(new SculptEditingRequest("Geometry", ActiveTargetKind: "mesh",
+            ConnectedGeometryEngine: true, Project: session.Project)).ConfigureAwait(false);
+        Expect(!unsupported.ConnectedGeometryEngine && !unsupported.CompletedOperationsUndoable &&
+               unsupported.PreviewLabelledUnavailableForSourceEditingWhenDisconnected &&
+               unsupported.Keyframes.Count == 0 && unsupported.SimulationDependencies.Count == 0,
+            "A caller flag alone claimed geometry connectivity or inserted animation data");
+
         var modes = await SculptAsync(new SculptEditingRequest("Modes",
             HeaderModes: ["Object", "Edit", "Sculpt"], ActiveMode: "Sculpt",
             ActiveTargetKind: "mesh", ValidModesEnabledOnly: true,
@@ -36847,6 +37062,10 @@ public sealed class VerificationRunner
         Expect(!badTool.ToolsUseRecognisableIconsShortTooltipsAndSelectedTreatment,
             "Active tool outside the tool list was treated as available");
 
+        await ExpectV10Async(() => SculptAsync(new SculptEditingRequest("Transforms", RotationZ: "NaN°")),
+            "sculpt.transform_invalid", "accepting a non-finite Sculpt rotation").ConfigureAwait(false);
+        await ExpectV10Async(() => SculptAsync(new SculptEditingRequest("Transforms", ScaleX: "2 px")),
+            "sculpt.transform_invalid", "accepting a malformed Sculpt scale").ConfigureAwait(false);
         var transform = await SculptAsync(new SculptEditingRequest("Transforms",
             LocationX: "1.0", LocationY: "2.0", LocationZ: "3.0",
             RotationX: "10°", RotationY: "0°", RotationZ: "45°",
@@ -36863,6 +37082,7 @@ public sealed class VerificationRunner
             "Transforms did not show labelled Location/Rotation/Scale X/Y/Z with coordinate space, same numeric/manipulator values, cancel restore or complete undo");
 
         var geometry = await SculptAsync(new SculptEditingRequest("Geometry",
+            Project: session.Project, Session: session, ActiveTargetKind: "mesh", ActiveMode: "Sculpt",
             ConnectedGeometryEngine: true, ActiveBrushOrTool: "Draw",
             BrushParameters: "Radius 24 px, Strength 0.5",
             HeaderShowsActiveBrushAndParameters: true,
@@ -36890,10 +37110,12 @@ public sealed class VerificationRunner
             ConnectedGeometryEngine: false,
             PreviewLabelledUnavailableForSourceEditingWhenDisconnected: false))
             .ConfigureAwait(false);
-        Expect(!disconnectedUnlabelled.PreviewLabelledUnavailableForSourceEditingWhenDisconnected,
-            "Disconnected preview without unavailable label was treated as labelled");
+        Expect(disconnectedUnlabelled.PreviewLabelledUnavailableForSourceEditingWhenDisconnected &&
+               !disconnectedUnlabelled.ConnectedGeometryEngine && !disconnectedUnlabelled.ClaimsSuccessfulStrokeWithoutGeometryEngine,
+            "A caller hid the disconnected warning or enabled source editing without Blender");
 
         var materials = await SculptAsync(new SculptEditingRequest("MaterialsAndUvs",
+            Project: session.Project, Session: session,
             AssignedMaterial: "material-terrain",
             ShadingAndMaterialPropertiesExposeAssignedMaterial: true,
             UvMaterialAndTextureEditorsOperateOnNativeData: true,
@@ -36906,6 +37128,7 @@ public sealed class VerificationRunner
             "Materials/UVs did not expose assigned material, operate on native data or keep app theme from changing authored colours/texture lighting");
 
         var animation = await SculptAsync(new SculptEditingRequest("AnimationAndRigging",
+            Project: session.Project, Session: session,
             SceneRange: "1-240", PlayheadTime: "00:00:05:12",
             SelectedRigOrObject: "rig-character",
             AnimationChannels: ["Location X", "Rotation Z", "Scale"],
@@ -36929,6 +37152,7 @@ public sealed class VerificationRunner
             "Animation workspace without range/playhead/selection/channels/keyframes was treated as exposed");
 
         var nodes = await SculptAsync(new SculptEditingRequest("NodesAndSimulation",
+            Project: session.Project, Session: session,
             NodeEditorDomain: "material",
             ValidPorts: ["Color", "Vector", "Fac"],
             NodeEditorShowsRelevantDomainAndValidPorts: true,
@@ -36967,6 +37191,12 @@ public sealed class VerificationRunner
         var owner = rt.OwnerContext;
         async Task<SculptAssetsView> AssetsAsync(SculptAssetsRequest request) =>
             await rt.SculptAssets.ApplyAsync(request, owner).ConfigureAwait(false);
+        var session = VerificationBlenderSession(owner);
+        var empty = await AssetsAsync(new SculptAssetsRequest()).ConfigureAwait(false);
+        Expect(empty.AssetTiles.Count == 0 && empty.Checkpoints.Count == 0 && empty.SelectedAssetName is null &&
+               !empty.UsingAssetStatesLinkAppendOrImportBeforeAccept && empty.JobState == "Idle" &&
+               !empty.OutputHasOwnRecordNotReplaceEditableProject && empty.VerifiedOutputId is null,
+            "An empty Sculpt project fabricated assets, checkpoints or a completed output");
         var tiles = new[]
         {
             new SculptAssetTile("terrain-mesh", "Owner: Sculpt", "mesh", "rev-3", true, "Link"),
@@ -37004,9 +37234,13 @@ public sealed class VerificationRunner
                search.UseMode == "Append" &&
                search.UsingAssetStatesLinkAppendOrImportBeforeAccept,
             "Asset Browser search did not filter tiles or use the selected asset's Append mode");
+        var filteredOut = await AssetsAsync(new SculptAssetsRequest("AssetBrowser", AssetTiles: tiles,
+            AssetSearchQuery: "texture", SelectedAsset: "rock-material")).ConfigureAwait(false);
+        Expect(filteredOut.SelectedAssetName is null && !filteredOut.UsingAssetStatesLinkAppendOrImportBeforeAccept,
+            "Asset search retained a hidden selection");
         var unavailableTile = await AssetsAsync(new SculptAssetsRequest("AssetBrowser",
             AssetTiles: tiles, SelectedAsset: "jungle-texture")).ConfigureAwait(false);
-        Expect(unavailableTile.SelectedAssetAvailable == false &&
+        Expect(unavailableTile.SelectedAssetAvailable == false && !unavailableTile.UsingAssetStatesLinkAppendOrImportBeforeAccept &&
                unavailableTile.UseMode == "Import" &&
                unavailableTile.SelectingAssetShowsOwnerTypeAndAvailability,
             "Unavailable asset tile was not shown as unavailable with its arm's Import mode");
@@ -37015,10 +37249,10 @@ public sealed class VerificationRunner
             AssetTiles: tiles, SelectedAsset: "terrain-mesh",
             AssetUsedInGames: true, RetainsSourceIdentity: true,
             Policy: "Pinned revision", OpenInGamesOpensExistingReference: true,
-            DuplicatesOrRegeneratesAsset: true,
+            DuplicatesOrRegeneratesAsset: false,
             ReferencedRevision: "rev-3", AvailableSourceRevision: "rev-4",
             ShowsReferencedRevisionAndAvailableUpdate: true,
-            SilentlyOverwritesDestinationOwnedWork: true)).ConfigureAwait(false);
+            SilentlyOverwritesDestinationOwnedWork: false)).ConfigureAwait(false);
         Expect(games.AssetUsedInGames && games.GamesRetainsSourceIdentityAndExplicitPolicy &&
                games.Policy == "Pinned revision" &&
                games.OpenInGamesOpensExistingReferenceWithoutDuplicating &&
@@ -37027,10 +37261,19 @@ public sealed class VerificationRunner
                games.ShowsAvailableUpdateWithoutSilentlyOverwritingDestinationWork,
             "Games asset reference did not retain source identity/policy, open existing reference without duplicate or show available updates without overwrite");
         var badPolicy = await AssetsAsync(new SculptAssetsRequest("GamesReferences",
+            AssetTiles: tiles, SelectedAsset: "terrain-mesh", ReferencedRevision: "rev-3",
             AssetUsedInGames: true, Policy: "Overwrite automatically")).ConfigureAwait(false);
         Expect(!badPolicy.GamesRetainsSourceIdentityAndExplicitPolicy,
             "Invalid Games asset policy was treated as an explicit supported policy");
+        var unsafeReference = await AssetsAsync(new SculptAssetsRequest("GamesReferences", AssetTiles: tiles,
+            SelectedAsset: "terrain-mesh", AssetUsedInGames: true, ReferencedRevision: "rev-3",
+            AvailableSourceRevision: "rev-4", DuplicatesOrRegeneratesAsset: true,
+            SilentlyOverwritesDestinationOwnedWork: true)).ConfigureAwait(false);
+        Expect(!unsafeReference.OpenInGamesOpensExistingReferenceWithoutDuplicating &&
+               !unsafeReference.ShowsAvailableUpdateWithoutSilentlyOverwritingDestinationWork,
+            "A destructive Games update was described as a safe reference");
         var noUpdate = await AssetsAsync(new SculptAssetsRequest("GamesReferences",
+            AssetTiles: tiles, SelectedAsset: "terrain-mesh",
             AssetUsedInGames: true, Policy: "Follow source",
             ReferencedRevision: "rev-4", AvailableSourceRevision: "rev-4"))
             .ConfigureAwait(false);
@@ -37041,12 +37284,13 @@ public sealed class VerificationRunner
 
         var capturedAt = DateTimeOffset.UtcNow.AddMinutes(-5);
         var checkpoint = await AssetsAsync(new SculptAssetsRequest("Checkpoint",
-            ProjectRevision: "rev-12", CheckpointCaptureScope: "Scene: Island",
+            Project: session.Project, Session: session, CheckpointCaptureScope: "Scene: Island",
+            RestoreTargetRevision: "rev-12", RestoredRevision: "rev-13",
             CheckpointCapturedAt: capturedAt,
             Checkpoints:
             [
                 new SculptCheckpointInfo("cp-1", "Scene: Island", "rev-12", capturedAt,
-                    ["Scene: Island", "Object: Terrain", "Material: Terrain"])
+                    ["Scene: Island", "Object: Terrain", "Material: Terrain"], session.Project.ProjectId)
             ],
             SelectedCheckpointId: "cp-1",
             RestoreShowsCheckpointAndAffectedContentBeforeApplication: true,
@@ -37062,26 +37306,39 @@ public sealed class VerificationRunner
                !checkpoint.ResetsUnrelatedInterfacePreferences &&
                checkpoint.SelectedCheckpointId == "cp-1",
             "Checkpoint did not capture revision/scope/time, show selected checkpoint/affected content for restore, create recoverable revision or preserve preferences/identities");
+        var stale = await AssetsAsync(new SculptAssetsRequest("Checkpoint", Project: session.Project,
+            Session: session, Checkpoints: checkpoint.Checkpoints, SelectedCheckpointId: "cp-1",
+            RestoreTargetRevision: "rev-8", RestoredRevision: "rev-13")).ConfigureAwait(false);
+        Expect(!stale.RestoreShowsSelectedCheckpointAndAffectedContent &&
+               !stale.RestorationCreatesRecoverableCurrentRevisionRetainingIdentities,
+            "A stale restore request claimed a recovered native revision");
+        var foreign = await AssetsAsync(new SculptAssetsRequest("Checkpoint",
+            Project: session.Project with { ProjectId = "another" }, Checkpoints: checkpoint.Checkpoints,
+            SelectedCheckpointId: "cp-1", RestoreTargetRevision: "rev-12")).ConfigureAwait(false);
+        Expect(foreign.Checkpoints.Count == 0 && foreign.SelectedCheckpointId is null,
+            "Another project's checkpoint was offered for restore");
         var missingCheckpoint = await AssetsAsync(new SculptAssetsRequest("Checkpoint",
             Checkpoints: [], SelectedCheckpointId: "missing")).ConfigureAwait(false);
         Expect(!missingCheckpoint.CheckpointCapturesChosenNativeRevisionScopeAndTime &&
                !missingCheckpoint.RestoreShowsSelectedCheckpointAndAffectedContent,
             "Missing checkpoint was treated as restorable");
 
-        var commands = await AssetsAsync(new SculptAssetsRequest("Output",
+        var export = new SculptAssetsRequest("Output", Project: session.Project, Session: session,
+            ReviewTarget: "Scene: Island", ReviewSettings: "Binary glTF",
             ActiveCommand: "Export",
             SaveExportRenderBakeDistinctCommands: true,
             ReviewIdentifiesSourceRevisionSceneSelectionFrameRangeDependenciesSettingsDestination: true,
             ReviewDependencies: ["terrain-mesh rev-12", "material-terrain"],
             ReviewDestination: "C:/Projects/Island Sculpt/Exports/terrain.glb",
-            OutputHasOwnRecordNotReplaceEditableProject: true)).ConfigureAwait(false);
+            OutputHasOwnRecordNotReplaceEditableProject: true);
+        var commands = await AssetsAsync(export).ConfigureAwait(false);
         Expect(commands.SaveExportRenderBakeAreDistinctCommands &&
                commands.ActiveCommand == "Export" &&
                commands.ReviewIdentifiesSourceRevisionSceneSelectionFrameRangeDependenciesSettingsDestination &&
                commands.ReviewDependencies.SequenceEqual(
                    ["terrain-mesh rev-12", "material-terrain"], StringComparer.Ordinal) &&
                commands.ReviewDestination == "C:/Projects/Island Sculpt/Exports/terrain.glb" &&
-               commands.OutputHasOwnRecordNotReplaceEditableProject,
+               !commands.OutputHasOwnRecordNotReplaceEditableProject && commands.VerifiedOutputId is null,
             "Save/Export/Render/Bake did not act as distinct commands with a complete output review and separate output record");
         var badCommand = await AssetsAsync(new SculptAssetsRequest("Output",
             ActiveCommand: "Overwrite", SaveExportRenderBakeDistinctCommands: true))
@@ -37089,20 +37346,44 @@ public sealed class VerificationRunner
         Expect(!badCommand.SaveExportRenderBakeAreDistinctCommands,
             "Unknown active output command was treated as a distinct supported command");
 
+        var receipt = new SculptOutputReceipt(session.SessionId, "job-1", session.Project, "Export",
+            export.ReviewDestination, "output-1", Verified: true);
+        var jobRequest = export with { Action = "Job", JobId = receipt.JobId, JobState = "Complete", Receipt = receipt };
+        foreach (var invalid in new[]
+        {
+            jobRequest with { Receipt = null },
+            jobRequest with { Receipt = receipt with { JobId = "other" } },
+            jobRequest with { Receipt = receipt with { Verified = false } },
+            jobRequest with { Receipt = receipt with { Project = session.Project with { Revision = "rev-11" } } },
+            jobRequest with { Session = session with { IsHeadless = false } },
+            jobRequest with { ReviewDestination = session.Project.NativeFile,
+                Receipt = receipt with { Destination = session.Project.NativeFile } }
+        })
+        {
+            var unverified = await AssetsAsync(invalid).ConfigureAwait(false);
+            Expect(unverified.JobState == "Unverified" && unverified.VerifiedOutputId is null &&
+                   !unverified.OutputHasOwnRecordNotReplaceEditableProject && unverified.ExposesRetryOrRepair,
+                "An unverified, mismatched or source-overwriting output was reported as complete");
+        }
         foreach (var state in new[] { "Pending", "Running", "Failed", "Cancelled", "Complete" })
         {
-            var job = await AssetsAsync(new SculptAssetsRequest("Job", JobState: state,
-                ResourceFailureOrMissingDependenciesPreserveNativeEdits: true,
-                ExposesRetryOrRepair: true,
-                CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources: true,
-                CancelAffectsOtherJobs: true)).ConfigureAwait(false);
+            var job = await AssetsAsync(jobRequest with { JobState = state }).ConfigureAwait(false);
             Expect(job.JobState == state &&
                    job.DistinguishesPendingRunningFailedCancelledAndVerifiedCompletion &&
-                   job.ResourceFailureOrMissingDependenciesPreserveNativeEditsWithRetryRepair &&
-                   job.CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources &&
-                   !job.CancelAffectsOtherJobs,
+                   job.ResourceFailureOrMissingDependenciesPreserveNativeEditsWithRetryRepair == (state == "Failed") &&
+                   job.OutputHasOwnRecordNotReplaceEditableProject == (state == "Complete") &&
+                   job.VerifiedOutputId == (state == "Complete" ? receipt.OutputId : null) &&
+                   job.CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources && !job.CancelAffectsOtherJobs,
                 $"Sculpt job state {state} was not distinct or failed retry/repair/cancel isolation");
         }
+        var unowned = await AssetsAsync(jobRequest with
+        {
+            Session = session with { Owner = owner.Scope with { PrincipalId = "elsewhere" } },
+            CancelAffectsOtherJobs = true
+        }).ConfigureAwait(false);
+        Expect(!unowned.CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources &&
+               !unowned.CancelAffectsOtherJobs && unowned.VerifiedOutputId is null,
+            "A foreign job exposed a completed output or accepted cancellation");
         var badJobState = await AssetsAsync(new SculptAssetsRequest("Job", JobState: "Paused"))
             .ConfigureAwait(false);
         Expect(!badJobState.DistinguishesPendingRunningFailedCancelledAndVerifiedCompletion,
@@ -47405,6 +47686,10 @@ public sealed class VerificationRunner
             await rt.DecksRating.ApplyAsync(request, owner).ConfigureAwait(false);
 
         var all = await RatingAsync(new DecksRatingRequest("Rate",
+            TopicId: "topic-cells",
+            TopicMapping: "Cells",
+            StatusCardName: "Mitochondrial function",
+            StudyTopicLink: "topic-cells",
             ExportReviewedFrom: new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero),
             ExportReviewedTo: new DateTimeOffset(2026, 12, 23, 23, 59, 59, TimeSpan.Zero)))
             .ConfigureAwait(false);
@@ -47599,7 +47884,17 @@ public sealed class VerificationRunner
         async Task<DecksEditorView> EditorAsync(DecksEditorRequest request) =>
             await rt.DecksEditor.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await EditorAsync(new DecksEditorRequest("OpenEditor")).ConfigureAwait(false);
+        var all = await EditorAsync(new DecksEditorRequest("OpenEditor",
+            SetTitle: "Cell Biology",
+            CardLabel: "Mitochondria",
+            FrontDraft: "Mitochondria are the powerhouse of the cell.",
+            BackDraft: "They produce ATP through respiration.",
+            ActiveDraft: "Mitochondria are the powerhouse of the cell.",
+            ToolbarSelectionText: "mitochondria",
+            PendingInsertionAnchor: "after:organelle",
+            CurrentInsertionAnchor: "after:organelle",
+            DuplicatedFrontDraft: "Mitochondria are the powerhouse of the cell.",
+            DuplicatedBackDraft: "They produce ATP through respiration.")).ConfigureAwait(false);
         Expect(all.SectionHeading == "Rich card editing" && all.Action == "OpenEditor" &&
                all.SetId == "deck-set-1" && all.SetTitle == "Cell Biology" &&
                all.SaveStatus == "All changes saved" && all.AppIdentity == "Decks" &&
@@ -47823,7 +48118,19 @@ public sealed class VerificationRunner
         async Task<DecksPropertiesView> PropsAsync(DecksPropertiesRequest request) =>
             await rt.DecksProperties.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await PropsAsync(new DecksPropertiesRequest("OpenProperties")).ConfigureAwait(false);
+        var all = await PropsAsync(new DecksPropertiesRequest("OpenProperties",
+            CardLabel: "Mitochondria",
+            SetDefaultTopicId: "topic-cells",
+            CardTopicOverrideId: "topic-mitochondria",
+            ChooserSubject: "Biology",
+            ChooserTopic: "Cell structures",
+            ChooserSourceIdentity: "Study / Biology / Cells",
+            ImageAltText: "Diagram of mitochondrion",
+            RetainedAnchor: "after:organelle",
+            InsertedAnchor: "after:organelle",
+            SourceTitle: "Study: Mitochondria",
+            RemainingFrontContent: "mitochondria front",
+            RemainingBackContent: "ATP back")).ConfigureAwait(false);
         Expect(all.SectionHeading == "Card properties and embedded content" &&
                all.Action == "OpenProperties" && all.SetId == "deck-set-1" &&
                all.CardId == "card-3" && all.Side == "Front" &&
@@ -48021,7 +48328,14 @@ public sealed class VerificationRunner
         async Task<DecksBulkView> BulkAsync(DecksBulkRequest request) =>
             await rt.DecksBulk.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await BulkAsync(new DecksBulkRequest("OpenBulkOperations")).ConfigureAwait(false);
+        var sample = new DecksBulkRequest("OpenBulkOperations",
+            SetTitle: "Cell Biology", BulkDialogHeading: "Bulk edit 3 cards in Cell Biology",
+            ImmutableTargetIds: ["card-1", "card-2", "card-3"],
+            FindValue: "mitochondria", OperationValue: "powerhouse",
+            PreviewResults: ["card-1: mitochondria -> powerhouse", "card-2: mitochondria -> powerhouse",
+                             "card-3: mitochondria -> powerhouse"],
+            PreviewRevisions: [4, 4, 3], CurrentRevisions: [4, 4, 3]);
+        var all = await BulkAsync(sample).ConfigureAwait(false);
         Expect(all.SectionHeading == "Bulk operations, import and recovery" &&
                all.Action == "OpenBulkOperations" && all.SetId == "deck-set-1" &&
                all.SetTitle == "Cell Biology" && all.DestinationSetId == "deck-set-2" &&
@@ -48153,10 +48467,60 @@ public sealed class VerificationRunner
                noProhibited(all),
             "Bulk operations/import/recovery did not satisfy wide count/set Bulk edit heading, immutable target list/inclusion, right operation/side/value fields with all operations/sides, per-card revision-checked preview and cancel preservation, shared import flow/formats/mapping/headings/delimiters/native retention and simplified loss notices, valid-count/destination label, invalid inspection and explicit valid-only per-row outcomes, export scopes/formats and Native JSON/CSV-TSV loss acceptance/Flatten PNG ZIP ordering/manifest/excluded review evidence, retry operation/reconciliation/no duplicates, separate Trash Cards/Sets rows/restore destination, content-only save leaving review state, failed-save draft/revision preservation or exact-card interruption recovery/rail-row isolation");
 
-        var simplified = await BulkAsync(new DecksBulkRequest("OpenBulkOperations",
-            ImportFormat: "CSV", ImportMode: "Simplified",
-            SimplifiedLossNotices: ["Unsupported rich formatting", "Unsupported asset"]))
-            .ConfigureAwait(false);
+        var replacement = sample with
+        {
+            SetTitle = "Stage directions", BulkDialogHeading = "Bulk edit 2 cards in Stage directions",
+            SelectedCount = 2, IncludedTargetCount = 2, ImmutableTargetIds = ["scene-4", "scene-8"],
+            FindValue = "west", OperationValue = "east",
+            PreviewResults = ["scene-4: exit west -> exit east", "scene-8: west -> east"],
+            PreviewRevisions = [9, 15], CurrentRevisions = [9, 15]
+        };
+        var other = await BulkAsync(replacement).ConfigureAwait(false);
+        Expect(other.ApplyEnabled && other.ApplyReviewedChangesEnabledOnlyForPreviewAndChecksCurrentRevisions &&
+               other.PreviewResults.SequenceEqual(replacement.PreviewResults!, StringComparer.Ordinal),
+            "A different set, topic, match text or number of targets must keep its reviewed changes.");
+        var oneCard = replacement with
+        {
+            SelectedCount = 1, IncludedTargetCount = 1, ImmutableTargetIds = ["scene-4"],
+            BulkDialogHeading = "Bulk edit 1 card in Stage directions",
+            CurrentRevisions = [9], PreviewRevisions = [9], FindValue = "",
+            OperationValue = "finale", PreviewResults = ["scene-4: opening -> finale"]
+        };
+        foreach (var field in new[] { "Set topic", "Set background", "Set formatting", "Change membership" })
+        {
+            var edit = oneCard with { BulkOperation = field };
+            var reviewed = await BulkAsync(edit).ConfigureAwait(false);
+            var changed = await BulkAsync(edit with { OperationValue = "interval" }).ConfigureAwait(false);
+            Expect(reviewed.ApplyEnabled && !changed.ApplyEnabled,
+                $"A change to {field} must invalidate the reviewed value.");
+        }
+        var appended = await BulkAsync(oneCard with
+        {
+            BulkOperation = "Append text", PreviewResults = ["scene-4: pre- -> pre-finale"]
+        }).ConfigureAwait(false);
+        Expect(appended.ApplyEnabled, "A reviewed suffix must append to the same card.");
+        foreach (var invalid in new[]
+                 {
+                     replacement with { SetId = " " },
+                     replacement with { PreviewResults = null },
+                     replacement with { PreviewResults = ["scene-4: exit west -> exit east", null!] },
+                     replacement with { ImmutableTargetIds = ["scene-8", "scene-4"] },
+                     replacement with { ImmutableTargetIds = ["scene-4", "scene-4"] },
+                     replacement with { OperationValue = "north" },
+                     replacement with { CurrentRevisions = [9, 16] },
+                     replacement with { PreviewRevisions = null, CurrentRevisions = null }
+                 })
+        {
+            var refused = await BulkAsync(invalid).ConfigureAwait(false);
+            Expect(!refused.ApplyEnabled && !refused.ApplyReviewedChangesEnabledOnlyForPreviewAndChecksCurrentRevisions,
+                "Bulk editing must have a current, ordered preview of every selected card.");
+        }
+
+        var simplified = await BulkAsync(sample with
+        {
+            ImportFormat = "CSV", ImportMode = "Simplified",
+            SimplifiedLossNotices = ["Unsupported rich formatting", "Unsupported asset"]
+        }).ConfigureAwait(false);
         Expect(simplified.SimplifiedImportsIdentifyUnsupportedFormattingOrAssets &&
                !simplified.NativeImportRetainsStructuredEditableObjectsAndUnknownCompatibleFields &&
                noProhibited(simplified),
@@ -52411,7 +52775,10 @@ public sealed class VerificationRunner
         async Task<PlayMatchView> MatchAsync(PlayMatchRequest request) =>
             await rt.PlayMatch.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await MatchAsync(new PlayMatchRequest("OpenMatchQuestion")).ConfigureAwait(false);
+        var all = await MatchAsync(new PlayMatchRequest("OpenMatchQuestion",
+            Prompt: "Solve x + 2 = 5", QuestionContentType: "Mathematical",
+            SingleChoiceAnswers: ["A. 3", "B. 4", "C. 7", "D. 9"],
+            InputUnitsAndFormat: "degrees, two decimal places")).ConfigureAwait(false);
         Expect(all.SectionHeading == "Play match interface" && all.Action == "OpenMatchQuestion" &&
                all.MatchId == "match-1" && all.RoundNumber == "2" && all.QuestionNumber == "3" &&
                all.AvailablePoints == "5" && all.Prompt == "Solve x + 2 = 5" &&
@@ -52467,6 +52834,38 @@ public sealed class VerificationRunner
                playAll(all) && playNone(all),
             "Play match interface did not satisfy question number/points/prompt/instructions/proper renderers or recoverable blocked round, generously sized labelled single-choice rows/cards with leading letter/selected fill/keyboard focus separate/local draft, Submit below choices disabled until valid with distinct selected/submitting/submitted states and single answer on double activation plus failure draft retention and deadline eligibility, leaderboard rank/avatar/name/AI/score/subtitle/current recognition/unresolved draft score, compact rules panel with scoring/timing/assistance/answer-reveal/winner and no-tools beside question returning same draft/clock, or narrow question-primary labelled disclosures preserving hidden answers/draft/timer/submitted state");
 
+        var authored = new PlayMatchRequest(Prompt: "Which material can be composted?",
+            SingleChoiceAnswers: ["A. Leaf litter", "B. Glass"]);
+        var alternative = await MatchAsync(authored).ConfigureAwait(false);
+        Expect(playAll(alternative) && playNone(alternative) && alternative.Prompt == authored.Prompt &&
+               alternative.QuestionContentType == "Text" &&
+               alternative.SingleChoiceAnswers.SequenceEqual(authored.SingleChoiceAnswers!, StringComparer.Ordinal),
+            "The match must keep a different topic and the author's number and order of choices.");
+        var limit = Enumerable.Range(0, 8).Select(i => $"{(char)('A' + i)}. {new string((char)('a' + i), 512)}").ToArray();
+        var eight = await MatchAsync(authored with { SingleChoiceAnswers = limit }).ConfigureAwait(false);
+        Expect(playAll(eight) && playNone(eight), "Eight labelled choices must be supported.");
+        foreach (IReadOnlyList<string>? rows in new IReadOnlyList<string>?[]
+                 {
+                     null, [], ["A. Only"], ["A. One", "B.  One "], ["B. Two", "A. One"],
+                     ["A. One", null!, "B. Two"], ["A. One", " ", "B. Two"],
+                     ["A. One", "B. Two\nlines"], ["A. One", "B. " + new string('x', 513)],
+                     [.. limit, "I. Extra"]
+                 })
+        {
+            var invalid = await MatchAsync(authored with { SingleChoiceAnswers = rows }).ConfigureAwait(false);
+            Expect(!playAll(invalid) && invalid.AnswerChoiceLacksSizeLetterOrSelectionState &&
+                   !invalid.KeyboardFocusEqualsSelectionOrChoosingSubmitsEarly &&
+                   invalid.SingleChoiceAnswers.Count == (rows?.Count ?? 0),
+                "An invalid choice list must block the match without deleting or replacing any rows.");
+        }
+        foreach (var missing in new[] { "", "\0", new string('x', 2049) })
+        {
+            var blocked = await MatchAsync(authored with { Prompt = missing }).ConfigureAwait(false);
+            Expect(!playAll(blocked) && blocked.Message == blocked.BlockedRoundError &&
+                   !blocked.QuestionSubstitutesDifferentContent && !blocked.SilentlySubstitutesDifferentQuestion,
+                "An unavailable question must report the recoverable error without a sample replacement.");
+        }
+
         var wrong = await MatchAsync(new PlayMatchRequest("",
             MatchId: "", RoundNumber: "", QuestionNumber: "", AvailablePoints: "", Prompt: "",
             ResponseInstructions: "", QuestionContentType: "", ProperRenderers: [],
@@ -52497,7 +52896,17 @@ public sealed class VerificationRunner
             OpeningDisclosuresDoesNotResetDraft: false,
             TimerVisibleAcrossPanelSwitches: false, SubmittedStateVisibleAcrossPanelSwitches: false))
             .ConfigureAwait(false);
-        Expect(wrong.MatchId.Length == 0 && !playAll(wrong) && playNone(wrong),
+        Expect(wrong.MatchId.Length == 0 && !playAll(wrong) &&
+               wrong.QuestionContentMissingOrUnsupportedWithoutRecoverableBlock &&
+               wrong.QuestionSubstitutesDifferentContent &&
+               wrong.AnswerChoiceLacksSizeLetterOrSelectionState &&
+               wrong.KeyboardFocusEqualsSelectionOrChoosingSubmitsEarly &&
+               wrong.SubmissionControlMissingOrEnabledWithoutValidDraftOrStatusIndistinct &&
+               wrong.DoubleActivationCreatesDuplicateOrFailureLosesDraftOrDeadlineEligibility &&
+               wrong.LeaderboardOmitsRankIdentityAiScoreSubtitleOrObscuresRankings &&
+               wrong.DraftSelectionChangesDisplayedScoreForUnresolvedRound &&
+               wrong.RulesPanelOmitsPoliciesOrNoToolsBesideQuestionOrChangesDraftClock &&
+               wrong.NarrowScreenDemotesQuestionOrDisclosuresUnsafeOrLosesDraftTimerSubmittedState,
             "Blank/partial match/question/points/prompt/instructions/renderers, missing answer choices/units/submit states/leaderboard/rules/disclosures, invalid draft/clock/score flags or prohibited substitution/hover-only/double activation were treated as valid");
 
         return "Play match interface: the question shows round/question number, available points, prompt and response instructions with proper mathematical/media renderers; unsupported or missing content blocks the round with a recoverable error instead of substituting another question. Single-choice answers appear as generously sized labelled rows or cards with a leading letter and response text, clicking/tapping shows selected fill/outline, keyboard focus stays separate from selection and choosing keeps a local draft until Submit answer. Submit sits below choices and is disabled until a valid draft exists; text distinguishes selected-not-submitted, submitting and submitted; double activation creates no duplicate answer; failed submission retains the draft and explains whether deadline resubmission is possible. The leaderboard shows rank, avatar/name, AI identification and score with a last-completed-round subtitle, keeps the current contestant recognisable without obscuring rankings and does not change displayed score for an unresolved draft. Match rules open a compact panel naming scoring, timing, permitted assistance, answer/reveal policy and winner rules for the pinned match; the no-tools example displays its restriction beside the question too; closing returns to the same draft and clock policy. On narrow screens question and answers remain primary with labelled Leaderboard/Rules disclosures that do not expose hidden answers or reset the draft, while timer and submitted state stay visible across panel switches. Validation certified";
@@ -54534,6 +54943,10 @@ public sealed class VerificationRunner
         !v.DeviceAllocationFieldsUnlabelledUnavailableUnsavedValidationHiddenCancelStartsRunGpuUnprovenUnifiedMemoryOrBypassesLimits &&
         !v.DreamingLifecycleMissingStatesCardsActionsPauseRetainsNothingResumeNotIdleDisabledPauseAllowedOrUnknownIdle;
 
+    private static TrainingRunPlan VerificationTrainingPlan(string baseline) =>
+        new("setup-rev-4", "independent-reviewer", "default reward", "held-out plan",
+            "Manual review", baseline, "adapter:alpha rev-2", BackendEnvironmentRef: "verified-environment");
+
     private async Task<string> TrainRunRecoveryBackgroundAsync()
     {
         var rt = _runtime;
@@ -54541,29 +54954,77 @@ public sealed class VerificationRunner
         async Task<TrainRunView> RunAsync(TrainRunRequest request) =>
             await rt.TrainRun.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await RunAsync(new TrainRunRequest("OpenRun")).ConfigureAwait(false);
+        var empty = await RunAsync(new TrainRunRequest("OpenRun", CurrentState: "Active",
+            CurrentRunState: "Running", RecordedStages: ["Active"], RunHistoryEvents: ["invented"],
+            CapturedConfigurationFields: ["invented"], BackgroundLearningEnabledAndAdmitted: true)).ConfigureAwait(false);
+        Expect(empty.CurrentState == "No run started" && empty.RunHistoryEvents.Count == 0 &&
+               empty.RecordedStages.Count == 0 && empty.PendingStages.SequenceEqual(empty.OrderedStages) &&
+               empty.CapturedConfigurationFields.Count == 0 && empty.Episodes.Count == 0 &&
+               !empty.BackgroundLearningEnabledAndAdmitted && !empty.CanRequestStart && !empty.CanPromote,
+            "An unstarted run displayed captured work, background admission or serving state");
+
+        var plan = VerificationTrainingPlan("checkpoint-3") with { BackgroundAdmissionRef = "admission-1" };
+        var setup = new TrainingAdmissionRequest("Test model", "hash-1", "ALORA", "licence", true,
+            "dataset-7 rev-1", ["gate", "up", "down"], ["base", "router", "shared-experts"], "{}",
+            "verification backend", plan);
+        var admitted = await rt.Training.AdmitAsync(setup, owner).ConfigureAwait(false);
+        var runId = admitted.TrainingRunId;
+        if (admitted.TrainableModules is string[] returned) returned[0] = "router";
+        Expect((await rt.Training.GetAsync(runId, owner).ConfigureAwait(false)).TrainableModules.Contains("gate"),
+            "Mutating returned metadata changed the retained admission");
+        var readRun = new TrainRunRequest("OpenRun", RunId: runId, AdmittedSetupRevision: "future-setup",
+            RecordedStages: ["Active"], RunHistoryEvents: ["invented"]);
+        var beforeStart = await RunAsync(readRun).ConfigureAwait(false);
+        Expect(beforeStart.CanRequestStart && !beforeStart.CanEvaluate && beforeStart.CurrentState == "Preparing" &&
+               beforeStart.RecordedStages.SequenceEqual(["Preparing"]) && beforeStart.AdmittedSetupRevision == plan.SetupRevision,
+            "Inspecting the run started work or changed the frozen admission");
+        await rt.Training.RunAsync(runId, owner).ConfigureAwait(false);
+        var pending = await RunAsync(readRun).ConfigureAwait(false);
+        Expect(pending.CurrentState == "Start requested" && !pending.CanRequestStart && !pending.CanEvaluate &&
+               !pending.RecordedStages.Contains("Training"), "Start manufactured a completed stage or an evaluable checkpoint");
+        var checkpointed = await rt.Training.CheckpointAsync(runId, "artifact-1", "retained optimizer", owner)
+            .ConfigureAwait(false);
+        var checkpoint = checkpointed.Checkpoints.Single().CheckpointId;
+        var details = readRun with
+        {
+            AloraReusesVerifiedEnvironmentInterpreterDependenciesKernelsCompatibilityConfigAdapters = true,
+            RecoveryBoundaryExplanation = "Pause at supported safe boundary; incomplete update discarded",
+            SelectedEpisodeId = "episode-12", EpisodeTitle = "Course notes scenario A", EpisodeState = "Completed",
+            Episodes = ["Course notes scenario A | episode-12 | Completed", "Validation scenario | episode-13 | Pending",
+                "Held-out scenario | episode-14 | Held-out"],
+            EpisodeDetailRows = ["Episode: episode-12", "Scenario source: Course notes rev-4 | Partition: Train",
+                "Permitted input: course scope", "Result: completed", "Reward / verification: verified", $"Checkpoint: {checkpoint}"],
+            OpenCheckpointTarget = checkpoint,
+            ProvenanceFields = ["Episode episode-12", "Source/revision Course notes rev-4", "Permitted input course scope",
+                "Captured partition Train", "Dataset snapshot dataset-7 rev-1", $"Checkpoint {checkpoint}"],
+            BackgroundLearningEnabledAndAdmitted = true,
+            BackgroundEvidenceFields = ["Model Test model", "Adapter adapter:alpha rev-2", "Workload dataset generation",
+                "Settings rev-3", "Hardware profile local GPU"],
+            ThroughputPresentation = "Validated examples per hour reported separately from raw generation"
+        };
+        var all = await RunAsync(details).ConfigureAwait(false);
         Expect(all.SectionHeading == "Train run, recovery and background learning" &&
-               all.Action == "OpenRun" && all.RunId == "run-5" && all.Workflow == "Fine-tuning" &&
+               all.Action == "OpenRun" && all.RunId == runId && all.Workflow == "Fine-tuning" &&
                all.OrderedStages.SequenceEqual(
                    ["Preparing", "Generating", "Reviewing", "Training", "Checkpointing",
                     "Evaluating", "Candidate ready", "Promoting", "Active"], StringComparer.Ordinal) &&
                all.CurrentState == "Training" && all.AdmittedSetupRevision == "setup-rev-4" &&
                all.RecordedStages.SequenceEqual(
-                   ["Preparing", "Generating", "Reviewing", "Training"], StringComparer.Ordinal) &&
+                   ["Preparing", "Training", "Checkpointing"], StringComparer.Ordinal) &&
                all.PendingStages.SequenceEqual(
-                   ["Checkpointing", "Evaluating", "Candidate ready", "Promoting", "Active"],
+                   ["Evaluating", "Candidate ready", "Promoting", "Active"],
                    StringComparer.Ordinal) &&
                all.CapturedConfigurationFields.SequenceEqual(
-                   ["Setup revision setup-rev-4", "Target/base Qwen3.8 base", "Adapter adapter:alpha rev-2",
-                    "Reviewer Jacob", "Dataset snapshot dataset-7 rev-1", "Reward definition default reward",
+                   ["Setup revision setup-rev-4", "Target/base Test model (hash-1)", "Method ALORA",
+                    "Adapter adapter:alpha rev-2", "Backend verification backend", "Reviewer independent-reviewer", "Dataset snapshot dataset-7 rev-1", "Reward definition default reward",
                     "Evaluation plan held-out plan", "Promotion policy Manual review",
                     "Prior serving baseline checkpoint-3"], StringComparer.Ordinal) &&
                all.RunActions.SequenceEqual(
                    ["Run & recovery", "Update lineage", "Pause", "Cancel run", "Inspect episodes"],
                    StringComparer.Ordinal) &&
-               all.RunHistoryEvents.SequenceEqual(
-                   ["10:00 admitted setup-rev-4", "10:05 stage Training started",
-                    "10:20 pause at safe boundary requested"], StringComparer.Ordinal) &&
+               all.RunHistoryEvents.SequenceEqual(checkpointed.History.Select(item =>
+                   $"{item.At:O} {item.State} {item.Reference}".TrimEnd())) &&
+               checkpointed.History.Select(item => item.State).SequenceEqual(["admitted", "starting", "running"]) &&
                all.StartRequiresValidSavedTargetDataMethodRewardEvaluation &&
                all.AdmissionCreatesOneRunFrozenSetupRevisionTargetBaseAdapterReviewerDatasetRewardEvaluationPromotionBaseline &&
                all.CapturedConfigurationUnchangedByFutureSetupEdits &&
@@ -54586,14 +55047,15 @@ public sealed class VerificationRunner
                all.RecoveryLeftActions.SequenceEqual(
                    ["Pause at boundary", "Resume retained run", "Cancel run"], StringComparer.Ordinal) &&
                all.RecoveryRightFields.SequenceEqual(
-                   ["Frozen run/model/data/reward/evaluation", "Retained checkpoint checkpoint-12",
-                    "Continuation capability exact continuation",
-                    "Current future-setup revision setup-rev-5", "Controller state Paused"], StringComparer.Ordinal) &&
+                   ["Frozen setup setup-rev-4", $"Retained checkpoint {checkpoint}",
+                    "Continuation capability unverified", "Backend verification backend",
+                    "Controller state Running"], StringComparer.Ordinal) &&
                all.RecoveryRightActions.SequenceEqual(
                    ["Inspect policy update", "Checkpoint browser"], StringComparer.Ordinal) &&
                all.RunStates.SequenceEqual(
-                   ["Paused", "Blocked", "Failed", "Cancelled", "Running"], StringComparer.Ordinal) &&
-               all.CurrentRunState == "Paused" &&
+                   ["Admitted", "Starting", "Running", "Paused", "Blocked", "Failed", "Cancelled",
+                    "Evaluated", "Qualified", "Promoted", "Rolled back"], StringComparer.Ordinal) &&
+               all.CurrentRunState == "Running" && all.CanEvaluate && !all.CanPromote &&
                all.ForegroundWorkStopsNewAdmissionReachesSafeBoundaryReleasesResourcesKeepingInference &&
                all.RecoveryDistinguishesExactContinuationVerifiedCheckpointRestart &&
                all.InterruptedIncompleteUpdateDiscardedNotDescribedAsSuccessfulCheckpoint &&
@@ -54612,20 +55074,20 @@ public sealed class VerificationRunner
                all.EpisodeDetailRows.SequenceEqual(
                    ["Episode: episode-12", "Scenario source: Course notes rev-4 | Partition: Train",
                     "Permitted input: course scope", "Result: completed",
-                    "Reward / verification: verified", "Checkpoint: checkpoint-episode-12"],
+                    "Reward / verification: verified", $"Checkpoint: {checkpoint}"],
                    StringComparer.Ordinal) &&
                all.EpisodeListLeftDetailRightStackedNarrowWithAccentSelectedRow &&
                all.EpisodeDetailShowsTitleAndLabelValueRows && all.TrainingAndHeldOutDistinguishable &&
                !all.AdvancingTrainingMarksHeldOutAsTrainingOrIndependentSuccess &&
                all.EpisodeActions.SequenceEqual(
                    ["Compare candidate", "Open checkpoint", "Inspect provenance"], StringComparer.Ordinal) &&
-               all.OpenCheckpointTarget == "checkpoint-episode-12" &&
+               all.OpenCheckpointTarget == checkpoint && all.CanOpenCheckpoint &&
                all.OpenCheckpointSelectsExactReferenceOrShowsUnavailableNoSubstitute &&
                all.ProvenanceDrawer == "Episode input provenance drawer with X close" &&
                all.ProvenanceFields.SequenceEqual(
                    ["Episode episode-12", "Source/revision Course notes rev-4", "Permitted input course scope",
                     "Captured partition Train", "Dataset snapshot dataset-7 rev-1",
-                    "Checkpoint checkpoint-episode-12"], StringComparer.Ordinal) &&
+                    $"Checkpoint {checkpoint}"], StringComparer.Ordinal) &&
                all.SelectingAnotherEpisodeDoesNotRewriteRunOrSourceScope &&
                all.BackgroundLearningEnabledAndAdmitted &&
                all.BackgroundUsesSharedComputeIdleCapacityQualifiedBackendPolicyPermissions &&
@@ -54644,7 +55106,7 @@ public sealed class VerificationRunner
                all.FailedHandoverRemainsBlockedRecoverableWithConcreteReason &&
                !all.ResourceGuardsBypassed &&
                all.BackgroundEvidenceFields.SequenceEqual(
-                   ["Model Qwen3.8 base", "Adapter adapter:alpha rev-2", "Workload dataset generation",
+                   ["Model Test model", "Adapter adapter:alpha rev-2", "Workload dataset generation",
                     "Settings rev-3", "Hardware profile local GPU"], StringComparer.Ordinal) &&
                all.ThroughputPresentation == "Validated examples per hour reported separately from raw generation" &&
                all.ThroughputRetainsModelAdapterWorkloadSettingsHardware &&
@@ -54710,7 +55172,123 @@ public sealed class VerificationRunner
         Expect(wrong.RunId.Length == 0 && !runAll(wrong) && runNone(wrong),
             "Blank/partial ALORA/run/recovery/episode/background/evidence fields or prohibited ALORA alteration, candidate serving claim, state conflation, held-out marking, checkpoint substitution, utilisation-only admission, controller GPU ownership, missing fencing/seal, mutable serving, unvalidated generated data, guard bypass or foreground blocking were treated as valid");
 
-        return "Train run, recovery and background learning: ALORA retains the verbatim selected-expert definition, reuses the exact previously verified environment/interpreter/dependencies/kernels/compatibility/config/adapters identified by retained evidence, and uses a modular backend capability contract. Training run identifies run/workflow, ordered stages with recorded vs pending evidence, frozen captured setup revision/target/base/adapter/reviewer/dataset snapshot/reward/evaluation/promotion/baseline unchanged by future Setup edits, Run & recovery/Update lineage/Pause/Cancel/Inspect episodes actions, timestamped history; Start requires valid saved target/data/method/reward/evaluation and training completion yields only a verified candidate checkpoint, not independent evaluation or serving; terminal runs offer Start a new run and Review future setup retaining prior record; the single coherent mentor workflow handles objective/instructions/data/evaluation/submission/assessment/iterations without manual terminal administration. Run & recovery has Run stages with highlighted Recovery boundary and Pause/Resume/Cancel, frozen admission/checkpoint/continuation/future-setup/controller fields with Inspect policy update and Checkpoint browser; Paused/Blocked/Failed/Cancelled remain distinct; foreground work reaches safe boundary releasing resources while retaining inference; exact continuation, verified checkpoint restart and unfinished-phase restart are distinguished, incomplete updates discarded rather than called checkpoints, Resume revalidates data/backend compatibility, revoked scope blocks with recoverable checkpoint rather than replacing frozen configuration, Dreaming resumes via idle eligibility and Disable retains stopping without deletion, supervisor checkpoints/unloads/monitors/logs/detects/restores respecting suspension, and evaluation/promotion remain independently gated. Training episodes uses list-left/detail-right stacked narrow with accented selection, bold title/state and label/value detail rows, distinguishes Train/Validation/Held-out, keeps held-out out of training/independent success, actions Compare candidate/Open checkpoint/Inspect provenance, exact checkpoint selection or visible unavailable reason with no substitute, provenance drawer fields, and selection never rewrites run/source scope. Background learning submits candidates via Shared Compute idle capacity qualified backend under selected policy/permissions; foreground demand/reservations rather than GPU utilisation determine eligibility; shared controller coordinates Train/Dulche while Shared Compute atomically fences capacity; generation yields at safe sample boundary; training seals optimizer/RNG/sampler checkpoint where supported and releases resources before foreground, never claiming suspended process frees VRAM; foreground serves latest qualified sealed inference checkpoint pinned per live request and never mutable weights/unevaluated promotion; after drain retained run resumes revalidating admission/safety/Stop/holds; windows/deadlines enforced locally with sealing time; generated data passes objective/semantic/provenance/dedup/held-out validation; history records real counts/updates/checkpoints/interrupts/latency/recovery/evaluation; failed handover stays blocked recoverable with concrete reason and no resource guard bypass. Evidence keeps exact model/adapter/workload/settings/hardware, reports validated examples/hour separately from raw generation, assesses quality on matched held-out tasks vs retained baseline rather than loss alone, lets users stop without losing accepted checkpoints, and never blocks interactive foreground use or qualification. Validation certified";
+        var absent = await RunAsync(details with { Action = "OpenCheckpoint", OpenCheckpointTarget = "unavailable" })
+            .ConfigureAwait(false);
+        Expect(!absent.CanOpenCheckpoint && absent.OpenCheckpointTarget.Length == 0 &&
+               absent.SelectedEpisodeId == details.SelectedEpisodeId && absent.Message.Contains("unavailable"),
+            "An unavailable checkpoint silently substituted another revision or cleared the episode");
+        await ExpectV10Async(() => rt.Training.AdmitAsync(setup with { Plan = null }, owner),
+            "intel.training_plan", "missing admission plan").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.AdmitAsync(setup with { TrainableModules = ["gate", "up", "down", "extra"] }, owner),
+            "intel.training_alora_modules", "unapproved ALORA module").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.AdmitAsync(setup with { FrozenModules = ["router", "shared-experts"] }, owner),
+            "intel.training_alora_frozen", "unfrozen base").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.AdmitAsync(setup with
+            { Plan = plan with { BackendEnvironmentRef = null } }, owner),
+            "intel.training_environment", "guessing an ALORA environment").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.AdmitAsync(setup with { Method = "ALORA-other" }, owner),
+            "intel.training_alora_variant", "unsupported ALORA variant").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.AdmitAsync(setup with { Method = "aLoRA" }, owner),
+            "intel.training_alora_variant", "invocation-token method is separate").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.AdmitAsync(setup with { HyperparametersJson = "{" }, owner),
+            "intel.training_parameters", "malformed parameters").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-training-stranger",
+            PrincipalKind.User, "Training Stranger", "training-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.GetAsync(runId, stranger),
+            "intel.training_scope", "another principal reading a retained run").ConfigureAwait(false);
+        var other = owner with { Scope = owner.Scope with { WorkspaceId = "another-workspace" } };
+        await ExpectV10Async(() => rt.TrainRun.ApplyAsync(readRun, other),
+            "intel.training_scope", "cross-workspace run inspection").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.CheckpointAsync(runId, "other", "state", other),
+            "intel.training_scope", "cross-workspace checkpoint").ConfigureAwait(false);
+        Expect(!(await rt.Training.ListRecentRunsAsync(other).ConfigureAwait(false)).Any(item => item.TrainingRunId == runId),
+            "A training run leaked into another workspace's history");
+
+        var evaluation = new EvaluationRequest(runId, ["held-out"], plan.ServingBaseline, 0.7, 0.8, "evidence", false);
+        var pausedReport = new TrainingControllerReport(runId, plan.SetupRevision, checkpointed.History.Count,
+            TrainingControllerState.Paused, "Foreground work requested", checkpoint);
+        await ExpectV10Async(() => rt.Training.RecordControllerStateAsync(pausedReport, stranger),
+            "intel.training_scope", "another principal injecting a controller report").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.RecordControllerStateAsync(pausedReport with
+            { RetainedCheckpointId = "different" }, owner), "intel.training_stale_report", "stale checkpoint").ConfigureAwait(false);
+        var pausedRun = await rt.Training.RecordControllerStateAsync(pausedReport, owner).ConfigureAwait(false);
+        var paused = await RunAsync(details).ConfigureAwait(false);
+        Expect(paused.CurrentState == "Paused" && paused.CanRequestResume && !paused.CanRequestPause &&
+               paused.CanRequestCancel && !paused.CanEvaluate && !paused.BackgroundLearningEnabledAndAdmitted &&
+               paused.RecoveryBoundaryExplanation == pausedReport.Reason && paused.OpenCheckpointTarget == checkpoint,
+            "A pause discarded the recovery boundary or enabled more work");
+        await ExpectV10Async(() => rt.Training.RecordControllerStateAsync(pausedReport, owner),
+            "intel.training_stale_report", "replaying a controller event").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.EvaluateAsync(evaluation, owner),
+            "intel.evaluation_checkpoint", "evaluating a paused run").ConfigureAwait(false);
+        var blockedRun = await rt.Training.RecordControllerStateAsync(pausedReport with
+        {
+            State = TrainingControllerState.Blocked, Reason = "Awaiting data access",
+            ExpectedEventCount = pausedRun.History.Count
+        }, owner).ConfigureAwait(false);
+        var blocked = await RunAsync(details).ConfigureAwait(false);
+        Expect(blocked.CurrentState == "Blocked" && blocked.RecoveryBoundaryExplanation == "Awaiting data access" &&
+               blocked.CanOpenCheckpoint && blocked.OpenCheckpointTarget == checkpoint,
+            "A blocked run lost its reason or the retained checkpoint");
+        var resume = pausedReport with
+        {
+            State = TrainingControllerState.Resumed, Reason = "Admission revalidated",
+            ExpectedEventCount = blockedRun.History.Count
+        };
+        await ExpectV10Async(() => rt.Training.RecordControllerStateAsync(resume, owner),
+            "intel.training_revalidation", "resuming without scope and backend revalidation").ConfigureAwait(false);
+        var resumed = await rt.Training.RecordControllerStateAsync(resume with
+            { ScopeRevalidated = true, BackendCompatible = true }, owner).ConfigureAwait(false);
+        Expect(resumed.State == "starting" && resumed.Checkpoints.Single().CheckpointId == checkpoint &&
+               !(await RunAsync(details).ConfigureAwait(false)).CanEvaluate,
+            "Resuming claimed a new training checkpoint before receiving one");
+        await rt.Training.CheckpointAsync(runId, "artifact-2", "second retained optimizer", owner).ConfigureAwait(false);
+        Expect((await RunAsync(details).ConfigureAwait(false)).OpenCheckpointTarget == checkpoint,
+            "A later checkpoint silently replaced an episode's exact reference");
+        await ExpectV10Async(() => rt.Training.EvaluateAsync(evaluation with { CandidateScore = double.NaN }, owner),
+            "intel.evaluation_scores", "non-finite score").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.EvaluateAsync(evaluation with { HeldOutTasks = ["same", " same "] }, owner),
+            "intel.evaluation_heldout_required", "duplicate held-out evidence").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.EvaluateAsync(evaluation with { BaselineArtifact = "future" }, owner),
+            "intel.evaluation_baseline", "substituted baseline").ConfigureAwait(false);
+        await rt.Training.EvaluateAsync(evaluation, owner).ConfigureAwait(false);
+        await rt.Training.QualifyServingAsync(runId, owner).ConfigureAwait(false);
+        var qualified = await RunAsync(readRun).ConfigureAwait(false);
+        Expect(qualified.CanPromote && qualified.CurrentState == "Candidate ready", "Qualification implied promotion");
+        await rt.Training.EvaluateAsync(evaluation with { LossOnly = true }, owner).ConfigureAwait(false);
+        var failed = await RunAsync(readRun).ConfigureAwait(false);
+        Expect(!failed.CanPromote && failed.CurrentState == "Evaluation failed" &&
+               !failed.RecordedStages.Contains("Active"), "A failed comparison retained promotion eligibility");
+        await rt.Training.EvaluateAsync(evaluation, owner).ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.PromoteAsync(runId, owner),
+            "intel.serving_qualification_required", "re-evaluation reused an earlier qualification").ConfigureAwait(false);
+
+        foreach (var terminal in new[] { TrainingControllerState.Failed, TrainingControllerState.Cancelled })
+        {
+            var independent = await rt.Training.AdmitAsync(setup with
+                { Plan = plan with { BackgroundAdmissionRef = null } }, owner).ConfigureAwait(false);
+            var id = independent.TrainingRunId;
+            await rt.Training.RunAsync(id, owner).ConfigureAwait(false);
+            var candidate = await rt.Training.CheckpointAsync(id, "artifact", "optimizer", owner).ConfigureAwait(false);
+            Expect(!(await RunAsync(details with { RunId = id }).ConfigureAwait(false)).BackgroundLearningEnabledAndAdmitted,
+                "A UI toggle alone claimed background capacity admission");
+            var stopped = await rt.Training.RecordControllerStateAsync(new TrainingControllerReport(id, plan.SetupRevision,
+                candidate.History.Count, terminal, "Controller stopped", candidate.Checkpoints.Single().CheckpointId), owner)
+                .ConfigureAwait(false);
+            var terminalView = await RunAsync(details with { RunId = id }).ConfigureAwait(false);
+            Expect(terminalView.CurrentState == terminal.ToString() && !terminalView.CanRequestPause &&
+                   !terminalView.CanRequestResume && !terminalView.CanRequestCancel && !terminalView.CanEvaluate &&
+                   !terminalView.CanPromote && !terminalView.CanOpenCheckpoint && stopped.Checkpoints.Count == 1 &&
+                   terminalView.RunActions.Contains("Start a new run"),
+                "A failed or cancelled run lost its checkpoint or retained active controls");
+            await ExpectV10Async(() => rt.Training.CheckpointAsync(id, "late", "stale", owner),
+                "intel.training_state", "adding a checkpoint after terminal state").ConfigureAwait(false);
+            await ExpectV10Async(() => rt.Training.EvaluateAsync(evaluation with { TrainingRunId = id }, owner),
+                "intel.evaluation_checkpoint", "evaluating an interrupted run").ConfigureAwait(false);
+        }
+
+        return "Frozen admissions, controller reports, retained checkpoints, held-out evaluation and distinct serving qualification verified with headless metadata.";
     }
 
     private static bool runAll(TrainRunView v) =>
@@ -55045,9 +55623,18 @@ public sealed class VerificationRunner
         async Task<VoiceVisionView> VoiceAsync(VoiceVisionRequest request) =>
             await rt.VoiceVision.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await VoiceAsync(new VoiceVisionRequest("OpenStart")).ConfigureAwait(false);
+        await rt.CapturePermissions.ConfigureAsync(new CapturePermissionRequest("voice-session-3",
+            [new("microphone", true), new("camera", false), new("screen", false), new("retention", true)], "conversation-7"), owner)
+            .ConfigureAwait(false);
+        var session = new VoiceSessionSnapshot("voice-session-3", "conversation-7", VoicePhase.Listening,
+            RouteAvailable: true, Microphone: VoiceSourceState.Active, TranscriptRetained: true,
+            ProcessingLocality: "local", AttachedMaterial: ["File notes.md"]);
+        var all = await VoiceAsync(new VoiceVisionRequest("OpenLive", ConversationId: session.ConversationId,
+            SessionId: session.SessionId, VoiceRoute: "Local voice route", Voice: "Hannah",
+            ModelAvailability: "Qwen3.8 available", CaptionsVisible: true, DraftRevision: "draft-rev-4",
+            DraftText: "Check the second paragraph", Session: session)).ConfigureAwait(false);
         Expect(all.SectionHeading == "Voice & Vision entry, live session and capture" &&
-               all.Action == "OpenStart" && all.ConversationId == "conversation-7" &&
+               all.Action == "OpenLive" && all.ConversationId == "conversation-7" &&
                all.SessionId == "voice-session-3" && all.Mode == "Conversational" &&
                all.VoiceRoute == "Local voice route" && all.Voice == "Hannah" &&
                all.ModelAvailability == "Qwen3.8 available" &&
@@ -55078,7 +55665,7 @@ public sealed class VerificationRunner
                all.InspectorCards.SequenceEqual(
                    ["Session context", "Shared sources", "Keep this session with you"], StringComparer.Ordinal) &&
                all.SessionContextRows.SequenceEqual(
-                   ["Space Research", "Session voice-session-3", "Model route Qwen3.8 available",
+                   ["Session voice-session-3", "Model route Qwen3.8 available",
                     "Voice Hannah", "Capture state Listening"], StringComparer.Ordinal) &&
                all.SharedSourceRows.SequenceEqual(
                    ["File notes.md | Remove", "Add a source"], StringComparer.Ordinal) &&
@@ -55093,12 +55680,12 @@ public sealed class VerificationRunner
                all.CaptureControlOrder.SequenceEqual(
                    ["Mute/Unmute", "Captions/Hide captions", "Pause/Resume", "Camera / screen", "End"],
                    StringComparer.Ordinal) &&
-               all.MuteLabel == "Mute" && all.CaptionsLabel == "Captions" &&
+               all.MuteLabel == "Mute" && all.CaptionsLabel == "Hide captions" &&
                all.PauseLabel == "Pause" && all.CamerasScreenLabel == "Camera / screen" &&
                all.EndLabel == "End" && all.CaptionsVisible && !all.Paused && !all.Stopping &&
                !all.SessionEnded && all.AfterEndMuteReplacedByStartSession &&
                all.SourceChipStates.SequenceEqual(
-                   ["Microphone: acknowledged active", "Camera: acknowledged off", "Screen: not selected"],
+                   ["Microphone: active", "Camera: off", "Screen: off"],
                    StringComparer.Ordinal) &&
                all.TypedInputLabel == "Type into this conversation" &&
                all.TypedInputPlaceholder == "Add a name, correction or message…" &&
@@ -55148,6 +55735,18 @@ public sealed class VerificationRunner
         Expect(wrong.ConversationId.Length == 0 && !voiceAll(wrong) && voiceNone(wrong),
             "Blank/partial Voice entry/live/capture fields or prohibited capture on open, silent checkbox coupling, missing heading/panel/inspector/chips, wrong control order/states, empty send enabled, draft loss on failure, retention implied by captions, overlay divergence or caption/reconnect side effects were treated as valid");
 
+        var entry = await VoiceAsync(new VoiceVisionRequest(ConversationId: session.ConversationId,
+            CaptionsVisible: true, DraftText: "   ")).ConfigureAwait(false);
+        Expect(entry.Action == "OpenStart" && entry.CurrentStateBadge == "Not started" &&
+               !entry.Controls.CanEnd && !entry.Controls.CanSend && !entry.Controls.Session.Recording &&
+               !entry.Controls.Session.TranscriptRetained && entry.SharedSourceRows.SequenceEqual(["Add a source"]) &&
+               entry.SourceChipStates.All(chip => chip.EndsWith("off", StringComparison.Ordinal)),
+            "Opening Voice or showing captions invented a session, recording, retention, file or sendable text");
+        var pending = await VoiceAsync(new VoiceVisionRequest("StartSession",
+            ConversationId: session.ConversationId, SessionId: session.SessionId)).ConfigureAwait(false);
+        Expect(pending.Controls.Session.Phase == VoicePhase.Starting && pending.Controls.CanEnd &&
+               pending.Controls.Session.Microphone == VoiceSourceState.Off, "Start simulated an acknowledged microphone");
+
         return "Voice & Vision entry, live session and capture: Starting Voice opens Start Voice & Vision with small Voice & Vision label above title/explanation, conversation as return destination, two equal rounded Session and Sources & retention cards; Session stacks full-width labelled Mode/Voice route/Voice selectors followed by Conversation and Model availability rows; Sources & retention stacks independent Microphone/Camera/Selected screen source/Keep transcript/Record audio checkboxes with Choose devices and exact sources below; Start session is filled primary with microphone icon and Return to conversation follows with left arrow; opening entry begins no capture and changing one checkbox never silently selects others. Live session is headed A live conversation with mode and session identity subtitle and left-arrow Conversation action at upper right; Session mode labelled selector, current-state badge and Devices & sources button share the row above broad left session panel and narrower right inspector; Microphone/Camera/Screen chips centre across panel top, current mode fills central content, live captions appear in separate inset block below with capture controls, typed input and processing/retention footer; inspector stacks Session context (Space/Session/Model route/Voice/Capture state rows), Shared sources (file icon/name/Remove plus Add a source) and Keep this session with you (Collapse to floating controls/Open Overlay/Saved notes) with same identity/config inspectable. Capture row reads Mute/Unmute, Captions/Hide captions (filled while visible), Pause/Resume (play Resume when paused), Camera / screen (opens exact source controls), End (square stop; Stopping… while awaiting ack; unavailable once stopping/ended; microphone Start session replaces mute after end); chips report acknowledged source states independently; typed input labelled Type into this conversation with Add a name, correction or message… placeholder and filled upward-arrow Send aligned right, disabled for empty draft and adding non-empty text to the same conversation; capture failure preserves draft/attachments; separate footer indicators report processing locality, Recording and Transcript retention; captions do not enable retention; full and overlay use same THR-01/AI-01 composer and acknowledged draft revision; captions/modality changes/reconnects never submit text or resume a modality whose grant is invalid. Validation certified";
     }
 
@@ -55169,7 +55768,28 @@ public sealed class VerificationRunner
         async Task<VoiceVisionModesView> ModesAsync(VoiceVisionModesRequest request) =>
             await rt.VoiceVisionModes.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await ModesAsync(new VoiceVisionModesRequest("OpenMode")).ConfigureAwait(false);
+        var example = new VoiceVisionModesRequest("OpenMode", SessionId: "voice-session-3",
+            ConversationId: "conversation-7", ConversationalHeading: "I’m listening.", ConversationalState: "Listening",
+            ConversationalTurns: ["User: What is condensation?", "Assistant: Water vapour becoming liquid water."],
+            MonologueObjective: "Explain the water cycle", MonologueProgress: "Section 2 of 5",
+            MonologuePlaybackPosition: "00:32", MonologueCurrentTitle: "Condensation",
+            MonologueOutline: ["Evaporation", "Condensation", "Precipitation", "Collection", "Review"],
+            MonologueNarration: "Water vapour cools and condenses into clouds.",
+            ExtractedNotes: ["Note: Evaporation happens earlier | Needs confirmation",
+                "Todo: Ask about precipitation | Needs confirmation"],
+            SaveNotesDestination: "Space Research / Saved notes",
+            LiveNotesActions: ["Save notes to Space Research / Saved notes", "Save reviewed notes", "Saved notes"],
+            SourceLanguage: "English (United Kingdom)", Direction: "Bidirectional",
+            TargetLanguages: ["French (France) fr-FR", "Welsh (United Kingdom) cy-GB"],
+            Glossary: "Course glossary rev-3", GlossaryState: "Selected", SpeakTranslatedOutput: true,
+            GlossaryDrawer: "Course glossary rev-3 — source/scope and entries",
+            GlossaryPropertyRows: ["Source: course glossary", "Scope: course", "Entry condensation = cyddwyo"],
+            PartialHypothesis: "Water cycle begins with evaporation",
+            CorrectedTextDraft: "The water cycle begins with evaporation.",
+            CommittedSourceText: "The water cycle begins with evaporation.",
+            CommittedOutputs: ["French (France): Le cycle de l’eau commence par l’évaporation.",
+                "Welsh (United Kingdom): Mae’r cylch dŵr yn dechrau gyda anweddiad."], TranslationAvailable: true);
+        var all = await ModesAsync(example).ConfigureAwait(false);
         Expect(all.SectionHeading == "Voice & Vision conversation modes" &&
                all.Action == "OpenMode" && all.SessionId == "voice-session-3" &&
                all.ConversationId == "conversation-7" && all.Mode == "Conversational" &&
@@ -55243,7 +55863,7 @@ public sealed class VerificationRunner
                all.CommittedTurnAttachesLanguagesGlossaryRevisionAndSourceSession &&
                all.UncertainLanguageDetectionVisible && !all.TranslationChangesWidenPermissions &&
                all.PartialRecognitionLabel == "Partial recognition · replaceable" &&
-               all.PartialHypothesis == "Water cycle begins with evaporation" &&
+               all.PartialHypothesis.Length == 0 && all.TranslationState == "Committed" &&
                all.CorrectedTextLabel == "Correct recognised text before committing" &&
                all.CorrectedTextDraft == "The water cycle begins with evaporation." &&
                all.CommitActions.SequenceEqual(
@@ -55311,6 +55931,31 @@ public sealed class VerificationRunner
         Expect(wrong.SessionId.Length == 0 && !modesAll(wrong) && modesNone(wrong),
             "Blank/partial Voice conversation-mode fields or prohibited orb-only indicator, missing states/turns, interrupt receipt loss, replaced shared controls, monologue missing workspace/boundaries/lost position/hidden controls, listener missing draft/explanation/uncertainty converted/retention toggled, translate unlabelled/missing locales/widened permissions, or corrected translation partial not replaceable/commit skipping requirements/invented unsupported were treated as valid");
 
+        var commit = example with { Mode = "Live Translate", Action = "CommitCorrectedTurn" };
+        var unsupported = await ModesAsync(commit with { TranslationAvailable = false }).ConfigureAwait(false);
+        var pending = await ModesAsync(commit with { CommittedOutputs = null, GlossaryState = "None" }).ConfigureAwait(false);
+        var failed = await ModesAsync(commit with { TranslationFailure = "Unavailable" }).ConfigureAwait(false);
+        Expect(unsupported.TranslationState == "Unavailable" && !unsupported.CanCommitTranslation &&
+               !unsupported.SpeakTranslatedOutput && unsupported.CommittedOutputs.Count == 0 &&
+               pending.TranslationState == "Pending" && !pending.CanCommitTranslation &&
+               pending.CommittedSourceText.Length == 0 && pending.PartialHypothesis == commit.PartialHypothesis &&
+               !pending.CanInspectGlossary && pending.GlossaryPropertyRows.Count == 0 &&
+               failed.TranslationState == "Failed" && failed.CommittedOutputs.Count == 0 &&
+               failed.CorrectedTextDraft == commit.CorrectedTextDraft, "Unsupported or pending translation invented a result");
+        foreach (var invalid in new[] { commit with { TargetLanguages = [] }, commit with { CorrectedTextDraft = "  " },
+            commit with { CorrectedTextDraft = "A newer edit" }, commit with { TranslationChangesWidenPermissions = true },
+            commit with { CommittedOutputs = ["French (France): un", "French (France): deux"] } })
+        {
+            var rejected = await ModesAsync(invalid).ConfigureAwait(false);
+            Expect(rejected.CommittedOutputs.Count == 0 && rejected.CommittedSourceText.Length == 0 &&
+                   !rejected.PostCommitActions.Contains("Save translated note") && !rejected.TranslationChangesWidenPermissions,
+                "A missing target, blank source, stale or duplicate result was available for saving");
+        }
+        var one = await ModesAsync(commit with { TargetLanguages = ["fr-FR"], CommittedOutputs = ["fr-FR: Bonjour"] })
+            .ConfigureAwait(false);
+        Expect(one.TranslationState == "Committed" && one.CommittedOutputs.Count == 1 && one.PartialHypothesis.Length == 0,
+            "A single target should accept its own translation and replace partial recognition");
+
         return "Voice & Vision conversation modes: Conversational mode centres a large voice orb above a bold state heading with distinct Listening/UserSpeaking/Processing/AssistantSpeaking states, listening heading or microphone muted, concise instruction inviting speech/interruption/precise typing, recent recognised or typed turns as inset blocks with speaker labels belonging to the existing conversation, heading and source chips visible independent of the decorative orb, interruption stopping/ducking spoken output while accepting new input and retaining completed receipts, and shared captions/capture buttons/typed field remaining below. Monologue replaces the orb with left-aligned narration workspace: labelled Objective textarea, progress group with Section n of total/playback position/full-width bar, current bold title and narration, Previous/Next chevrons disabled at boundaries, note explaining pause retains position, Pause/Resume preserving section/position, deliberate section change resetting only that position while keeping objective and outline, and common capture/typed input below. Live Listener shows Live notes heading and Draft extraction badge, distinguishes provisional notes from retained audio, extracted entries with kind and Needs confirmation badges plus Edit note, opens right-aligned Review extracted note drawer with Close X, Note text, Still uncertain checkbox, Save note edit and Cancel, preserves uncertainty, offers Save notes to named destination beside Save reviewed notes/Saved notes, creates attributable note with destination/session/revision and never turns on recording or retention. Live Translate has side-by-side labelled Source language/Direction selectors with One way/Bidirectional/Multilingual, separately selectable locale-labelled target-language checkboxes, Glossary selector left and independent Speak translated output right, None glossary allowed and Inspect glossary enabled when selected opening identity/revision/source-scope/entries drawer, committed turn attaching languages/glossary revision/source session, uncertain language detection visibly uncertain, and presentation/target/speech changes not widening permissions. Corrected translation turns show tinted Partial recognition · replaceable block with hypothesis, labelled Correct recognised text before committing textarea, filled Commit corrected turn with Inspect glossary beside it disabled without glossary, commit requiring target language and non-empty source, committed result with Committed source label/reviewed text, distinct bold language headings/translations per target, Save translated note retaining reviewed source/translations, pre-result helper explaining captions do not enable transcript retention, unstable hypothesis replaced on commit and unsupported translation unavailable rather than invented. Validation certified";
     }
 
@@ -55336,7 +55981,16 @@ public sealed class VerificationRunner
         async Task<VoiceVisionSourcesView> SourcesAsync(VoiceVisionSourcesRequest request) =>
             await rt.VoiceVisionSources.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await SourcesAsync(new VoiceVisionSourcesRequest("OpenSessionSources")).ConfigureAwait(false);
+        await rt.CapturePermissions.ConfigureAsync(new CapturePermissionRequest("voice-session-3",
+            [new("microphone", true), new("camera", true, "camera:0"), new("screen", false), new("retention", false)], "conversation-7"), owner)
+            .ConfigureAwait(false);
+        var all = await SourcesAsync(new VoiceVisionSourcesRequest("OpenSessionSources",
+            SessionId: "voice-session-3", ConversationId: "conversation-7",
+            MicrophoneDeviceHelp: "Built-in microphone available", CameraSource: "Integrated camera",
+            ScreenSource: "Selected window: browser", CameraSourceId: "camera:0", ScreenSourceId: "screen:win-42",
+            ShareCamera: true, ShareSelectedScreenSource: true, MaterialRows: ["Attached material: notes.md (file)", "Keep transcript", "Record audio"],
+            SavedNotes: ["Note: Water cycle summary | content: Evaporation begins the cycle | Note ID note-12 | Destination Research / Saved notes | Saved 2026-12-24T20:00Z | Session voice-session-3 | Note revision rev-2",
+                "Note: Condensation review | content: Vapour cools into clouds | Note ID note-13 | Destination Research / Saved notes | Saved 2026-12-24T20:05Z | Session voice-session-3 | Note revision rev-1"])).ConfigureAwait(false);
         Expect(all.SectionHeading == "Voice & Vision sources, retention and saved notes" &&
                all.Action == "OpenSessionSources" && all.SessionId == "voice-session-3" &&
                all.ConversationId == "conversation-7" && all.Heading == "Session sources" &&
@@ -55412,6 +56066,40 @@ public sealed class VerificationRunner
         Expect(wrong.SessionId.Length == 0 && !sourcesAll(wrong) && sourcesNone(wrong),
             "Blank/partial sources/retention/saved-notes fields or prohibited unknown frame presented current, capture stop deleting retained data, missing card order/selectors/value rows/actions, missing saved-note rows/columns/empty state/narrow layout/mobile Properties header or changed session identity were treated as valid");
 
+        var changedCamera = new VoiceVisionSourcesRequest(SessionId: "voice-session-3", ConversationId: "conversation-7",
+            CameraSource: "Another camera", CameraSourceId: "camera:1", ShareCamera: true, LatestFrameAge: "current");
+        var swapped = await SourcesAsync(changedCamera).ConfigureAwait(false);
+        Expect(!swapped.ShareCamera && swapped.LatestFrameAge == "unknown",
+            "The grant for one camera silently enabled another");
+        await ExpectV10Async(() => SourcesAsync(changedCamera with { ConversationId = "different" }),
+            "voice.session.mismatch", "moving capture to a different conversation").ConfigureAwait(false);
+        var other = await rt.RegisterAndAuthenticateAsync("user:verify-voice-other",
+            PrincipalKind.User, "Voice Other", "voice-other-pass").ConfigureAwait(false);
+        var choices = new CapturePermissionRequest("voice-session-3",
+            [new("microphone", true), new("camera", false), new("screen", true, "screen:1"), new("retention", false)],
+            "conversation-7");
+        await ExpectV10Async(() => rt.CapturePermissions.ConfigureAsync(choices, other),
+            "capture.session_denied", "replacing another user's existing session").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.CapturePermissions.ConfigureAsync(choices with { ConversationId = "different" }, owner),
+            "capture.conversation_changed", "rebinding a capture permission to a different conversation").ConfigureAwait(false);
+        await rt.CapturePermissions.SetVoiceSessionAsync(choices.SessionId, true, owner).ConfigureAwait(false);
+        await rt.CapturePermissions.SetVoiceOverlayAsync(choices.SessionId, false, owner).ConfigureAwait(false);
+        var reconfigured = await rt.CapturePermissions.ConfigureAsync(choices, owner).ConfigureAwait(false);
+        var screen = await SourcesAsync(changedCamera with
+        {
+            ScreenSource = "Selected screen", ScreenSourceId = "screen:1", ShareSelectedScreenSource = true
+        }).ConfigureAwait(false);
+        Expect(!screen.ShareCamera && screen.ShareSelectedScreenSource && !reconfigured.OverlayOpen &&
+               reconfigured.VoiceSessionRunning && reconfigured.Indicator.Persistent,
+            "Selecting a screen restarted the overlay or discarded the independent Voice session");
+        await rt.CapturePermissions.StopAsync(choices.SessionId, null, owner).ConfigureAwait(false);
+
+        var empty = await SourcesAsync(new VoiceVisionSourcesRequest(ShareCamera: true, ShareSelectedScreenSource: true,
+            LatestFrameAge: "current")).ConfigureAwait(false);
+        Expect(empty.SavedNotes.Count == 0 && !empty.ShareCamera && !empty.ShareSelectedScreenSource &&
+               empty.LatestFrameAge == "unknown" && empty.Message == empty.EmptyStateHeading,
+            "Unselected devices fabricated a current frame, sharing or saved notes");
+
         return "Voice & Vision devices, sources, retention and saved notes: Devices & sources opens Session sources with left-arrow Back to session at upper right and two adjacent cards separating Devices & live sources from Material & retention. Left card vertically orders Voice route, Voice, Microphone with device-state help, Camera source, Share camera, Screen source and Share selected screen source; camera and screen source are separate selectors with display/window/region choices in the latter; Latest frame, Camera source ID and Screen source ID appear as label/value rows, unknown frame age remains explicitly unknown and old frames are not presented as current; card ends with Stop visual sources and Reconnect microphone. Right card lists attached material with file icons/add action, separates Keep transcript and Record audio by a rule with own checkbox/explanation, follows with Inspect saved notes, and filled Done beneath returns to the same session; stopping capture never deletes deliberately retained recordings or notes. Saved session notes places title and retention explanation above the saved-note collection with Back to session and left arrow; rounded note cards appear in two columns where space permits with title/readable content and label/value rows Note ID/Destination/Saved/Session/Note revision; empty state shows centred No saved notes heading/explanation directing to Live Listener or Live Translate; narrow layouts reduce note/source grids to one column, wrap source chips/capture actions and keep typed input reachable; mobile workspace inspector opens via sliders-marked Properties control with labelled header and X close while main session remains behind; device/mode/layout changes preserve the same underlying session/conversation. Validation certified";
     }
 
@@ -55431,13 +56119,22 @@ public sealed class VerificationRunner
         async Task<VoiceVisionContinuityView> ContinuityAsync(VoiceVisionContinuityRequest request) =>
             await rt.VoiceVisionContinuity.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await ContinuityAsync(new VoiceVisionContinuityRequest("OpenLive")).ConfigureAwait(false);
+        await rt.CapturePermissions.ConfigureAsync(new CapturePermissionRequest("voice-session-3",
+            [new("microphone", true), new("camera", true, "camera:0"), new("screen", false), new("retention", false)], "conversation-7"), owner)
+            .ConfigureAwait(false);
+        var session = new VoiceSessionSnapshot("voice-session-3", "conversation-7", VoicePhase.Listening,
+            RouteAvailable: true, Microphone: VoiceSourceState.Denied, Camera: VoiceSourceState.Active,
+            DraftText: "  unsent correction  ", DraftRevision: "draft-2", AttachedMaterial: ["notes.md"]);
+        var open = new VoiceVisionContinuityRequest("OpenLive", SessionId: session.SessionId,
+            ConversationId: session.ConversationId, Voice: "Hannah", Session: session,
+            ExplicitSelectionBlock: ["Selected item title: Research notes", "Excerpt: Key paragraph from selected item"]);
+        var all = await ContinuityAsync(open).ConfigureAwait(false);
         Expect(all.SectionHeading == "Voice & Vision continuity, floating controls and Overlay" &&
                all.Action == "OpenLive" && all.SessionId == "voice-session-3" &&
                all.ConversationId == "conversation-7" && all.Mode == "Conversational" &&
                all.Voice == "Hannah" && all.StateBadge == "Source needs attention" &&
                all.SourceFailureKind == "Denied microphone access" &&
-               all.SourceFailureExplanation == "Microphone access was denied; other permitted modalities continue." &&
+               all.SourceFailureExplanation == "Microphone access was denied." && !all.Controls.CanReconnect &&
                all.DistinctFailureStates.SequenceEqual(
                    ["Denied microphone access", "Lost input", "Unavailable voice route", "Reconnecting"],
                    StringComparer.Ordinal) &&
@@ -55450,7 +56147,7 @@ public sealed class VerificationRunner
                all.LosingOneSourceDoesNotStopAnotherPermittedModality &&
                all.ReconnectRetainsSessionMaterialAndUnsentDraft &&
                all.UnavailableVoiceRouteBlocksReconnectUntilReplacedOrAvailable &&
-               all.EndButtonLabel == "Stopping…" && all.EndDisablesRepeatStopWhilePending &&
+               all.EndButtonLabel == "End" && all.EndDisablesRepeatStopWhilePending &&
                all.EndedAppearsOnlyAfterCaptureAndOutputStop && all.EndedExposesStartSession &&
                all.NonFaultExplanations.SequenceEqual(
                    ["Paused explanation in callout", "Stopping explanation in callout",
@@ -55464,7 +56161,7 @@ public sealed class VerificationRunner
                all.FloatingControls.SequenceEqual(
                    ["Mode button", "Mute/Unmute", "Captions/Hide captions", "Pause/Resume",
                     "End", "Sources", "Expand"], StringComparer.Ordinal) &&
-               all.PhaseLine == "Listening · microphone active · camera off · screen not selected" &&
+               all.PhaseLine == "Source needs attention · microphone denied · camera active · screen off" &&
                all.ModeDrawer == "Voice and session mode drawer" &&
                all.ModeDrawerFields.SequenceEqual(["Mode", "Voice", "Done"], StringComparer.Ordinal) &&
                all.ModeDrawerDone == "Done" &&
@@ -55480,7 +56177,7 @@ public sealed class VerificationRunner
                    StringComparer.Ordinal) &&
                all.AttachAction == "Attach selection to session" &&
                all.OverlayPropertyRows.SequenceEqual(
-                   ["Session: voice-session-3", "Mode: Conversational", "Microphone: active"],
+                   ["Session: voice-session-3", "Mode: Conversational", "Microphone: denied"],
                    StringComparer.Ordinal) &&
                all.OverlayCaptureControls.SequenceEqual(
                    ["Mute/Unmute", "Captions/Hide captions", "Pause/Resume", "End"], StringComparer.Ordinal) &&
@@ -55534,6 +56231,64 @@ public sealed class VerificationRunner
             .ConfigureAwait(false);
         Expect(wrong.SessionId.Length == 0 && !continuityAll(wrong) && continuityNone(wrong),
             "Blank/partial continuity/source-failure/floating/overlay fields or prohibited fault conflation, lost chips, other modality stopped, reconnect context loss, unavailable route succeeding, double stop, early Ended, deleted notes, floating stops session/placement wrong/grip captures/drawer missing/wrap broken/expand lost/absent wrong, Overlay auto-widening, empty Send enabled, Full diverging, reopen restarting, fresh start unvalidated or background without indicator/Stop were treated as valid");
+
+        var lost = session with { Microphone = VoiceSourceState.Lost };
+        var paused = await ContinuityAsync(open with
+        {
+            Action = "Reconnect", Session = lost with { Phase = VoicePhase.Paused }
+        }).ConfigureAwait(false);
+        Expect(paused.StateBadge == "Paused" && !paused.Controls.CanReconnect,
+            "A reconnect action resumed a paused session");
+        var unavailable = await ContinuityAsync(open with
+        {
+            Action = "Reconnect", Session = lost with { RouteAvailable = false }
+        }).ConfigureAwait(false);
+        var reconnecting = await ContinuityAsync(open with { Action = "Reconnect", Session = lost }).ConfigureAwait(false);
+        var floating = await ContinuityAsync(open with { Action = "CloseOverlay", Session = reconnecting.Controls.Session })
+            .ConfigureAwait(false);
+        Expect(unavailable.SourceFailureKind == "Unavailable voice route" && !unavailable.Controls.CanReconnect &&
+               reconnecting.SourceFailureKind == "Reconnecting" && !reconnecting.Controls.CanReconnect &&
+               floating.Controls.FloatingVisible && floating.Controls.CanEnd && floating.Controls.CanSend &&
+               floating.Controls.Session.Camera == VoiceSourceState.Active &&
+               floating.Controls.Session.AttachedMaterial!.SequenceEqual(["notes.md"]) &&
+               floating.Controls.Session.DraftText == session.DraftText && floating.Controls.Session.DraftRevision == session.DraftRevision,
+            "Reconnect lost the draft or an independent camera, widened context or bypassed route availability");
+
+        var stop = await ContinuityAsync(open with { Action = "End", Session = floating.Controls.Session }).ConfigureAwait(false);
+        var early = await ContinuityAsync(open with
+        {
+            Session = stop.Controls.Session with { CaptureStopped = true, OutputStopped = true }
+        }).ConfigureAwait(false);
+        Expect(early.StateBadge == "Stopping…" && !early.Controls.Session.CaptureStopped,
+            "A stale completion bypassed the capture owner's active sources");
+        await rt.CapturePermissions.StopAsync(session.SessionId, null, owner).ConfigureAwait(false);
+        var waiting = await ContinuityAsync(open with
+        {
+            Action = "End", Session = stop.Controls.Session with { CaptureStopped = true }
+        }).ConfigureAwait(false);
+        var ended = await ContinuityAsync(open with
+        {
+            Action = "CloseOverlay", Session = waiting.Controls.Session with { OutputStopped = true }
+        }).ConfigureAwait(false);
+        var reopened = await rt.VoiceVision.ApplyAsync(new VoiceVisionRequest("OpenLive",
+            ConversationId: session.ConversationId, SessionId: session.SessionId, Session: ended.Controls.Session), owner)
+            .ConfigureAwait(false);
+        Expect(stop.StateBadge == "Stopping…" && stop.EndButtonLabel == "Stopping…" && !stop.Controls.CanEnd &&
+               stop.Controls.Session.Camera == VoiceSourceState.Active && waiting.StateBadge == "Stopping…" &&
+               waiting.Controls.Session.Camera == VoiceSourceState.Off && !waiting.Controls.CanReconnect &&
+               ended.StateBadge == "Ended" && !ended.Controls.FloatingVisible && !ended.Controls.CanEnd &&
+               reopened.SessionEnded && reopened.MuteLabel == "Start session" && reopened.DraftText == session.DraftText &&
+               reopened.DraftRevision == session.DraftRevision && reopened.SharedSourceRows.Contains("notes.md | Remove"),
+            "End did not wait for both acknowledgements, restarted capture or discarded unsent work");
+        var stale = await ContinuityAsync(open with
+        {
+            Session = session with { Microphone = VoiceSourceState.Active, Recording = true, TranscriptRetained = true }
+        }).ConfigureAwait(false);
+        Expect(stale.Controls.Session.Microphone != VoiceSourceState.Active &&
+               !stale.Controls.Session.Recording && !stale.Controls.Session.TranscriptRetained,
+            "A stale observation widened capture or retention after revocation");
+        await ExpectV10Async(() => ContinuityAsync(open with { ConversationId = "different" }),
+            "voice.session.mismatch", "continuity must not transfer a draft to a different conversation").ConfigureAwait(false);
 
         return "Voice & Vision continuity, floating controls and Overlay: live-session state badge stays beside Session mode during failure, pause and stopping; a source problem adds a full-width Source needs attention callout between that row and session panel with explanation left and Reconnect/Choose device actions right; denied microphone access, lost input, unavailable voice route and Reconnecting remain distinct; source chips keep identifying remaining modalities and losing one source never stops another permitted modality; Reconnect retains session/material/unsent draft and unavailable selected voice route must be replaced or restored first; End changes to Stopping… and disables repeat stop until pending completes, Ended appears only after capture/output stop and exposes Start session; Paused/Stopping/Ended explanations use the same callout position without source-fault framing and retained notes/selected retention are never silently deleted. Collapse to floating controls returns to originating app/Space keeping the same session active in a rounded shadowed lower-right panel with labelled Move voice controls grip, mode button with downward chevron, phase/microphone/camera/screen line, adjacent Mute/Unmute, Captions, Pause/Resume, square End, camera Sources and expand-corners Expand; mode button opens Voice and session mode drawer with Mode/Voice selectors and Done; grip moves within visible safe area with arrow-key movement from same handle without starting capture; narrow controls wrap into lower row above navigation; Expand restores full session; floating panel is absent after session end or when full session/entry/source page already provides controls. Voice Overlay page has heading/Close Overlay upper right and two adjacent cards: Foreground context with explicit selection title/excerpt and Attach selection, plus Session/Mode/Microphone rows; Continue the conversation has shared capture controls, Typed message textarea, Send disabled empty and Full Voice & Vision; attaching adds only exact authorised foreground selection and opening Overlay never widens context; Full expands same session; note explains Close Overlay leaves active session in floating controls while End terminates capture/output; narrow cards collapse to one reading column; reopening presentation never restarts ended capture; fresh Start revalidates and acquires new live admission; active background capture has actual indicator and reachable Stop. Validation certified";
     }
@@ -58571,7 +59326,9 @@ public sealed class VerificationRunner
         async Task<SpacesStudyView> StudyAsync(SpacesStudyRequest request) =>
             await rt.SpacesStudy.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await StudyAsync(new SpacesStudyRequest("OpenStudy")).ConfigureAwait(false);
+        var all = await StudyAsync(new SpacesStudyRequest("OpenStudy",
+            SubjectId: "subject-mathematics",
+            SubjectName: "Mathematics")).ConfigureAwait(false);
         Expect(all.SectionHeading == "Study overview, subject catalogue, topic import and topic management" &&
                all.Action == "OpenStudy" && all.SubjectId == "subject-mathematics" &&
                all.SubjectName == "Mathematics" && all.View == "Overview" &&
@@ -58696,7 +59453,11 @@ public sealed class VerificationRunner
         async Task<SpacesStudyAssessmentView> AssessAsync(SpacesStudyAssessmentRequest request) =>
             await rt.SpacesStudyAssessment.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await AssessAsync(new SpacesStudyAssessmentRequest("OpenStudyAssessment")).ConfigureAwait(false);
+        var all = await AssessAsync(new SpacesStudyAssessmentRequest("OpenStudyAssessment",
+            SubjectId: "subject-mathematics",
+            SubjectName: "Mathematics",
+            AssessmentTitle: "Algebra check",
+            QuestionScope: "Linear equations and expressions")).ConfigureAwait(false);
         Expect(all.SectionHeading == "Study assessment, attempt, evaluation recovery, practice, progress, source policy and Revision Bank" &&
                all.Action == "OpenStudyAssessment" && all.SubjectId == "subject-mathematics" &&
                all.SubjectName == "Mathematics" && all.AssessmentTitle == "Algebra check" &&
@@ -59822,13 +60583,13 @@ public sealed class VerificationRunner
         await ExpectV10Async(() => rt.Blitz.ObserveAsync(session.SessionId, new ObservationRequest("native-visual", true), rt.OwnerContext), "intel.blitz_session_closed", "observe on closed Blitz session").ConfigureAwait(false);
 
         var training = await rt.Training.AdmitAsync(
-            new TrainingAdmissionRequest("verify-base", "sha256:base", "ALORA", "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["router", "shared-experts"], "{\"rank\":8}", "dulche-verify"),
+            new TrainingAdmissionRequest("verify-base", "sha256:base", "ALORA", "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["base", "router", "shared-experts"], "{\"rank\":8}", "dulche-verify", VerificationTrainingPlan("baseline")),
             rt.OwnerContext).ConfigureAwait(false);
         Expect(training.State == "admitted" && training.TrainableModules.Count == 3, "valid ALORA training was not admitted");
         await ExpectV10Async(() => rt.Training.AdmitAsync(new TrainingAdmissionRequest("verify-base", "sha256:base", "ALORA", "licence:apache-2.0", true, "dataset:owned", ["router"], ["base"], "{}", "runtime"), rt.OwnerContext), "intel.training_frozen_violation", "frozen/router training").ConfigureAwait(false);
         await ExpectV10Async(() => rt.Training.AdmitAsync(new TrainingAdmissionRequest("verify-base", "sha256:base", "LORA", "licence:none", false, "dataset:unknown", ["down"], ["base"], "{}", "runtime"), rt.OwnerContext), "intel.permission_required", "training licence eligibility").ConfigureAwait(false);
         var running = await rt.Training.RunAsync(training.TrainingRunId, rt.OwnerContext).ConfigureAwait(false);
-        Expect(running.State == "running", "training did not start");
+        Expect(running.State == "starting", "the start request must wait for controller evidence");
         var checkpoint = await rt.Training.CheckpointAsync(training.TrainingRunId, "artifact:step-1", "optimizer+sampler+state", rt.OwnerContext).ConfigureAwait(false);
         Expect(checkpoint.Checkpoints.Count == 1 && checkpoint.Checkpoints[0].OptimizerState.Length > 0, "training checkpoint did not record optimizer state");
         var lossOnly = await rt.Training.EvaluateAsync(new EvaluationRequest(training.TrainingRunId, ["held-out-1"], "baseline", 0.70, 0.80, "evidence:eval:loss", LossOnly: true), rt.OwnerContext).ConfigureAwait(false);

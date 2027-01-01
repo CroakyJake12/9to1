@@ -94,12 +94,21 @@ def framework_verification_problems(entry, record, path):
     current_tree = git("rev-parse", f"HEAD:{path}")
     if not recorded_tree:
         problems.append(f"{entry['app']}/{entry['donor']}: equivalenceReceipt records no repository_tree")
+    elif "maintained_source" in receipt:
+        # The committed fork remains identifiable. Reversing the complete local
+        # delta must reproduce the earlier byte-for-byte comparison exactly.
+        from development.donor_fork_equivalence import maintained_baseline
+        try:
+            maintained_baseline(ROOT, receipt)
+        except (ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
+            problems.append(f"{entry['app']}/{entry['donor']}: invalid maintained source receipt: {exc}")
+        if git("status", "--porcelain", "--", path, cwd=ROOT) != "":
+            problems.append(f"{entry['app']}/{entry['donor']}: unrecorded changes in the maintained source")
     elif recorded_tree != current_tree:
         problems.append(f"{entry['app']}/{entry['donor']}: vendored tree changed since the equivalence "
                         f"receipt ({str(recorded_tree)[:12]} -> {current_tree[:12]}); re-run "
                         f"eng/development/donor_fork_equivalence.py and review the difference")
     if receipt.get("fork_ref") and record.get("fork") and \
-            not str(receipt.get("fork_commit", "")).startswith(str(record.get("commit", ""))[:12]) and \
             receipt.get("fork_commit") != record.get("commit"):
         problems.append(f"{entry['app']}/{entry['donor']}: equivalence receipt fork commit "
                         f"{str(receipt.get('fork_commit'))[:12]} is not the recorded pin "

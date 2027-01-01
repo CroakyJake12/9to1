@@ -49,7 +49,7 @@ class RatchetRuleTests(unittest.TestCase):
         self.assertTrue(any("recorded baseline project was not measured" in p for p in problems), problems)
 
     def test_summary_and_failure_names_are_parsed_from_real_vstest_output(self):
-        text = ("  Failed P.SomeTest [12 ms]\n  Failed P.OtherTest [3 ms]\n"
+        text = ("  Failed P.SomeTest [12 ms]\n  Error Message:\n   Assert.Equal() Failure\n  Error P.OtherTest [3 ms]\n"
                 "Failed!  - Failed:     2, Passed:   737, Skipped:     0, Total:   749, Duration: 9 s\n")
         summary = ratchet.SUMMARY.search(text)
         self.assertEqual(tuple(int(x) for x in summary.groups()), (2, 737, 0, 749))

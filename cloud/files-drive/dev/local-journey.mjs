@@ -22,7 +22,9 @@ async function until(session, expression, timeoutMs, what) {
   return result;
 }
 
-export async function runJourney({ connect, api, fixture, tlsPort, state, chrome }) {
+export async function runJourney({ connect, api, fixture, chromeMapping, state, chrome }) {
+  if (!/^--proxy-server=http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(chromeMapping))
+    throw new Error('A loopback Files fixture proxy is required');
   const work = join(state, 'journey');
   mkdirSync(work, { recursive: true });
   const shots = join(work, 'screenshots');
@@ -33,7 +35,7 @@ export async function runJourney({ connect, api, fixture, tlsPort, state, chrome
   writeFileSync(uploadSource, uploadBytes);
   const uploadSha256 = createHash('sha256').update(uploadBytes).digest('hex');
   const browser = await launchChrome({ chrome, profileDir: join(work, 'chrome-profile'),
-    args: [`--host-resolver-rules=MAP 9to1.uk:443 127.0.0.1:${tlsPort}`, '--window-size=1440,2400'] });
+    args: [chromeMapping, '--window-size=1440,2400'] });
   const steps = [];
   let failure = null;
   try {
@@ -81,7 +83,7 @@ export async function runJourney({ connect, api, fixture, tlsPort, state, chrome
       mkdirSync(shots, { recursive: true });
       writeFileSync(join(shots, String(steps.length).padStart(2, '0') + '-' + name + '.png'),
         Buffer.from(shot.data, 'base64'));
-      if (failure) throw new Error('Journey stopped at ' + name + ': ' + detail);
+      if (failure) throw new Error('Journey stopped at ' + name + ': ' + failure.detail);
     };
 
     await step('boot-connected-root', async () => {

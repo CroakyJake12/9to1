@@ -257,14 +257,14 @@ public sealed class HomeGamesHudAttachmentJournalTests
             rig.Intent = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "saved-project-revision-1",
                 Sha('a'), "Hud/Starter.cui", Sha('b'), "hud.primary", Sha('c'), Sha('d'),
                 Sha('e'), Sha('f'), Sha('0'), now.AddMinutes(2),
-                GamesHudAttachmentRecoveryShape.ClosedFootprint("Game.csproj", "scenes/main.tscn",
+                GamesHudAttachmentRecoveryShape.ClosedFootprint("Game.csproj", "scenes/main.scene",
                     Sha('1'), Sha('a'), Sha('b'), Sha('c'), Sha('d'), Sha('e')).ToImmutableArray());
             if (publishFixture)
                 rig.Intent = rig.Intent with
                 {
                     RootActionScript = "Logic/InputLoop.cs", RootActionScriptSha256 = Digest("explicit reviewed typed game action"),
                     Effects = GamesHudAttachmentRecoveryShape.ClosedFootprint(
-                        "Game.csproj", "scenes/main.tscn", Digest(NativePublicationFixture.Reviewed[0]), Digest(NativePublicationFixture.Reviewed[1]),
+                        "Game.csproj", "scenes/main.scene", Digest(NativePublicationFixture.Reviewed[0]), Digest(NativePublicationFixture.Reviewed[1]),
                         Digest("old C# project"), Digest(NativePublicationFixture.Reviewed[2]), Digest("old scene"),
                         Digest(NativePublicationFixture.Reviewed[3])).ToImmutableArray()
                 };

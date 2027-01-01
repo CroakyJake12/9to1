@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using Haven.Application.Games;
 using Haven.Infrastructure.Games.Unreal;
 using Haven.SceneGraph;
+using Haven.Desktop.Services;
 
 namespace Haven.Desktop.Views.Pages.Games;
 
@@ -148,6 +149,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void OpenCreationGallery()
     {
+        if (_creationGalleryOpen || _ue6Starting || _ue6Closing || _loadingProject) return;
         if (_canonicalProject is null || _canonicalProjectRoot is null || _busy || _retiring || _disposed) return;
         _componentDirectoryOpen = false;
         _componentDirectoryHost.Content = null;
@@ -169,6 +171,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void CloseCreationGallery()
     {
+        if (!CanLeaveResource()) return;
         _creationGalleryOpen = false;
         _creationGalleryHost.Content = null;
         _creationNotice = "";
@@ -231,7 +234,8 @@ internal sealed partial class GamesWorkspacePage
 
     private void BuildCreationGallery()
     {
-        if (!_creationGalleryOpen) { _creationGalleryHost.Content = null; return; }
+        PresentResource();
+        if (!_creationGalleryOpen || _creationView == "resource") { _creationGalleryHost.Content = null; return; }
         var root = StudioSurface(BuildCreationSurface(), new Thickness(0), 20, subtle: false);
         root.HorizontalAlignment = HorizontalAlignment.Stretch;
         root.VerticalAlignment = VerticalAlignment.Stretch;
@@ -241,8 +245,7 @@ internal sealed partial class GamesWorkspacePage
         {
             if (args.Key != Key.Escape) return;
             args.Handled = true;
-            if (_creationView == "resource") { _creationView = "root"; BuildCreationGallery(); }
-            else if (_creationView == "root") CloseCreationGallery();
+            if (_creationView is "root" or "picture") CloseCreationGallery();
             else NavigateCreationBack();
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _creationGalleryHost.Content = root;
@@ -256,7 +259,7 @@ internal sealed partial class GamesWorkspacePage
             "create" => BuildCreationForm(),
             "category" when _creationCategory == "components" => BuildComponentGallery(),
             "category" => BuildCategoryGallery(),
-            "resource" => BuildResourceEditor(),
+            "picture" => BuildProjectPicture(),
             _ => BuildRootGallery()
         };
     }
@@ -414,6 +417,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void NavigateCreationBack()
     {
+        if (!CanLeaveResource()) return;
         _creationNotice = "";
         _creationNoticeIsError = false;
         _creationSearch = "";
@@ -1037,7 +1041,7 @@ internal sealed partial class GamesWorkspacePage
         var resources = new List<string>();
         foreach (var (folder, extensions) in new[]
         {
-            ("scripts", new[] { ".cs", ".9s", ".verse", ".cpp", ".rs", ".py", ".json" }),
+            ("scripts", new[] { ".cs", ".9s", ".verse", ".cpp", ".rs", ".py", ".json", ".ush", ".usf", ".shader", ".glsl" }),
             ("ui", new[] { ".cui" }),
             ("assets", new[] { ".json", ".obj", ".prefab" })
         })
@@ -1046,8 +1050,14 @@ internal sealed partial class GamesWorkspacePage
             if (!Directory.Exists(folderPath)) continue;
             try
             {
-                foreach (var file in Directory.EnumerateFiles(folderPath, "*", SearchOption.AllDirectories)
-                    .Where(path => !path.Split(Path.DirectorySeparatorChar).Any(part => part.StartsWith(".", StringComparison.Ordinal))
+                if ((File.GetAttributes(folderPath) & FileAttributes.ReparsePoint) != 0) continue;
+                var options = new EnumerationOptions
+                {
+                    RecurseSubdirectories = true, MaxRecursionDepth = 16,
+                    AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System
+                };
+                foreach (var file in Directory.EnumerateFiles(folderPath, "*", options).Take(4096)
+                    .Where(path => GamesCanonicalFormat.IsProjectRelativePath(Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/'))
                         && extensions.Any(extension => path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)))
                     .OrderBy(path => path, StringComparer.OrdinalIgnoreCase).Take(120))
                     resources.Add(Path.GetRelativePath(root, file).Replace(Path.DirectorySeparatorChar, '/'));
@@ -1055,16 +1065,24 @@ internal sealed partial class GamesWorkspacePage
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
         }
+        if (_navigate is not null && _canonicalProject is { } saved)
+        {
+            resources.AddRange(saved.Scenes.Select(scene => scene.Path).Where(GamesLevelDocumentRoute.IsLevelPath));
+            resources.AddRange(saved.Assets.Select(asset => asset.Path).Where(GamesPictureDocumentRoute.IsPicturePath));
+        }
         if (resources.Count == 0) return;
         var section = new StackPanel { Spacing = 8 };
-        section.Children.Add(StudioCategoryHeading("Project source resources"));
-        section.Children.Add(StudioText("Scripts, CUI and text-based assets stored directly in this project. Open one to inspect or edit its source in the shared code editor.", 12.5, FontWeight.Normal, "CuiTextSoftBrush"));
+        section.Children.Add(StudioCategoryHeading("Project resources"));
+        section.Children.Add(StudioText("Choose a project file to open it. Save or discard any draft before switching files.", 12.5, FontWeight.Normal, "CuiTextSoftBrush"));
         var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
         foreach (var resource in resources)
         {
-            var icon = resource.EndsWith(".cui", StringComparison.OrdinalIgnoreCase) ? "ui"
+            var icon = GamesLevelDocumentRoute.IsLevelPath(resource) ? "scene"
+                : GamesPictureDocumentRoute.IsPicturePath(resource) ? "image"
+                : resource.EndsWith(".cui", StringComparison.OrdinalIgnoreCase) ? "ui"
                 : resource.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? "data" : "code";
-            var card = StudioCard(Path.GetFileName(resource), resource, icon, false, () => _ = OpenStudioResourceAsync(resource), width: 266, badge: resource.Split('/')[0]);
+            var card = StudioCard(Path.GetFileName(resource), resource, icon, false,
+                () => _ = OpenGalleryDocumentAsync(root, resource), width: 266, badge: resource.Split('/')[0]);
             card.Margin = new Thickness(0, 0, 12, 12);
             wrap.Children.Add(card);
         }
@@ -1072,75 +1090,7 @@ internal sealed partial class GamesWorkspacePage
         content.Children.Add(section);
     }
 
-    private async Task OpenStudioResourceAsync(string relativePath)
-    {
-        if (_busy || _disposed || _canonicalProjectRoot is null) return;
-        var root = _canonicalProjectRoot;
-        try
-        {
-            var text = await _canonicalStore.ReadResourceAsync(root, relativePath, _lifetime.Token);
-            _studioResourcePath = relativePath;
-            _studioResourceText = text;
-            _studioResourceNotice = "";
-            _creationView = "resource";
-            BuildCreationGallery();
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException or GamesCanonicalException or UnauthorizedAccessException)
-        {
-            SetCreationNotice(error.Message, true);
-            BuildCreationGallery();
-        }
-    }
 
-    private Control BuildResourceEditor()
-    {
-        var editable = _studioResourcePath.StartsWith("scripts/", StringComparison.Ordinal) || _studioResourcePath.StartsWith("ui/", StringComparison.Ordinal);
-        var stack = new StackPanel { Spacing = 10, Margin = new Thickness(22, 16, 22, 22) };
-        stack.Children.Add(StudioText(_studioResourcePath, 13, FontWeight.SemiBold, "CuiTextSoftBrush", false));
-        var editor = StudioInput("Resource source", _studioResourceText, text => _studioResourceText = text, multiline: true);
-        new GamesCodeEditor(editor).SetLanguage(_studioResourcePath);
-        editor.IsReadOnly = !editable;
-        editor.MinHeight = 360;
-        editor.Height = 420;
-        stack.Children.Add(editor);
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        actions.Children.Add(StudioButton("Back", false, NavigateCreationBack, "arrow-left"));
-        if (editable) actions.Children.Add(StudioButton("Save source", true, () => _ = SaveStudioResourceAsync(), enabled: !_busy));
-        stack.Children.Add(actions);
-        stack.Children.Add(StudioText(editable ? "Saving writes atomically to the project source resource." : "This asset resource is read-only in the source editor.", 12.5, FontWeight.Normal, "CuiTextSoftBrush"));
-        if (!string.IsNullOrWhiteSpace(_studioResourceNotice))
-            stack.Children.Add(StudioText(_studioResourceNotice, 12.5, FontWeight.SemiBold, "CuiTextBrush"));
-        var header = BuildGalleryHeader("Project resources", "Source resource", "Inspect and edit project source without leaving the Content Browser.", true, false, false);
-        return BuildGalleryFrame(header, StudioScroll(stack));
-    }
-
-    private async Task SaveStudioResourceAsync()
-    {
-        if (_busy || _disposed || _canonicalProjectRoot is null || _studioResourcePath.Length == 0) return;
-        var root = _canonicalProjectRoot;
-        var path = _studioResourcePath;
-        var text = _studioResourceText;
-        _busy = true;
-        try
-        {
-            await _authorize(_lifetime.Token);
-            await _canonicalStore.WriteResourceAsync(root, path, text, _lifetime.Token);
-            await RefreshCanonicalAsync(root, _lifetime.Token);
-            _studioResourceNotice = "Saved " + path + ".";
-            _canonicalNotice = "Saved source resource " + path + ".";
-            Label("status", _canonicalNotice);
-        }
-        catch (Exception error) when (error is IOException or InvalidDataException or GamesCanonicalException or UnauthorizedAccessException or OperationCanceledException)
-        {
-            _studioResourceNotice = "Could not save " + path + ": " + error.Message;
-        }
-        finally
-        {
-            _busy = false;
-            if (_creationGalleryOpen) BuildCreationGallery();
-            Present();
-        }
-    }
 }
 
 internal static class SceneGraphDefinitionStudioText

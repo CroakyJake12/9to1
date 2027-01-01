@@ -1,4 +1,3 @@
-using Haven.Desktop.Views.Pages.Games;
 using HavenOS.Files.Browsing;
 using Xunit;
 
@@ -24,15 +23,13 @@ public sealed class GamesContentsFolderLabelTests
     }
 
     [Fact]
-    public void Display_label_is_indented_own_name_not_flat_path()
+    public void Browser_reports_each_folder_label_and_its_own_depth()
     {
         var browser = Create();
         browser.SetItems([], ["art", "art/sprites", "art/sprites/player"]);
-        var labels = browser.Folders().Select(GamesWorkspacePage.ContentsFolderDisplayLabel).ToArray();
-        Assert.Equal("Project root", labels[0]);
-        Assert.Equal("art", labels[1]);
-        Assert.Equal("  sprites", labels[2]);
-        Assert.Equal("    player", labels[3]);
+        Assert.True(browser.Folders()[0].IsRoot);
+        Assert.Equal(new[] { "art", "sprites", "player" }, browser.Folders().Skip(1).Select(folder => folder.Label));
+        Assert.Equal(new[] { 1, 2, 3 }, browser.Folders().Skip(1).Select(folder => folder.Depth));
         Assert.Equal(2, browser.Folders()[2].Depth);
         Assert.Equal("player", browser.Folders()[3].Label);
     }

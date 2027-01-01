@@ -36,7 +36,7 @@ public sealed class CuiMenuIconSizeTests
                 Assert.Equal(18, glyph.Bounds.Width, 2); Assert.Equal(18, glyph.Bounds.Height, 2);
                 Assert.Equal(32, undo.Bounds.Width, 2); Assert.Equal(32, undo.Bounds.Height, 2);
                 Assert.Equal(36, Assert.Single(items.Single(item => Equals(item.Header, "Gallery")).GetVisualDescendants().OfType<Image>()).Width);
-                Assert.Equal(20, Assert.Single(items.Single(item => Equals(item.Header, "Normal")).GetVisualDescendants().OfType<Image>()).Width);
+                Assert.Equal(18, Assert.Single(items.Single(item => Equals(item.Header, "Normal")).GetVisualDescendants().OfType<Image>()).Width);
                 CuiPropertyPresentation.Set(undo, "IconSize", 16d, CuiPropertyLevel.Instance, "test glyph size");
                 window.UpdateLayout(); Assert.Equal(16, glyph.Bounds.Width, 2);
                 Assert.Throws<ArgumentException>(() => CuiPropertyPresentation.Set(undo, "IconSize", double.NaN,

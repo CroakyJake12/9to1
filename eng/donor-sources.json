@@ -294,24 +294,16 @@
       "verification": "fork-tree-equivalence",
       "pinNote": "The pinned commit is the tip of our own fork branch, because that is what the vendored tree actually contains: upstream base fe2741d6 (tag 12.0.1) plus 21 modified files and our build glue and carried generated inputs, in 5 reviewable commits. Pinning the upstream base instead would hide our own modification, which the owner's rule treats as the artifact being forked."
     },
-    "godot": {
-      "repository": "https://github.com/godotengine/godot",
-      "canonicalRepository": "https://github.com/godotengine/godot",
-      "fork": "https://github.com/CroakyJake12/godot",
-      "license": "MIT",
-      "licenseFiles": [
-        "LICENSE.txt",
-        "COPYRIGHT.txt"
-      ],
-      "status": "source gitlink pinned; native build pending",
-      "designationLine": 14523,
-      "designationReason": "Games uses Godot as its primary engine donor.",
-      "upstreamSizeMb": 1853,
-      "pinNote": "Exact stable source from controlled fork; build and runtime qualification pending.",
-      "branch": "9to1-engine-4.7.2",
-      "commit": "ed1daf0bf001b61586d9930840f2f1394092c079",
-      "forkCommit": "ed1daf0bf001b61586d9930840f2f1394092c079",
-      "tag": "4.7.2-stable"
+    "ue6": {
+      "project": "Unreal Engine 6 development checkout",
+      "repository": "https://github.com/UnrealEngine/UnrealEngine",
+      "branch": "ue6-main",
+      "commit": "8c550612d0b46732436a612bab768486ff220838",
+      "license": "Epic Games terms apply. Separate access and distribution review required.",
+      "licenseFiles": [],
+      "status": "external development checkout, no redistributable engine in this tree",
+      "designationLine": 7,
+      "designationReason": "Owner direction of 20 December 2026 selects UE6 for Games."
     },
     "blender": {
       "repository": "https://github.com/blender/blender",
@@ -321,7 +313,7 @@
       "licenseFiles": [],
       "status": "designated-by-specification, no pinned revision yet",
       "designationLine": 14525,
-      "designationReason": "Integrated Blender-derived modelling is required, but no Games app exists to host it; deep integration implies modification, which makes this a fork when it starts.",
+      "designationReason": "Sculpt requires a Blender-derived modelling toolset. Only the headless contract is covered here. Source and distribution qualification are pending.",
       "upstreamSizeMb": 1389,
       "pinNote": "No commit is recorded because no source has been vendored or consumed yet; the absence is deliberate so that 'declared' can never be mistaken for 'integrated'."
     },
@@ -912,16 +904,18 @@
     },
     {
       "app": "Games",
-      "donor": "godot",
+      "donor": "ue6",
       "owner": "9to1 Workspace/Games",
-      "path": "9to1 Workspace/Games/Source/Godot",
-      "status": "pinned-source-build-pending",
-      "plannedVerdict": "FORK",
-      "reason": "Owner requires source-based engine distribution.",
-      "specLine": 14523,
-      "role": "source-built bundled game engine",
-      "consumer": "GodotProcessRunner and Linux publisher",
-      "runtimeRequirement": "Native release must package pinned source build"
+      "path": "9to1 Workspace/Games/Source/UE6",
+      "status": "external-editor-required",
+      "verification": "external-editor-probe",
+      "plannedVerdict": "External",
+      "reason": "A separately licensed editor must be qualified on the target machine. The application ships the bridge and local authoring tools only.",
+      "specLine": 7,
+      "requirementKind": "docs/development/v10.1/OWNER-DIRECTION-20261220-PRIORITISATION.md",
+      "role": "Play and native scene authoring",
+      "consumer": "Ue6EngineProbe and GamesEditorBridge",
+      "runtimeRequirement": "An authorised UE6 checkout matching the version and revision admitted by GameEngineFoundation"
     },
     {
       "app": "Games",
@@ -930,7 +924,7 @@
       "path": "9to1 Workspace/Games/Source/Blender",
       "status": "aspirational-designated-not-yet-vendored",
       "plannedVerdict": "FORK",
-      "reason": "Integrated Blender-derived modelling is required, but no Games app exists to host it; deep integration implies modification, which makes this a fork when it starts.",
+      "reason": "Sculpt requires a Blender-derived modelling toolset. Only the headless contract is covered here. Source and distribution qualification are pending.",
       "specLine": 14525,
       "role": "designated donor recorded for traceability; nothing consumes it in this repository today",
       "consumer": "none yet",

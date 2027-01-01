@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Haven.Application;
 
 namespace Haven.Application.Play;
@@ -125,14 +124,14 @@ public sealed record PlayLibraryV1(int Version, IReadOnlyList<PlayGameDefinition
     IReadOnlyList<PlayDomainEvent> Events, IReadOnlyList<PlayCheckpoint> Checkpoints, long NextSequence);
 
 /// <summary>Authoritative, versioned Play game/match state. It contains no model, filesystem, or external-action executor.</summary>
-public sealed class PlayMatchService(IVersionedSettingsStore settings)
+public sealed partial class PlayMatchService(IVersionedSettingsStore settings)
 {
     public const string StateKey = "play.match-library.v1";
     private const string Target = "9to1.Play";
     private const int MaximumGames = 500;
     private const int MaximumMatches = 500;
-    private const int MaximumContestants = 64;
-    private const int MaximumQuestions = 100;
+    public const int MaximumContestants = 64;
+    public const int MaximumQuestions = 100;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public async Task<PlayApiResult<IReadOnlyList<PlayGameDefinition>>> ListGamesAsync(CancellationToken cancellationToken)
@@ -158,57 +157,12 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
         {
             var now = DateTimeOffset.UtcNow;
             var created = definition with { GameDefinitionId = definition.GameDefinitionId == Guid.Empty ? Guid.NewGuid() : definition.GameDefinitionId, Revision = 1, CreatedAt = now, UpdatedAt = now };
-            var validation = Validate(created);
+            var validation = Validate(created, out _, authoring: true);
             if (validation is not null) return Failed<PlayGameDefinition>("InvalidGameDefinition", validation, "CreateGame");
             if (library.Games.Count >= MaximumGames) return Failed<PlayGameDefinition>("LimitReached", "The saved game limit has been reached.", "CreateGame");
             if (library.Games.Any(game => game.GameDefinitionId == created.GameDefinitionId)) return Failed<PlayGameDefinition>("RevisionConflict", "That game definition ID already exists.", "CreateGame", true);
             return Updated(library with { Games = library.Games.Append(created).ToArray() }, PlayApiResult<PlayGameDefinition>.Success(created));
         }, cancellationToken);
-    }
-
-    public Task<PlayApiResult<PlayGameDefinition>> GenerateGameAsync(string prompt, CancellationToken cancellationToken)
-    {
-        var draft = PrepareQuiz(prompt);
-        return draft.Succeeded ? CreateGameAsync(draft.Value!, cancellationToken) : Task.FromResult(draft);
-    }
-
-    // This is a private authoring draft. Preview never adds a game or begins a match.
-    public static PlayApiResult<PlayGameDefinition> PrepareQuiz(string prompt)
-    {
-        if (string.IsNullOrWhiteSpace(prompt) || prompt.Length > 2048)
-            return Error<PlayGameDefinition>("InvalidGameDefinition", "Enter the number of differentiation questions.", "GenerateGame");
-        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking;
-        var text = prompt.Trim();
-        if (Regex.IsMatch(text, @"^[0-9]+$", options)) text += " questions";
-        if (!Regex.IsMatch(text, @"\b(math|maths|mathematics|differentiation|derivatives?)\b", options)
-            && !Regex.IsMatch(text, @"^[0-9]+\s*(?:-?questions?|rounds?)$", options))
-            return Error<PlayGameDefinition>("InvalidGameDefinition",
-                "This template makes differentiation questions. Enter a round count or a maths quiz description.", "GenerateGame", true);
-
-        static int Count(string text, string pattern, int fallback, int minimum, int maximum)
-        {
-            var found = Regex.Matches(text, pattern, options);
-            if (found.Count == 0) return fallback;
-            return found.Count == 1 && int.TryParse(found[0].Groups["n"].Value, out var number) &&
-                number >= minimum && number <= maximum ? number : -1;
-        }
-
-        var count = Count(text, @"(?<n>[+\-]?[0-9.]+)\s*(?:-?questions?|rounds?)\b", 15, 1, MaximumQuestions);
-        var agents = Count(text, @"(?<n>[+\-]?[0-9.]+)\s*(?:AI\s*)?(?:agents?|opponents?|contestants?)\b",
-            10, 0, MaximumContestants - 1);
-        if (count < 0 || agents < 0)
-            return Error<PlayGameDefinition>("InvalidGameDefinition",
-                "Use one whole round count from 1 to 100 and up to 63 opponents.", "GenerateGame", true);
-        var now = DateTimeOffset.UtcNow;
-        var seed = StableHash(prompt);
-        var questions = Enumerable.Range(0, count).Select(index => CreateMathQuestion(index, seed)).ToArray();
-        var game = new PlayGameDefinition(Guid.NewGuid(), 1, "Differentiation quiz", "Quiz", 1, Math.Clamp(agents + 1, 1, MaximumContestants), false, true,
-            PlayTimingModel.Simultaneous, new PlayScoringPolicy("deterministic.maths.v1", true, false, false, "Exact deterministic option validation."),
-            [new("web.search", PlayCapabilityAccess.Denied), new("code.execution", PlayCapabilityAccess.Denied), new("calculator", PlayCapabilityAccess.Denied), new("files.read", PlayCapabilityAccess.Denied), new("plugins.invoke", PlayCapabilityAccess.Denied)],
-            questions, now, now, prompt.Trim());
-        return Validate(game) is string problem
-            ? Error<PlayGameDefinition>("InvalidGameDefinition", problem, "GenerateGame")
-            : PlayApiResult<PlayGameDefinition>.Success(game);
     }
 
     public Task<PlayApiResult<PlayGameDefinition>> UpdateGameAsync(Guid gameDefinitionId, PlayGameDefinition updated, int expectedRevision, CancellationToken cancellationToken)
@@ -228,7 +182,7 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
             var current = library.Games.Where(game => game.GameDefinitionId == updated.GameDefinitionId).MaxBy(game => game.Revision);
             if (current is null) return Failed<PlayGameDefinition>("GameNotFound", "The game definition was not found.", "UpdateGame", true);
             if (current.Revision != expectedRevision) return Failed<PlayGameDefinition>("RevisionConflict", "The game definition changed since it was read.", "UpdateGame", true, true);
-            var validation = Validate(updated);
+            var validation = Validate(updated, out _, authoring: true);
             if (validation is not null) return Failed<PlayGameDefinition>("InvalidGameDefinition", validation, "UpdateGame");
             var next = updated with { Revision = current.Revision + 1, CreatedAt = current.CreatedAt, UpdatedAt = DateTimeOffset.UtcNow };
             if (library.Games.Count >= MaximumGames) return Failed<PlayGameDefinition>("LimitReached", "The saved game revision limit has been reached.", "UpdateGame");
@@ -671,6 +625,7 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
 
     private static PlayGameDefinition PublicGame(PlayGameDefinition game) => Detached(game with
     {
+        GenerationPrompt = null,
         Questions = game.Questions.Select(question => question with { CorrectOption = -1, Explanation = string.Empty }).ToArray()
     });
 
@@ -682,7 +637,7 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
                 ? question
                 : index == match.MatchState.RoundIndex
                 ? question with { CorrectOption = -1, Explanation = string.Empty }
-                : question with { Prompt = string.Empty, Options = [], CorrectOption = -1, Explanation = string.Empty }).ToArray()
+                : question with { Prompt = string.Empty, Options = [], CorrectOption = -1, Explanation = string.Empty, Topic = null }).ToArray()
         },
         MatchState = match.MatchState with { Submissions = new Dictionary<Guid, PlaySubmission>(), TeamPrivateState = new Dictionary<Guid, string>() }
     });
@@ -690,19 +645,7 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
     private static T Detached<T>(T value) where T : class => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value))
         ?? throw new JsonException("Play snapshot could not be detached.");
 
-    private static string? Validate(PlayGameDefinition game)
-    {
-        if (game.GameDefinitionId == Guid.Empty) return "GameDefinitionID must be stable and non-empty.";
-        if (string.IsNullOrWhiteSpace(game.Title) || game.Title.Length > 120) return "A game title between 1 and 120 characters is required.";
-        if (string.IsNullOrWhiteSpace(game.Category) || game.Category.Length > 80) return "A game category between 1 and 80 characters is required.";
-        if (game.MinimumContestants < 1 || game.MaximumContestants < game.MinimumContestants || game.MaximumContestants > MaximumContestants) return "Contestant limits are invalid.";
-        if (game.Questions is null || game.Questions.Count == 0 || game.Questions.Count > MaximumQuestions) return "A game needs between 1 and 100 rounds.";
-        if (string.IsNullOrWhiteSpace(game.Scoring.PolicyId)) return "A game that selects winners must declare a scoring policy.";
-        foreach (var question in game.Questions)
-            if (string.IsNullOrWhiteSpace(question.Prompt) || question.Options is null || question.Options.Count is < 2 or > 8 || question.CorrectOption < 0 || question.CorrectOption >= question.Options.Count || question.Options.Any(string.IsNullOrWhiteSpace)) return "Every quiz round needs a prompt, 2–8 options and one valid answer.";
-        if (game.Capabilities is null || game.Capabilities.Any(item => string.IsNullOrWhiteSpace(item.CapabilityId))) return "Every game capability must declare a stable capability ID.";
-        return null;
-    }
+    private static string? Validate(PlayGameDefinition game) => Validate(game, out _, authoring: false);
 
     private static PlayLibraryV1 AppendEvent(PlayLibraryV1 library, PlayMatchSnapshot match, string type, Guid? contestant, string payload)
     {
@@ -734,26 +677,4 @@ public sealed class PlayMatchService(IVersionedSettingsStore settings)
     private static DateTimeOffset? GetDeadline(TimeSpan? limit, DateTimeOffset now) => limit is TimeSpan duration && duration > TimeSpan.Zero && duration <= TimeSpan.FromHours(24) ? now + duration : null;
     private static string CleanName(string name) => string.IsNullOrWhiteSpace(name) ? "Contestant" : name.Trim()[..Math.Min(name.Trim().Length, 80)];
     private static string NormalizeStrategy(string strategy) => strategy?.Trim().ToLowerInvariant() is "careful" or "accurate" or "fast" or "risky" or "balanced" ? strategy.Trim().ToLowerInvariant() : "balanced";
-    private static int StableHash(string value)
-    {
-        unchecked
-        {
-            uint hash = 2166136261;
-            foreach (var character in value) hash = (hash ^ character) * 16777619;
-            return (int)(hash & 0x7fffffff);
-        }
-    }
-
-    private static PlayQuestionDefinition CreateMathQuestion(int index, int seed)
-    {
-        var n = (int)((seed + index * 7919L) % 9) + 2;
-        var k = index % 5 + 2;
-        var correct = n * (int)Math.Pow(k, n - 1);
-        var options = new[] { correct.ToString(), (correct + n).ToString(), (correct - n).ToString(), (correct + n + k).ToString() };
-        var rotation = (int)((seed + (long)index) % options.Length);
-        var shuffled = options.Skip(rotation).Concat(options.Take(rotation)).ToArray();
-        var correctIndex = Array.IndexOf(shuffled, correct.ToString());
-        return new($"Differentiate f(x) = x^{n} and evaluate f'({k}).", shuffled, correctIndex,
-            $"The power rule gives f'(x) = {n}x^{n - 1}, so f'({k}) = {correct}.", "Differentiation");
-    }
 }

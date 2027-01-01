@@ -80,7 +80,7 @@ public sealed partial class TaskRunWorkspaceWriteReviewTests
         {
             ["changes_json"] = JsonSerializer.SerializeToElement(JsonSerializer.Serialize(new[]
             {
-                new { path = "main.gd", content = firstAfter, expectedSha256 = WorkspaceToolOriginalDigest.Text(Rig.OriginalSource) },
+                new { path = "main.cs", content = firstAfter, expectedSha256 = WorkspaceToolOriginalDigest.Text(Rig.OriginalSource) },
                 new { path = "notes.txt", content = secondAfter, expectedSha256 = WorkspaceToolOriginalDigest.Text(secondBefore) }
             }))
         });

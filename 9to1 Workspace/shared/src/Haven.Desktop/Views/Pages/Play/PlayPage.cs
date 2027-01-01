@@ -30,7 +30,6 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
     private PlaySessionSnapshot? _active;
     private Guid _startId;
     private bool _busy, _rules, _leaders, _submitting;
-    private string _quizName = "";
     private int? _choice, _selectedSquare, _seek;
 
     internal CuiThemePreferenceContext? InterfaceTheme { get; init; }
@@ -41,7 +40,6 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
     private bool _retiring, _confirmDiscard;
     internal Task? OriginalClose => _work.OriginalClose;
     internal bool CanClose => !_busy && !EditingQuiz && _work.HasQuiescentOriginalLedger;
-    private bool EditingQuiz => (_page is "Compose" or "Test") && (_prompt.Length != 0 || _quizName.Length != 0);
 
     bool ILocalWorkspaceContent.CanLeave => PreparePlayClose();
     internal bool PreparePlayClose()
@@ -170,10 +168,9 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
             if (_filter != "Quiz") yield return new("chess", "Chess", "Strategy · White against a local opponent · Untimed", "Play chess");
             if (_filter != "Strategy")
             {
-                yield return new("quiz", "Quick quiz", $"Solo · {_sessions.Questions.Count} questions · One point per correct answer", "Play quiz");
                 foreach (var game in _games)
                     yield return new($"game-{game.GameDefinitionId}", game.Title,
-                        $"{game.Category} · {Rounds(game.Questions.Count)} · {game.MinimumContestants}–{game.MaximumContestants} players · Revision {game.Revision} · {game.CreatedAt.LocalDateTime:g}", "Review setup");
+                        $"{game.Category} · {Rounds(game.Questions.Count)} · One point per correct answer · {game.MinimumContestants}–{game.MaximumContestants} players · Revision {game.Revision} · {game.CreatedAt.LocalDateTime:g}", "Review setup");
             }
             yield break;
         }
@@ -187,14 +184,14 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
                 _page == "Results" ? "View result" : "Open match");
     }
 
-    private Row[] Items() => Library().Where(item => (item.Name + " " + item.Detail)
+    private Row[] Items() => !Home ? [] : Library().Where(item => (item.Name + " " + item.Detail)
         .Contains(_search.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToArray();
 
     private (string Prompt, IReadOnlyList<string> Options)? Question()
     {
         if (Finished || _seek.HasValue) return null;
         if (_page == "Test" && _draft is not null)
-            return (_draft.Questions[0].Prompt, _draft.Questions[0].Options);
+            return (_draft.Questions[_editor.Index].Prompt, _draft.Questions[_editor.Index].Options);
         if (Quiz is { } quiz && (uint)quiz.QuestionIndex < quiz.Questions.Count)
             return (quiz.Questions[quiz.QuestionIndex].Prompt, quiz.Questions[quiz.QuestionIndex].Options);
         if (_match?.Status == PlayMatchStatus.Active && !Expired && _view is { HasSubmitted: false, Prompt: { Length: > 0 }, Options.Count: >= 2 })
@@ -203,7 +200,7 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
     }
 
     private string ChoiceKey => _match is not null ? $"{_match.MatchId}-{_match.MatchState.RoundIndex}"
-        : _active is not null ? $"{_active.Id}-{Quiz?.QuestionIndex}" : $"{_draft?.GameDefinitionId}";
+        : _active is not null ? $"{_active.Id}-{Quiz?.QuestionIndex}" : $"{_testRun}-{_editor.Index}";
 
     private Row[] Choices() => Question()?.Options.Select((name, index) =>
         new Row($"answer-{ChoiceKey}-{index}", $"{(char)('A' + index)}   {name}", Index: index, Selected: _choice == index)).ToArray() ?? [];
@@ -212,25 +209,28 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
     {
         value = path switch
         {
-            "Title" => _match?.PinnedGame.Title ?? _active?.Title ?? _setup?.Title ?? (_page is "Compose" or "Test" ? "Create a game" : "Play"),
+            "Title" => _match?.PinnedGame.Title ?? _active?.Title ?? _setup?.Title ?? (Authoring ? "Create quiz" : "Play"),
             "Status" => _status, "HasStatus" => _status.Length > 0, "Search" => _search,
-            "Prompt" => _prompt, "QuizName" => _quizName, "CanClear" => _search.Length > 0,
+            "CanClear" => _search.Length > 0,
             "Home" => Home, "Away" => !Home, "CanCreate" => Home && (OpenDraft is not null || CreateRequested is not null),
             "ConfirmDiscard" => _confirmDiscard,
             "Games" or "Continue" or "Results" or "Setup" => _page == path,
             "Quiz" or "Strategy" or "All" => _filter == path,
-            "Items" => Items(), "Empty" => !Items().Any(), "Compose" => _page is "Compose" or "Test",
-            "Valid" => _draft is not null, "Summary" => Summary(), "HasSummary" => !Home,
+            "Items" => Items(), "Empty" => !Items().Any(),
+            "EmptyMessage" => _page == "Games" && _filter == "Quiz" && string.IsNullOrWhiteSpace(_search)
+                ? "No saved quizzes yet. Choose Create quiz to write questions or draft with Dulche."
+                : "No matching games or sessions.",
+            "Summary" => Summary(), "HasSummary" => !Home && (!Authoring || _page == "Test"),
             "Startable" => Startable, "MayAdd" => MayAdd, "CanPick" => MayAdd && _turns?.CanPick == true, "Opponents" => Opponents(),
             "Timed" => _limit is not null, "Untimed" => _limit is null,
             "CanThink" => CanThink && _turns?.Available == true && _stop is null,
-            "Thinking" => _stop is not null,
+            "Thinking" => _match is not null && _stop is not null,
             "Question" => Question() is not null, "QuestionText" => Question()?.Prompt ?? "",
             "Choices" => Choices(), "CanSubmit" => !_busy && _choice.HasValue && Question() is not null,
             "DraftState" => _submitting ? "Submitting…" : _choice is int index ? $"{(char)('A' + index)} selected · Not submitted" : "No answer selected",
             "HasBoard" => Chess is not null, "Ranks" => Board(), "Files" => Files,
             "ShowMatchControls" => _match is not null || _setup is not null || _active is not null,
-            "ShowStatus" => _page is "Compose" or "Test" or "Setup" or "Match" || _status.Length > 0,
+            "ShowStatus" => _status.Length > 0,
             "CanReveal" => CanReveal, "Next" => !Finished && _match is not null && _seek.HasValue,
             "CanPause" => _match?.Status == PlayMatchStatus.Active && !_seek.HasValue && !CanReveal,
             "CanResume" => _match?.Status == PlayMatchStatus.Paused,
@@ -240,32 +240,18 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
             "Competitive" => _match is not null && !Finished, "Leaders" => _leaders || Finished && _match is not null,
             "Leaderboard" => Leaderboard(), "Again" => Finished || _active is not null,
             "History" => Finished || _seek.HasValue, "Turns" => Turns(), "Evidence" => Evidence(),
-            _ => null
+            _ => QuizBinding(path)
         };
         return value is not null;
     }
 
     public bool TrySetValue(string path, object? value)
     {
-        if (_retiring || _busy || (path is "Prompt" or "QuizName") && _page is not ("Compose" or "Test")) return false;
+        if (_retiring || _busy) return false;
+        if (path != "Search") return SetQuizField(path, value);
         var text = value as string ?? "";
-        if ((path == "Search" && _search == text) || (path == "Prompt" && _prompt == text)) return true;
-        if (path == "Search") _search = text;
-        else if (path is "Prompt" or "QuizName")
-        {
-            if (path == "QuizName")
-            {
-                if (text == _quizName) return true;
-                _quizName = text;
-            }
-            else _prompt = text;
-            _confirmDiscard = false;
-            _draft = null;
-            _choice = null;
-            _page = "Compose";
-            _status = "";
-        }
-        else return false;
+        if (_search == text) return true;
+        _search = text;
         Notify();
         return true;
     }
@@ -298,20 +284,25 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
         try
         {
             var token = cancellationToken;
-            if (AdmitLibrary is not null && command is ("Home" or "Games" or "Continue" or "Results" or "DiscardQuiz" or "Save" or "Start"
-                or "Again" or "Submit" or "Reveal" or "Next" or "Refresh" or "Pause" or "Resume" or "Open" or "Square") &&
-                !await AdmitLibrary(token))
+            if (command == "Home" && EditingQuiz)
+            {
+                _confirmDiscard = true;
+                return;
+            }
+            if (AdmitLibrary is not null && command is ("Save" or "Start" or "Again" or "Submit" or "Reveal"
+                or "Next" or "Refresh" or "Pause" or "Resume" or "Open" or "Square") &&
+                _page != "Test" && !await AdmitLibrary(token))
                 throw new PlayException("Review storage access in Settings under Security & Privacy, then reopen Play.");
+            if (Authoring && command is not ("Home" or "KeepQuiz" or "DiscardQuiz" or "Answer" or "Submit"))
+            {
+                await AuthorAsync(command, parameter, token);
+                return;
+            }
             switch (command)
             {
                 case "ClearSearch" when Home: _search = ""; break;
                 case "KeepQuiz": _confirmDiscard = false; break;
                 case "DiscardQuiz" when _confirmDiscard:
-                    _quizName = _prompt = "";
-                    goto case "Home";
-                case "Home" when EditingQuiz:
-                    _confirmDiscard = true;
-                    break;
                 case "Games": case "Continue": case "Results": case "Home":
                     Reset(command is "Results" or "Continue" ? command : "Games");
                     await LoadLibraryAsync(token);
@@ -326,26 +317,7 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
                     if (OpenDraft is not null) await OpenDraft(token);
                     else CreateRequested?.Invoke(this, EventArgs.Empty);
                     break;
-                case "Compose": Reset("Compose"); break;
-                case "Validate" when _page is "Compose" or "Test":
-                    var name = _quizName.Trim();
-                    if (name.Length > 120 || name.Any(char.IsControl))
-                        throw new PlayException("Use up to 120 printable characters for the quiz name.");
-                    var definition = Require(PlayMatchService.PrepareQuiz(_prompt));
-                    _draft = name.Length == 0 ? definition : definition with { Title = name };
-                    _choice = null;
-                    _page = "Compose";
-                    _status = $"Validated · {_draft.Title} · {Rounds(_draft.Questions.Count)} · Not saved";
-                    break;
-                case "Test" when _draft is not null:
-                    _choice = null;
-                    _page = "Test";
-                    break;
-                case "Save" when _draft is not null:
-                    Review(Require(await Matches.CreateGameAsync(_draft, token)));
-                    _quizName = _prompt = "";
-                    _status = "Game saved to Play.";
-                    break;
+                case "Compose" when Home: Reset("Compose"); break;
                 case "Pick" when MayAdd && _turns?.CanPick == true:
                     if (await _turns!.PickAsync(token) is { } opponent)
                     {
@@ -392,9 +364,9 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
                 case "Submit" when _choice is int selection && Question() is not null:
                     if (_page == "Test" && _draft is not null)
                     {
-                        var question = _draft.Questions[0];
-                        _status = (selection == question.CorrectOption ? "Correct. " : "Not quite. ") + question.Explanation;
-                        _page = "Compose";
+                        var question = _draft.Questions[_editor.Index];
+                        _status = $"{TestRunLabel} · " + (selection == question.CorrectOption ? "Correct. " : "Not quite. ") + question.Explanation;
+                        _page = "Review";
                         _choice = null;
                     }
                     else if (_match is not null && _view is not null)
@@ -446,6 +418,12 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
         _clock.Stop();
         _opponents.Clear();
         _limit = null;
+        if (Authoring)
+        {
+            _prompt = "";
+            _editor = new();
+            _testRun = Guid.Empty;
+        }
         _page = page;
         _confirmDiscard = false;
         _draft = _setup = null;
@@ -458,6 +436,11 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
 
     private async Task LoadLibraryAsync(CancellationToken token)
     {
+        _recent = [];
+        _games = [];
+        _matches = [];
+        if (AdmitLibrary is not null && !await AdmitLibrary(token))
+            throw new PlayException("Review storage access in Settings under Security & Privacy, then reopen Play.");
         _recent = await _sessions.GetRecentAsync(token);
         _games = Require(await Matches.ListGamesAsync(token));
         var matches = new List<PlayMatchSnapshot>();
@@ -473,7 +456,6 @@ public sealed partial class PlayPage : CuiContainerControl, ILocalWorkspaceConte
     private async Task OpenAsync(string id, CancellationToken token)
     {
         if (id == "chess") await OpenSessionAsync(await _sessions.StartChessAsync(token), token);
-        else if (id == "quiz") await OpenSessionAsync(await _sessions.StartQuizAsync(token), token);
         else if (_games.FirstOrDefault(game => $"game-{game.GameDefinitionId}" == id) is { } game) Review(game);
         else if (_recent.FirstOrDefault(item => $"local-{item.Id}" == id) is { } local) await ReloadSessionAsync(local.Id, token);
         else if (_matches.FirstOrDefault(item => $"match-{item.MatchId}" == id) is { } match)

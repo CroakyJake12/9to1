@@ -113,8 +113,8 @@ public sealed record GameEditorPreviewRequest(
     string ProjectId,
     string? SceneId = null,
     string Action = "Start",
-    bool SimulateStartFailure = false,
-    string RuntimeAvailability = "Available");
+    string RuntimeAvailability = "Unavailable",
+    GamePreviewConfirmation? Confirmation = null);
 
 public sealed record GameEditorPreviewView(
     string ProjectId,

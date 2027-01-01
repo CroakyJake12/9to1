@@ -21,14 +21,25 @@ def run(*args):
     return subprocess.run([sys.executable, "-B", *args], cwd=ROOT, capture_output=True, text=True)
 
 
+def measured_report(tool, command, key):
+    result = run("eng/development/" + tool, command, "--repo", ".", "--json")
+    report = json.loads(result.stdout)
+    if result.returncode != int(bool(report[key])):
+        raise RuntimeError(f"Incomplete {tool} measurement: {result.stderr}")
+    return report
+
+
 def measure():
     gate = run("eng/check-donor-sources.py", "--local-only")
     gate_issues = sum(1 for l in (gate.stdout + gate.stderr).splitlines() if l.startswith("FAIL:"))
 
-    census = json.loads(run("eng/development/donor_policy.py", "census", "--repo", ".",
-                            "--json").stdout)
-    coverage = json.loads(run("eng/development/donor_coverage.py", "audit", "--repo", ".",
-                              "--json").stdout)
+    if gate.returncode != int(bool(gate_issues)) or (
+            not gate_issues and "LOCAL SOURCE ONLY:" not in gate.stdout):
+        raise RuntimeError(f"Donor verification did not complete: {gate.stderr or gate.stdout}")
+    if gate_issues:
+        print(gate.stdout, file=sys.stderr)
+    census = measured_report("donor_policy.py", "census", "violations")
+    coverage = measured_report("donor_coverage.py", "audit", "problems")
 
     return {
         "donor_gate_issues": gate_issues,

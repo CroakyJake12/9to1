@@ -323,6 +323,32 @@ def _check_bundled_chromium(root: Path, target_rid: str) -> ArtifactCheck:
                          "x86-64", "")
 
 
+def _check_games_editor(package_dir: Path, target_rid: str) -> ArtifactCheck:
+    """A client may author projects offline. Editor code is never included in the package."""
+    manifest = package_dir / "9to1-package-manifest.json"
+    status = "missing"
+    remediation = "Publish with the UE6 external editor contract."
+    try:
+        if manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_size > 65536:
+            raise ValueError()
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        if (not isinstance(data, dict) or type(data.get("schema")) is not int or data["schema"] != 1 or
+                data.get("runtime_identifier") != target_rid or data.get("games_engine") is not None or
+                data.get("games") != {"engine": "UE6", "provisioning": "external"}):
+            raise ValueError()
+        engines = package_dir / "engines"
+        if engines.is_symlink() or (engines.exists() and any(item.name not in {"browser", "chromium"}
+                                                           for item in engines.iterdir())):
+            raise ValueError()
+    except (ValueError, OSError):
+        if manifest.exists() or manifest.is_symlink():
+            status = "invalid"
+    else:
+        status, remediation = "ok", ""
+    return ArtifactCheck("games-editor", "donor_runtime", "9to1://games", True, status,
+                         [manifest.name] if status == "ok" else [], None, remediation)
+
+
 def audit_package(package_dir: Path, target_rid: str = "linux-arm64") -> Dict[str, object]:
     if target_rid not in ELF_MACHINE_BY_RID:
         raise ValueError(f"Unsupported target RID '{target_rid}'. Supported: {sorted(ELF_MACHINE_BY_RID)}")
@@ -418,16 +444,7 @@ def audit_package(package_dir: Path, target_rid: str = "linux-arm64") -> Dict[st
             expected_arch,
             f"Build native {expected_arch} libcakeos_canvas_rnote_poc.so on native {expected_arch} via '9to1 Workspace/shared/eng/build-canvas-engine-linux.py'.",
         ),
-        _check_engine_dir(
-            package_dir,
-            "engines/godot",
-            "engines/godot",
-            "9to1://games (coordinated with Ember 02/06)",
-            True,
-            expected_machine,
-            expected_arch,
-            f"Bundle native {expected_arch} Godot engine runtime under engines/godot/ (coordinated with Ember 02/06).",
-        ),
+        _check_games_editor(package_dir, target_rid),
         _check_bundled_chromium(package_dir, target_rid),
         _check_engine_dir(
             package_dir,

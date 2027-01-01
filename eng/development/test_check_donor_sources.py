@@ -68,9 +68,9 @@ class AspirationalBindingTests(unittest.TestCase):
     def test_annotation_needs_every_field_or_the_binding_still_fails(self):
         # Marking a donor 'aspirational' must never be a way to silence the gate: a half-annotation is
         # worse than none, because it looks like a resolved decision.
-        entry = {"app": "Games", "donor": "godot", "status": "aspirational"}
+        entry = {"app": "Games", "donor": "ue6", "status": "aspirational"}
         self.assertEqual(gate.aspirational_binding(entry), ["plannedVerdict", "reason", "specLine"])
-        complete = dict(entry, plannedVerdict="FORK", reason="no Games app source exists yet",
+        complete = dict(entry, plannedVerdict="FORK", reason="the engine is separately provisioned",
                         specLine=14523)
         self.assertEqual(gate.aspirational_binding(complete), [])
 
@@ -85,7 +85,7 @@ class FrameworkEquivalenceTests(unittest.TestCase):
     def setUp(self):
         import tempfile
         from unittest import mock
-        self.temp = tempfile.TemporaryDirectory(prefix="framework-equiv-", dir="/tmp/opencode")
+        self.temp = tempfile.TemporaryDirectory(prefix="framework-equiv-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         (self.root / "eng").mkdir()
@@ -180,7 +180,7 @@ class SnapshotPinTests(unittest.TestCase):
 
     def test_a_shared_snapshot_block_is_rejected_when_several_apps_use_it(self):
         import tempfile
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             tree = Path(tmp)
             (tree / "a.ui").write_text("<interface/>")
             problems = gate.snapshot_verification_problems(
@@ -192,7 +192,7 @@ class SnapshotPinTests(unittest.TestCase):
 
     def test_donor_trees_left_in_place_are_hashed_and_disagreement_is_reported(self):
         import tempfile
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "a.ui").write_text("<interface/>")
             (root / "sub").mkdir()
@@ -310,7 +310,7 @@ class SourceLockEngineTests(unittest.TestCase):
 
     def test_a_lock_that_disagrees_with_the_registry_pin_is_a_failure(self):
         import tempfile
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             tree, _doc, _lock = self._copy_engine(tmp, lambda d: d.update(commit="f" * 40))
             record = dict(self.record)
             problems = gate.vendored_source_lock_problems({"path": str(tree)}, record, str(tree), tree)
@@ -321,7 +321,7 @@ class SourceLockEngineTests(unittest.TestCase):
         def break_counts(d):
             d["blobCount"] = d["blobCount"] + 5
             d["sourceBytes"] = d["sourceBytes"] + 1
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             tree, _doc, _lock = self._copy_engine(tmp, break_counts)
             problems = gate.vendored_source_lock_problems({}, self.record, str(tree), tree)
         self.assertTrue(any("declares" in x and "rows" in x for x in problems), problems)
@@ -331,14 +331,14 @@ class SourceLockEngineTests(unittest.TestCase):
         import tempfile
         def strip(d):
             d["rows"][0]["sha256"] = "not-a-digest"
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             tree, _doc, _lock = self._copy_engine(tmp, strip)
             problems = gate.vendored_source_lock_problems({}, self.record, str(tree), tree)
         self.assertTrue(any("lack a sha256" in x for x in problems), problems)
 
     def test_a_missing_licence_notice_in_the_engine_tree_is_a_failure(self):
         import tempfile
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             tree, _doc, _lock = self._copy_engine(tmp)
             (tree / "LICENSE.strata").unlink()
             problems = gate.vendored_source_lock_problems({}, self.record, str(tree), tree)
@@ -346,7 +346,7 @@ class SourceLockEngineTests(unittest.TestCase):
 
     def test_an_engine_vendored_outside_the_model_tree_is_refused(self):
         import tempfile
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as tmp:
+        with tempfile.TemporaryDirectory() as tmp:
             tree, _doc, _lock = self._copy_engine(tmp)
             problems = gate.vendored_source_lock_problems({}, self.record, "9to1 Workspace/Boards/Source/Strata",
                                                           tree)

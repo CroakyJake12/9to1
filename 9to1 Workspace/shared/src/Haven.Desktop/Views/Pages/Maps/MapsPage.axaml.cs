@@ -32,7 +32,7 @@ public sealed partial class MapsPage : UserControl, IDisposable
     private readonly List<MapPlace> _results = [];
     private readonly List<SavedMapPlace> _saved = [];
     private readonly List<string> _recentSearches = [];
-    private CancellationTokenSource? _tileLoading;
+    private CancellationTokenSource? _tileLoading, _routing;
     private MapPlace? _startPlace;
     private MapPlace? _endPlace;
     private MapPlace? _selectedPlace;
@@ -58,6 +58,7 @@ public sealed partial class MapsPage : UserControl, IDisposable
         _genUiInstances = genUiInstances ?? throw new ArgumentNullException(nameof(genUiInstances));
 
         _scene = new MapsHavenScene();
+        _scene.SetTileProvider(_tiles.Id);
         Scene = new HavenSceneControl(new MapTileImageResolver(tiles)) { Root = _scene.Root };
         AutomationProperties.SetAutomationId(this, "HavenMapsPage");
         AutomationProperties.SetName(this, "9to1 Maps");
@@ -87,6 +88,11 @@ public sealed partial class MapsPage : UserControl, IDisposable
         };
         _scene.ResultsSelect.SelectionChanged += (_, _) => HandleResultSelected();
         _scene.RouteButton.Invoked += (_, _) => _ = RunRouteAsync();
+        _scene.ProfileSelect.SelectionChanged += (_, _) =>
+        {
+            if (!_disposed && InvalidateRoute())
+                _scene.SetStatus("Travel profile changed. Choose Get directions to plan a new route.");
+        };
         _scene.SavePlaceButton.Invoked += (_, _) => _ = SaveSelectedPlaceAsync();
         _scene.SaveFormCancelled += OnSaveFormCancelled;
         _scene.DataWorkbookRequested += OnOpenDataRequested;
@@ -101,13 +107,19 @@ public sealed partial class MapsPage : UserControl, IDisposable
         if (_disposed) return;
         try
         {
+            var token = _lifetime.Token;
+            var saved = await _savedPlaces.GetSavedPlacesAsync(token);
+            token.ThrowIfCancellationRequested();
+            var recent = await _savedPlaces.GetRecentSearchesAsync(token);
+            token.ThrowIfCancellationRequested();
+            var places = MapsStoreLogic.NormaliseSavedPlaces(_saved.Concat(saved));
+            var searches = MapsStoreLogic.NormaliseRecentSearches(_recentSearches.Concat(recent).Reverse());
             _saved.Clear();
-            _saved.AddRange(await _savedPlaces.GetSavedPlacesAsync(_lifetime.Token));
+            _saved.AddRange(places);
             _recentSearches.Clear();
-            _recentSearches.AddRange(await _savedPlaces.GetRecentSearchesAsync(_lifetime.Token));
+            _recentSearches.AddRange(searches);
             RefreshSavedPlacesList();
             RefreshRecentSearchesList();
-            _scene.SetStatus($"Map data © OpenStreetMap contributors · tiles from {_tiles.Id}.");
             ScheduleTileRefresh();
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
@@ -115,7 +127,7 @@ public sealed partial class MapsPage : UserControl, IDisposable
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            _scene.SetStatus($"Saved places could not load: {failure.Message}");
+            if (!_disposed) _scene.SetStatus("Saved places could not load. Reopen Maps to try again.");
         }
     }
 
@@ -143,26 +155,28 @@ public sealed partial class MapsPage : UserControl, IDisposable
 
         try
         {
-            var pending = viewport.VisibleTiles().Where(tileId => !_requestedTiles.Contains(tileId)).ToArray();
+            var visible = viewport.VisibleTiles().Distinct().ToArray();
+            var pending = visible.Where(tileId => !_requestedTiles.Contains(tileId)).ToArray();
             if (pending.Length == 0) return;
-            _scene.SetStatus($"Loading {pending.Length} map tile{(pending.Length == 1 ? string.Empty : "s")}…");
             foreach (var tileId in pending)
             {
                 token.ThrowIfCancellationRequested();
                 var bytes = await _tiles.GetTileAsync(tileId.Zoom, tileId.X, tileId.Y, token);
-                if (bytes is null) continue;
+                token.ThrowIfCancellationRequested();
+                if (bytes is not { Length: > 0 }) continue;
                 _requestedTiles.Add(tileId);
                 _scene.NotifyTileLoaded(tileId);
             }
             if (!_disposed && !token.IsCancellationRequested)
-                _scene.SetStatus($"Map ready · {_requestedTiles.Count} tiles cached · {_tiles.Attribution}.");
+                _scene.SetTileStatus(visible.Count(_requestedTiles.Contains), visible.Length, _tiles.Attribution);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
         }
-        catch (Exception failure) when (failure is HttpRequestException or IOException or InvalidOperationException or UriFormatException)
+        catch (Exception failure) when (failure is HttpRequestException or IOException or InvalidOperationException or UriFormatException or TimeoutException or OperationCanceledException)
         {
-            if (!_disposed) _scene.SetStatus($"Map tiles are unavailable right now: {failure.Message}");
+            if (!_disposed && !token.IsCancellationRequested)
+                _scene.SetTileStatus(0, 0, _tiles.Attribution);
         }
         finally
         {
@@ -186,8 +200,15 @@ public sealed partial class MapsPage : UserControl, IDisposable
         {
             _scene.SetStatus($"Searching for “{query}”…");
             var result = await _maps.SearchAsync(query, SearchLimit, _lifetime.Token);
+            if (_disposed) return;
+            if (_scene.SearchInput.Text.Trim() != query)
+            {
+                _scene.SetStatus("Your search changed. Choose Search to find the new place.");
+                return;
+            }
             _results.Clear();
-            _results.AddRange(result.Places);
+            _results.AddRange(result.Places.Where(place => place is not null && MapJourneyLogic.IsCoordinateValid(place.Location))
+                .Take(SearchLimit));
             _scene.SetResults([.. _results.Select(Describe)]);
             if (_results.Count == 0)
             {
@@ -195,17 +216,25 @@ public sealed partial class MapsPage : UserControl, IDisposable
                 return;
             }
             _scene.SetStatus($"{_results.Count} place{(_results.Count == 1 ? string.Empty : "s")} found for “{query}”.");
-            await _savedPlaces.RecordSearchAsync(query, _lifetime.Token);
-            _recentSearches.RemoveAll(item => item.Equals(query, StringComparison.OrdinalIgnoreCase));
-            _recentSearches.Insert(0, query);
+            try { await _savedPlaces.RecordSearchAsync(query, _lifetime.Token); }
+            catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                if (!_disposed) _scene.SetStatus("Places found. This search could not be added to your recent searches.");
+                return;
+            }
+            if (_disposed) return;
+            var recent = MapsStoreLogic.NormaliseRecentSearches(_recentSearches.AsEnumerable().Reverse().Append(query));
+            _recentSearches.Clear();
+            _recentSearches.AddRange(recent);
             RefreshRecentSearchesList();
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
         {
         }
-        catch (Exception failure) when (failure is HttpRequestException or IOException or InvalidOperationException or TimeoutException)
+        catch (Exception failure) when (failure is HttpRequestException or IOException or InvalidOperationException or TimeoutException or OperationCanceledException)
         {
-            _scene.SetStatus($"The place search failed: {failure.Message}");
+            if (!_disposed && _scene.SearchInput.Text.Trim() == query)
+                _scene.SetStatus("The place search failed. Check your connection and try again.");
         }
         finally
         {
@@ -239,6 +268,7 @@ public sealed partial class MapsPage : UserControl, IDisposable
     private void ChoosePlace(MapPlace place)
     {
         if (_disposed) return;
+        InvalidateRoute();
         _selectedPlace = place;
         if (_startPlace is null)
         {
@@ -254,6 +284,15 @@ public sealed partial class MapsPage : UserControl, IDisposable
         _scene.CentreOn(place.Location);
     }
 
+    private bool InvalidateRoute()
+    {
+        var running = Interlocked.Exchange(ref _routing, null);
+        running?.Cancel();
+        var visible = _scene.HasRoute;
+        if (visible) _scene.ClearRoute();
+        return visible || running is not null;
+    }
+
     private async Task RunRouteAsync()
     {
         if (_disposed) return;
@@ -262,27 +301,38 @@ public sealed partial class MapsPage : UserControl, IDisposable
             _scene.SetStatus("Choose a start and a destination place first; each result choice marks the next free endpoint.");
             return;
         }
-        var profile = (MapTravelProfile)Math.Clamp(_scene.ProfileSelect.SelectedIndex, 0, 2);
+        InvalidateRoute();
+        var profile = (MapTravelProfile)_scene.ProfileSelect.SelectedIndex;
+        if (!Enum.IsDefined(profile) || !MapJourneyLogic.IsCoordinateValid(start) || !MapJourneyLogic.IsCoordinateValid(end))
+        {
+            _scene.SetStatus("Choose valid places and a travel profile.");
+            return;
+        }
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _routing = request;
         try
         {
             _scene.SetStatus($"Finding the {profile.ToString().ToLowerInvariant()} route…");
-            var route = await _maps.GetRouteAsync(start, end, profile, _lifetime.Token);
-            if (route is null)
+            var route = await _maps.GetRouteAsync(start, end, profile, request.Token);
+            if (_disposed || request.IsCancellationRequested) return;
+            if (route?.Points is not { Length: >= 2 } || !route.Points.All(MapJourneyLogic.IsCoordinateValid) ||
+                !double.IsFinite(route.DistanceMeters) || route.DistanceMeters < 0 || route.Duration < TimeSpan.Zero)
             {
                 _scene.SetStatus("No route was returned. The routing service may be unavailable for this profile.");
                 _scene.ClearRoute();
                 return;
             }
-            _scene.ShowRoute(route.Points);
+            _scene.ShowRoute([.. route.Points]);
             _scene.SetStatus($"Route ({route.Profile}): {route.SummaryText}. Routing by OSRM · data © OpenStreetMap contributors.");
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception failure) when (failure is HttpRequestException or IOException or InvalidOperationException
+            or TimeoutException or OperationCanceledException)
         {
+            if (!_disposed && !request.IsCancellationRequested)
+                _scene.SetStatus("Directions could not load. Check your connection or choose another travel profile.");
         }
-        catch (Exception failure) when (failure is HttpRequestException or IOException or InvalidOperationException or TimeoutException)
-        {
-            _scene.SetStatus($"Routing failed: {failure.Message}");
-        }
+        finally { Interlocked.CompareExchange(ref _routing, null, request); }
     }
 
     private Task SaveSelectedPlaceAsync()
@@ -329,7 +379,8 @@ public sealed partial class MapsPage : UserControl, IDisposable
 
     private void OnSavePlaceFormActionCompleted(object? sender, GenUiActionResult result)
     {
-        if (result.ActionId == "structured-form.submit" && result.Status == GenUiActionStatus.Completed)
+        if (ReferenceEquals(sender, _saveFormSurface) && result.ActionId == "structured-form.submit" &&
+            result.Status == GenUiActionStatus.Completed)
             _ = PersistSavePlaceFormAsync(result.StructuredResult);
     }
 
@@ -339,6 +390,7 @@ public sealed partial class MapsPage : UserControl, IDisposable
     private async Task PersistSavePlaceFormAsync(JsonElement values)
     {
         if (_disposed || Interlocked.Exchange(ref _savingPlace, 1) != 0) return;
+        var form = _saveFormSurface;
         var place = _placeBeingSaved;
         if (place is null)
         {
@@ -355,9 +407,11 @@ public sealed partial class MapsPage : UserControl, IDisposable
         try
         {
             await _savedPlaces.SaveAsync(saved!, _lifetime.Token);
+            if (_disposed) return;
             _saved.Insert(0, saved!);
             while (_saved.Count > MapsStoreLogic.MaxSavedPlaces) _saved.RemoveAt(_saved.Count - 1);
             RefreshSavedPlacesList();
+            if (!ReferenceEquals(form, _saveFormSurface)) return;
             _scene.SetStatus($"Saved “{saved!.DisplayName}” to this device.");
             CloseSaveForm();
         }
@@ -366,7 +420,8 @@ public sealed partial class MapsPage : UserControl, IDisposable
         }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            _scene.SetStatus($"The place could not be saved: {failure.Message}");
+            if (!_disposed && ReferenceEquals(form, _saveFormSurface))
+                _scene.SetStatus("The place could not be saved. Your entries are still here.");
         }
         finally
         {
@@ -393,12 +448,26 @@ public sealed partial class MapsPage : UserControl, IDisposable
             return false;
         }
         var displayName = nameValue.GetString()!.Trim();
-        if (displayName.Length > 160) displayName = displayName[..160];
-        string? note = null;
-        if (values.TryGetProperty("structured-form.input.note", out var noteValue) && noteValue.ValueKind == JsonValueKind.String)
+        if (!MapJourneyLogic.IsCoordinateValid(place.Location))
         {
-            var noteText = noteValue.GetString()?.Trim();
-            if (!string.IsNullOrWhiteSpace(noteText)) note = noteText.Length > 4000 ? noteText[..4000] : noteText;
+            validationError = "This place has invalid coordinates.";
+            return false;
+        }
+        if (displayName.Length > 160)
+        {
+            validationError = "Use up to 160 characters for the saved place name.";
+            return false;
+        }
+        string? note = null;
+        if (values.TryGetProperty("structured-form.input.note", out var noteValue) && noteValue.ValueKind != JsonValueKind.Null)
+        {
+            if (noteValue.ValueKind != JsonValueKind.String || noteValue.GetString()!.Trim().Length > 4000)
+            {
+                validationError = "Use up to 4,000 characters for the note.";
+                return false;
+            }
+            var noteText = noteValue.GetString()!.Trim();
+            if (noteText.Length != 0) note = noteText;
         }
         saved = new SavedMapPlace(Guid.NewGuid().ToString("N"), displayName, note, place.Location, savedAt);
         return true;
@@ -465,6 +534,7 @@ public sealed partial class MapsPage : UserControl, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        InvalidateRoute();
         SizeChanged -= OnSizeChanged;
         Interlocked.Exchange(ref _tileLoading, null)?.Cancel();
         _lifetime.Cancel();

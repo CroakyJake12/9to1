@@ -1,4 +1,11 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.Views.Pages.Data;
@@ -8,8 +15,78 @@ namespace Haven.Desktop.Tests;
 
 public sealed class DataRecordViewControlTests
 {
+    private static async Task ClickVisibleAsync(DataRecordViewControl view, Window window, string label)
+    {
+        var button = Assert.Single(view.GetVisualDescendants().OfType<Button>(), candidate =>
+            candidate.IsEffectivelyVisible && (AutomationProperties.GetName(candidate) == label ||
+                Equals(candidate.Content, label)));
+        Assert.True(button.IsEffectivelyEnabled);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await SettleAsync(view, window);
+    }
+
+    private static async Task SettleAsync(DataRecordViewControl view, Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        await view.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static TextBox NameInput(DataRecordViewControl view, string text) =>
+        Assert.Single(view.GetVisualDescendants().OfType<TextBox>(), candidate =>
+            candidate.IsEffectivelyVisible && AutomationProperties.GetName(candidate) == "Name" &&
+            candidate.Text == text);
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Record_filter_from_apply_or_enter_is_saved_to_the_selected_view(bool enter)
+    {
+        using var paths = new ViewPaths();
+        var repository = new Haven.Infrastructure.DataWorkbookRepository(paths);
+        var factory = new Haven.Infrastructure.DataLocalRecordSessionFactory(repository, new ViewActors());
+        await using var session = await factory.CreateAsync("profile-a", "Filter records");
+        var book = session.Snapshot;
+        var table = Assert.Single(book.Tables);
+        var field = table.RelationalSchema!.Fields.Single(f => f.Name == "Name").FieldID;
+        foreach (var text in new[] { "Orchid", "Rose" })
+            await session.CreateRecordAsync(table.Id, new Dictionary<Guid, DataScalarRecordValue>
+            { [field] = new(DataCellKind.Text, System.Text.Json.JsonSerializer.SerializeToElement(text)) });
+        var tableView = book.RecordViews.Single(v => v.Kind == DataRecordViewKind.Table);
+        var view = new DataRecordViewControl(session, tableView.ViewID);
+        var window = new Window { Content = view, Width = 1100, Height = 750 };
+        try
+        {
+            window.Show();
+            await SettleAsync(view, window);
+            await ClickVisibleAsync(view, window, "Filter and sort");
+            var input = Assert.Single(view.GetVisualDescendants().OfType<TextBox>(),
+                box => box.IsEffectivelyVisible && AutomationProperties.GetName(box) == "Filter value");
+            Assert.True(input.Focus());
+            input.Text = "rch";
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, session.Project(tableView.ViewID).Rows.Count);
+            if (enter)
+            {
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                await SettleAsync(view, window);
+            }
+            else await ClickVisibleAsync(view, window, "Apply");
+            await using var reopened = await factory.OpenAsync("profile-a", book.Id);
+            var saved = reopened.Snapshot.RecordViews.Single(v => v.ViewID == tableView.ViewID);
+            Assert.Equal(new DataRecordFilter(field, DataRecordFilterOperator.Contains, "rch"), Assert.Single(saved.Filters));
+            Assert.Single(reopened.Project(tableView.ViewID).Rows);
+            Assert.Equal(2, reopened.Snapshot.Tables.Single().Records.Count);
+            Assert.All(reopened.Snapshot.RecordViews.Where(v => v.ViewID != tableView.ViewID),
+                other => Assert.Empty(other.Filters));
+        }
+        finally { await view.DisposeAsync(); window.Close(); }
+    }
+
     [AvaloniaFact]
-    public async Task Authored_view_tabs_render_the_same_saved_record_in_Table_Board_and_Timeline()
+    public async Task Authored_view_tabs_render_the_same_saved_record_in_Table_Board_and_Calendar()
     {
         using var paths = new ViewPaths(); var actors = new ViewActors();
         var repository = new Haven.Infrastructure.DataWorkbookRepository(paths);
@@ -26,14 +103,13 @@ public sealed class DataRecordViewControlTests
             window.Show(); window.UpdateLayout(); Avalonia.Threading.Dispatcher.UIThread.RunJobs();
             foreach (var definition in session.Snapshot.RecordViews)
             {
-                var tab = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).OfType<Avalonia.Controls.Button>()
-                    .Single(button => Avalonia.Automation.AutomationProperties.GetName(button) == definition.Name);
-                tab.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
-                await view.WhenIdleAsync(); window.UpdateLayout(); Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                var label = definition.Kind == DataRecordViewKind.Timeline ? "Calendar" : definition.Name;
+                await ClickVisibleAsync(view, window, label);
                 Assert.Equal(definition.ViewID, view.SelectedViewID);
                 Assert.Equal(record, Assert.Single(session.Project(definition.ViewID).Rows).RecordID);
-                Assert.Contains(Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).OfType<Avalonia.Controls.TextBox>(),
-                    input => input.Text == "Retained record");
+                await ClickVisibleAsync(view, window, "Open Retained record");
+                Assert.False(NameInput(view, "Retained record").IsReadOnly);
+                await ClickVisibleAsync(view, window, "Back");
             }
         }
         finally { await view.DisposeAsync(); window.Close(); }
@@ -53,19 +129,68 @@ public sealed class DataRecordViewControlTests
         try
         {
             window.Show(); window.UpdateLayout(); Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-            var input = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).OfType<Avalonia.Controls.TextBox>()
-                .Single(box => box.Text == "Saved value");
-            input.Text = "Unsaved change";
+            await ClickVisibleAsync(view, window, "Open Saved value");
+            NameInput(view, "Saved value").Text = "Unsaved change";
+            await SettleAsync(view, window);
             Assert.True(view.HasUnsavedDrafts);
-            var discard = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).OfType<Avalonia.Controls.Button>()
-                .Single(button => button.Content?.ToString() == "Discard field changes");
-            discard.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
-            await view.WhenIdleAsync();
+            await ClickVisibleAsync(view, window, "Discard edits");
+            await ClickVisibleAsync(view, window, "Open Saved value");
+            Assert.Equal("Saved value", NameInput(view, "Saved value").Text);
             Assert.False(view.HasUnsavedDrafts);
             Assert.Equal("Saved value", DataTableIdentity.ReadCell(session.Snapshot, table.Id,
                 session.Snapshot.Tables.Single().Records.Single().RecordID, field)!.Value);
         }
         finally { await view.DisposeAsync(); window.Close(); }
+    }
+
+    [AvaloniaFact]
+    public async Task Save_reopens_the_exact_record_with_passive_values_for_read_only_access()
+    {
+        using var paths = new ViewPaths();
+        var factory = new Haven.Infrastructure.DataLocalRecordSessionFactory(
+            new Haven.Infrastructure.DataWorkbookRepository(paths), new ViewActors());
+        await using var session = await factory.CreateAsync("profile-a", "Edit fields");
+        var table = Assert.Single(session.Snapshot.Tables);
+        var field = table.RelationalSchema!.Fields.Single(value => value.Name == "Name").FieldID;
+        await session.CreateRecordAsync(table.Id, new Dictionary<Guid, DataScalarRecordValue>
+        { [field] = new(DataCellKind.Text, System.Text.Json.JsonSerializer.SerializeToElement("Original")) });
+        var record = Assert.Single(session.Snapshot.Tables.Single().Records).RecordID;
+        var editor = new DataRecordViewControl(session);
+        var window = new Window { Content = editor, Width = 1000, Height = 700 };
+        try
+        {
+            window.Show();
+            await SettleAsync(editor, window);
+            await ClickVisibleAsync(editor, window, "Open Original");
+            NameInput(editor, "Original").Text = "Changed";
+            await SettleAsync(editor, window);
+            Assert.True(editor.HasUnsavedDrafts);
+            await ClickVisibleAsync(editor, window, "Save record");
+            Assert.False(editor.HasUnsavedDrafts);
+            Assert.Equal("Changed", DataTableIdentity.ReadCell(session.Snapshot, table.Id, record, field)!.Value);
+        }
+        finally { editor.DiscardDrafts(); await editor.DisposeAsync(); window.Close(); }
+
+        await using var reopened = await factory.OpenAsync("profile-a", session.Snapshot.Id);
+        Assert.Equal("Changed", DataTableIdentity.ReadCell(reopened.Snapshot, table.Id, record, field)!.Value);
+        var before = reopened.Reference;
+        var viewer = new DataRecordViewControl(reopened) { IsReadOnly = true };
+        var reading = new Window { Content = viewer, Width = 720, Height = 640 };
+        try
+        {
+            reading.Show();
+            await SettleAsync(viewer, reading);
+            await ClickVisibleAsync(viewer, reading, "Open Changed");
+            Assert.Contains(viewer.GetVisualDescendants().OfType<TextBlock>(), text =>
+                text.IsEffectivelyVisible && AutomationProperties.GetName(text) == "Name" && text.Text == "Changed");
+            Assert.DoesNotContain(viewer.GetVisualDescendants().OfType<TextBox>(), input => input.IsEffectivelyVisible);
+            Assert.DoesNotContain(viewer.GetVisualDescendants().OfType<Button>(), button =>
+                button.IsEffectivelyVisible && Equals(button.Content, "Save record"));
+            await viewer.DispatchAsync("SaveRecord", null);
+            Assert.Equal(before, reopened.Reference);
+            Assert.False(viewer.HasUnsavedDrafts);
+        }
+        finally { await viewer.DisposeAsync(); reading.Close(); }
     }
 
     [AvaloniaFact]
@@ -86,13 +211,14 @@ public sealed class DataRecordViewControlTests
             try
             {
                 window.Show(); window.UpdateLayout(); Avalonia.Threading.Dispatcher.UIThread.RunJobs();
-                var header = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).OfType<Avalonia.Controls.TextBlock>()
-                    .Single(label => label.Text == "Name" && label.FontWeight == Avalonia.Media.FontWeight.Bold);
-                var input = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(view).OfType<Avalonia.Controls.TextBox>()
-                    .Single(box => box.Text == "Theme record");
+                var header = Assert.Single(view.GetVisualDescendants().OfType<TextBlock>(), label =>
+                    label.IsEffectivelyVisible && label.Text == "Name" && label.FontWeight == Avalonia.Media.FontWeight.SemiBold);
+                var headerColour = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(header.Foreground).Color;
+                await ClickVisibleAsync(view, window, "Open Theme record");
+                var input = NameInput(view, "Theme record");
                 var expected = CakeOS.Cui.Themes.CuiSurfacePaletteCatalog.For("data", appearance,
                     CakeOS.Cui.Themes.CuiTheme.Professional).Text;
-                Assert.Equal(expected, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(header.Foreground).Color);
+                Assert.Equal(expected, headerColour);
                 Assert.Equal(expected, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(input.Foreground).Color);
             }
             finally { await view.DisposeAsync(); window.Close(); }

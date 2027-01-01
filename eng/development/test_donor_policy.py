@@ -61,7 +61,7 @@ class PureFunctionTests(unittest.TestCase):
 
 class GitFixtureTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="donor-policy-", dir="/tmp/opencode")
+        self.temp = tempfile.TemporaryDirectory(prefix="donor-policy-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.upstream = self.root / "upstream"

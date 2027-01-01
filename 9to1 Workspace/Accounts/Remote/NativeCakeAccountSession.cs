@@ -26,9 +26,15 @@ public sealed class NativeCakeAccountSession:INativeCakeAccountSession
   private readonly BoundedIssuerKeysSource? keys;private readonly HttpClient? http;
   private readonly INativeCakeAccessCredentialSource? access;
   private readonly Uri? accessOrigin;
- private NativeCakeCredential? credential;private long generation;private bool signing,closing;
+ // A retained credential can authorise a retry. Only a successful current-account
+ // check lets the UI show a connected account or operate on its other sessions.
+ private NativeCakeCredential? credential;
+ private NativeCakeAccountSnapshot? observation;
+ private Work? signing;
+ private long generation;
+ private bool closing;
  private Task? close;private readonly InvalidOperationException capacityRefusal=new("Native account operation fault custody is full; close this owner");private bool capacitySealed;
- public bool IsAvailable=>flow is not null;
+ public bool IsAvailable { get { lock(sync) return !closing && flow is not null; } }
  public NativeCakeAccountSession(NativeCakeClientOptions? supplied,INativeCakeAccessCredentialSource? originalAccess=null)
  {
    clock=TimeProvider.System;if(supplied is null||originalAccess is null)return;var o=supplied.Capture();
@@ -48,41 +54,76 @@ public sealed class NativeCakeAccountSession:INativeCakeAccountSession
  {
   lock(sync)
   {
-   DemandAdmission();ct.ThrowIfCancellationRequested();var originalFlow=flow;if(originalFlow is null)throw new InvalidOperationException("Native CAKE client is not configured");if(signing)throw new InvalidOperationException("Sign-in is already pending");
-   signing=true;credential=null;var original=++generation;
-   try{return Issue(async token=>
+   DemandAdmission();
+   ct.ThrowIfCancellationRequested();
+   var originalFlow=flow ?? throw new InvalidOperationException("Native CAKE client is not configured");
+   if(signing is not null) throw new InvalidOperationException("Sign-in is already pending");
+   RetireCredential();
+   var original=generation;
+   return Issue(async token=>
    {
-     try
-     {
-      // Interactive Access login precedes the short HTTP transport timeouts. It is
-      // still owned by this original session operation and cancelled on retirement.
-      using var interactive=CancellationTokenSource.CreateLinkedTokenSource(token);
-      interactive.CancelAfter(TimeSpan.FromMinutes(5));
-      if(access is not null&&accessOrigin is not null)
-       await access.AcquireForRequestAsync(accessOrigin,interactive.Token).ConfigureAwait(false);
-      var obtained=await originalFlow.RunAsync(original,()=>CurrentGeneration(original),interactive.Token).ConfigureAwait(false);
-      lock(sync){interactive.Token.ThrowIfCancellationRequested();if(!CurrentGeneration(original))throw new OperationCanceledException("Account context retired",token);credential=obtained;}
-      return new NativeCakeAccountSnapshot(obtained.AccountId,obtained.SessionId,obtained.DisplayName,obtained.ExpiresAt);
-     }
-    finally{lock(sync)signing=false;}
-   },ct);}catch{signing=false;throw;}
+    // Interactive Access login precedes the short HTTP transport timeouts. It is
+    // still owned by this original session operation and cancelled on retirement.
+    using var interactive=CancellationTokenSource.CreateLinkedTokenSource(token);
+    interactive.CancelAfter(TimeSpan.FromMinutes(5));
+    if(access is not null && accessOrigin is not null)
+     await access.AcquireForRequestAsync(accessOrigin,interactive.Token).ConfigureAwait(false);
+    var obtained=await originalFlow.RunAsync(original,()=>CurrentGeneration(original),interactive.Token).ConfigureAwait(false);
+    lock(sync)
+    {
+     interactive.Token.ThrowIfCancellationRequested();
+     if(!CurrentGeneration(original)) throw new OperationCanceledException("Account context retired",token);
+     if(obtained.ExpiresAt<=clock.GetUtcNow()) throw new IOException("Account session expired during sign-in.");
+     credential=obtained;
+     observation=new(obtained.AccountId,obtained.SessionId,obtained.DisplayName,obtained.ExpiresAt);
+     return observation;
+    }
+   },ct,signIn:true);
   }
  }
- public Task<ApiResult<RemoteCurrent>> CurrentAsync(CancellationToken ct)=>ReadAsync((a,c,t)=>a.CurrentForHostAsync(c.AccessToken,()=>CurrentCredential(c),t),ct);
- public Task<ApiResult<RemoteProfile>> ProfileAsync(CancellationToken ct)=>ReadAsync((a,c,t)=>a.ProfileForHostAsync(c.AccessToken,()=>CurrentCredential(c),t),ct);
- public Task<ApiResult<RemoteSession[]>> SessionsAsync(CancellationToken ct)=>ReadAsync((a,c,t)=>a.SessionsAsync(c.AccessToken,t),ct);
- private Task<ApiResult<T>> ReadAsync<T>(Func<WorkerAccountApiClient,NativeCakeCredential,CancellationToken,Task<ApiResult<T>>> body,CancellationToken ct)
+ public Task<ApiResult<RemoteCurrent>> CurrentAsync(CancellationToken ct)
+  =>ReadAsync<RemoteCurrent>((a,c,admit,t)=>a.CurrentForHostAsync(c.AccessToken,admit,t),ct,checkCurrent:true);
+ public Task<ApiResult<RemoteProfile>> ProfileAsync(CancellationToken ct)
+  =>ReadAsync<RemoteProfile>((a,c,admit,t)=>a.ProfileForHostAsync(c.AccessToken,admit,t),ct);
+ public Task<ApiResult<RemoteSession[]>> SessionsAsync(CancellationToken ct)
+  =>ReadAsync<RemoteSession[]>((a,c,admit,t)=>a.SessionsForHostAsync(c.AccessToken,admit,t),ct);
+
+ private Task<ApiResult<T>> ReadAsync<T>(
+  Func<WorkerAccountApiClient,NativeCakeCredential,Func<bool>,CancellationToken,Task<ApiResult<T>>> body,
+  CancellationToken ct,bool checkCurrent=false)
  {
   lock(sync)
   {
-   DemandAdmission();ct.ThrowIfCancellationRequested();var original=credential;var originalApi=api;
-   if(originalApi is null||original is null||!CurrentCredential(original))return Task.FromResult(new ApiResult<T>(default,ApiFailure.InvalidToken));
-   return Issue(async token=>
+   DemandAdmission();
+   ct.ThrowIfCancellationRequested();
+   var original=credential;
+   var originalApi=api;
+   if(originalApi is null) return Task.FromResult(new ApiResult<T>(default,ApiFailure.Unavailable));
+   if(original is null || !CurrentCredential(original)) return Task.FromResult(new ApiResult<T>(default,ApiFailure.InvalidToken));
+   var readGeneration=generation;
+   bool Admit() { lock(sync) return CurrentCredential(original) && generation==readGeneration
+    && (checkCurrent || observation is not null); }
+   return Issue<ApiResult<T>>(async token=>
    {
-    if(!CurrentCredential(original))return new(default,ApiFailure.InvalidToken);
-    var result=await NativeCakeErrors.Await(body(originalApi,original,token)).ConfigureAwait(false);token.ThrowIfCancellationRequested();
-    lock(sync){if(!CurrentCredential(original))return new(default,ApiFailure.InvalidToken);if(result.Failure==ApiFailure.InvalidToken){credential=null;generation++;}}
-    return result;
+    if(!Admit()) return new(default,ApiFailure.Unavailable);
+    var result=await NativeCakeErrors.Await(body(originalApi,original,Admit,token)).ConfigureAwait(false);
+    token.ThrowIfCancellationRequested();
+    lock(sync)
+    {
+     if(!CurrentCredential(original)) return new(default,ApiFailure.InvalidToken);
+     // The Worker lists all active sessions of this account, including ours.
+     if(result.Value is RemoteSession[] sessions && !sessions.Any(item=>item.SessionID==original.SessionId))
+      result=new(default,ApiFailure.InvalidResponse);
+     if(result.Failure==ApiFailure.InvalidToken) RetireCredential();
+     // An older in-flight success must not restore the account after a failed
+     // check. A fresh CurrentAsync can still retry with the original credential.
+     else if(readGeneration!=generation) return new(default,ApiFailure.Unavailable);
+     else if(result.Failure!=ApiFailure.None) { observation=null; generation++; }
+     else if(result.Value is RemoteCurrent current)
+      observation=new(current.AccountID,original.SessionId,current.DisplayName,original.ExpiresAt);
+     else if(observation is null) return new(default,ApiFailure.Unavailable);
+     return result;
+    }
    },ct);
   }
  }
@@ -90,8 +131,14 @@ public sealed class NativeCakeAccountSession:INativeCakeAccountSession
  {
   lock(sync)
   {
-   DemandAdmission();ct.ThrowIfCancellationRequested();var original=credential;credential=null;generation++;
-   var originalApi=api;if(originalApi is null||original is null)return Task.FromResult(new ApiResult<RemoteMutationAcknowledgement>(null,ApiFailure.InvalidToken));
+   DemandAdmission();
+   ct.ThrowIfCancellationRequested();
+   var original=credential;
+   var originalApi=api;
+   RetireCredential();
+   if(originalApi is null) return Task.FromResult(new ApiResult<RemoteMutationAcknowledgement>(null,ApiFailure.Unavailable));
+   if(original is null || original.ExpiresAt<=clock.GetUtcNow())
+    return Task.FromResult(new ApiResult<RemoteMutationAcknowledgement>(null,ApiFailure.InvalidToken));
    return Issue(token=>originalApi.SignOutAsync(original.AccessToken,token),ct); // memory revoked before I/O; actual server acknowledgement retained.
   }
  }
@@ -100,8 +147,8 @@ public sealed class NativeCakeAccountSession:INativeCakeAccountSession
   lock(sync)
   {
    var original=credential;
-   if(original is null||!CurrentCredential(original)){snapshot=null;return false;}
-   snapshot=new(original.AccountId,original.SessionId,original.DisplayName,original.ExpiresAt);return true;
+   snapshot=original is not null && CurrentCredential(original) ? observation : null;
+   return snapshot is not null;
   }
  }
  public Task<ApiResult<RemoteMutationAcknowledgement>> RevokeSessionAsync(Guid selectedSessionId,CancellationToken ct)
@@ -114,23 +161,33 @@ public sealed class NativeCakeAccountSession:INativeCakeAccountSession
   lock(sync)
   {
    DemandAdmission();ct.ThrowIfCancellationRequested();var original=credential;var originalApi=api;
-   if(original is null||originalApi is null||!CurrentCredential(original))return Task.FromResult(new ApiResult<RemoteMutationAcknowledgement>(null,ApiFailure.InvalidToken));
-   credential=null;generation++; // Private local context retires BEFORE actual canonical mutation I/O.
+   if(originalApi is null) return Task.FromResult(new ApiResult<RemoteMutationAcknowledgement>(null,ApiFailure.Unavailable));
+   if(original is null || !CurrentCredential(original)) return Task.FromResult(new ApiResult<RemoteMutationAcknowledgement>(null,ApiFailure.InvalidToken));
+   if(observation is null) return Task.FromResult(new ApiResult<RemoteMutationAcknowledgement>(null,ApiFailure.Unavailable));
+   RetireCredential(); // Private local context retires BEFORE actual canonical mutation I/O.
    return Issue(token=>mutation(originalApi,original,token),ct); // No automatic retry after unknown completion.
   }
  }
+ // All credential changes are made under the original owner lock.
+ private void RetireCredential() { credential=null; observation=null; generation++; }
  private bool CurrentGeneration(long original){lock(sync)return !closing&&generation==original;}
- private bool CurrentCredential(NativeCakeCredential original){lock(sync){if(credential is {} current&&clock.GetUtcNow()>=current.ExpiresAt){credential=null;generation++;}return !closing&&ReferenceEquals(credential,original);}}
+ private bool CurrentCredential(NativeCakeCredential original)
+ {
+  if(credential is {} current && clock.GetUtcNow()>=current.ExpiresAt) RetireCredential();
+  return !closing && ReferenceEquals(credential,original);
+ }
  private void DemandAdmission()
  {
   ObjectDisposedException.ThrowIf(closing,this);issued.RemoveAll(x=>x.Task?.IsCompletedSuccessfully==true);
   if(capacitySealed)throw capacityRefusal;if(issued.Count>=16){capacitySealed=true;throw capacityRefusal;}
  }
- private Task<T> Issue<T>(Func<CancellationToken,Task<T>> body,CancellationToken ct)
+ private Task<T> Issue<T>(Func<CancellationToken,Task<T>> body,CancellationToken ct,bool signIn=false)
  {
   // Caller holds the SAME owner lock; publish before any cancellation/body callback.
   var record=new Work();var gate=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-  var actual=RunIssueAsync(gate.Task,body,ct,record);record.Task=actual;issued.Add(record);gate.SetResult();return actual;
+  var actual=RunIssueAsync(gate.Task,body,ct,record);record.Task=actual;issued.Add(record);
+  if(signIn) signing=record;
+  gate.SetResult();return actual;
  }
  private async Task<T> RunIssueAsync<T>(Task gate,Func<CancellationToken,Task<T>> body,CancellationToken caller,Work record)
  {
@@ -138,13 +195,20 @@ public sealed class NativeCakeAccountSession:INativeCakeAccountSession
   try{linked=CancellationTokenSource.CreateLinkedTokenSource(caller,stop.Token);linked.Token.ThrowIfCancellationRequested();result=await NativeCakeErrors.Await(body(linked.Token)).ConfigureAwait(false);}
   catch(Exception e){NativeCakeErrors.Add(errors,e);}
   finally{try{linked?.Dispose();}catch(Exception e){NativeCakeErrors.Add(errors,e);}}
-  lock(sync)record.Errors=errors.ToArray();NativeCakeErrors.Throw(errors);return result;
+  lock(sync)
+  {
+   // A caller can cancel before the issued body starts. Release admission here
+   // so even that path allows a subsequent deliberate sign-in.
+   if(ReferenceEquals(signing,record)) signing=null;
+   record.Errors=errors.ToArray();
+  }
+  NativeCakeErrors.Throw(errors);return result;
  }
  public Task CloseAndDrainAsync()
  {
   lock(sync)
   {
-   if(close is not null)return close;closing=true;credential=null;generation++;
+   if(close is not null)return close;closing=true;RetireCredential();
    var originals=issued.ToArray();var gate=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
    close=CloseCoreAsync(gate.Task,originals);gate.SetResult();return close;
   }

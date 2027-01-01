@@ -1,23 +1,29 @@
 <Cui id="app.play" version="1">
   <Actions>
     <Action name="Open" command="Open" parameter="{Binding item}" />
+    <Action name="MarkCorrect" command="MarkCorrect" parameter="{Binding option}" />
+    <Action name="RemoveOption" command="RemoveOption" parameter="{Binding option}" />
     <Action name="Answer" command="Answer" parameter="{Binding choice}" />
     <Action name="Square" command="Square" parameter="{Binding square}" />
     <Action name="Remove" command="Remove" parameter="{Binding opponent}" />
     <Action name="Seek" command="Seek" parameter="{Binding turn}" />
   </Actions>
-  <Page>
+  <Theme Name="user_preference">
+  <Page Role="main" AccessibleName="Play">
     <Container Type="Vertical Stack" VerticalScrolling="True" HorizontalScrolling="False" Padding="24" CellGap="16" Background="{Resource CuiBackgroundBrush}">
       <Container Type="Wrap" CellGap="10">
         <Button Content="Back to Play" action="Home" IsVisible="{Binding Away}" />
-        <Text Text="{Binding Title}" TextWrapping="Wrap" FontSize="26" FontWeight="Bold" />
-        <Button Content="Create with 9to1" action="Create" IsVisible="{Binding CanCreate}" />
+        <Text Text="{Binding Title}" TextWrapping="Wrap" FontSize="26" FontRole="PageTitle" />
+        <Button Content="Create quiz" Action="Compose" AccentRole="Primary" IsVisible="{Binding Home}" />
+        <Button Content="Plan a game in Chat" Action="Create" IsVisible="{Binding CanCreate}" />
       </Container>
-      <Text id="play-status" Text="{Binding Status}" MinHeight="22" Role="status" TextWrapping="Wrap" IsVisible="{Binding ShowStatus}" />
-      <Container Type="Wrap" CellGap="8" IsVisible="{Binding ConfirmDiscard}">
+      <Container Type="Vertical Stack" IsVisible="{Binding ShowStatus}" BringIntoView="{Binding ShowStatus}">
+        <Text id="play-status" Text="{Binding Status}" MinHeight="22" Role="status" TextWrapping="Wrap" />
+      </Container>
+      <Container Type="Wrap" CellGap="8" IsVisible="{Binding ConfirmDiscard}" BringIntoView="{Binding ConfirmDiscard}">
         <Text Text="Discard this unsaved quiz?" VerticalAlignment="Center" />
         <Button Content="Keep editing" Action="KeepQuiz" />
-        <Button Content="Discard quiz" Action="DiscardQuiz" />
+        <Button Content="Discard quiz" Action="DiscardQuiz" AccentRole="Negative" />
       </Container>
       <Container Type="Vertical Stack" CellGap="14" IsVisible="{Binding Home}">
         <Container Type="Grid" ColumnSizes="1fr Auto" CellGap="8">
@@ -28,14 +34,13 @@
           <Button Content="Games" action="Games" Selected="{Binding Games}" />
           <Button Content="Continue" action="Continue" Selected="{Binding Continue}" />
           <Button Content="Results and replay" action="Results" Selected="{Binding Results}" />
-          <Button Content="Create maths quiz" action="Compose" />
         </Container>
         <Container Type="Wrap" CellGap="8" IsVisible="{Binding Games}">
             <Button Content="All" action="All" Selected="{Binding All}" />
             <Button Content="Quiz" action="Quiz" Selected="{Binding Quiz}" />
             <Button Content="Strategy" action="Strategy" Selected="{Binding Strategy}" />
         </Container>
-        <Text Text="No matching games or sessions." IsVisible="{Binding Empty}" />
+        <Text Text="{Binding EmptyMessage}" TextWrapping="Wrap" IsVisible="{Binding Empty}" />
         <Repeat Source="{Binding Items}" As="item" Key="{Binding item.Id}">
           <Container Type="Vertical Stack" Background="{Resource CuiPanelBrush}" Padding="16" Margin="0 0 0 10" CellGap="8" CornerRadius="16">
             <Text Text="{Binding item.Name}" TextWrapping="Wrap" FontWeight="Bold" FontSize="18" />
@@ -44,16 +49,98 @@
           </Container>
         </Repeat>
       </Container>
-      <Container Type="Vertical Stack" CellGap="10" IsVisible="{Binding Compose}" MaxWidth="820" HorizontalAlignment="Left" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="16">
-        <Text Text="Draft · Differentiation quiz" FontSize="18" FontWeight="Bold" />
-        <Text Text="Give your quiz a name and choose 1–100 questions. You can try the first question before saving." TextWrapping="Wrap" />
-        <Input id="play-title" Type="Text" Value="{Binding QuizName, Mode=TwoWay}" placeholder-text="Quiz name (optional)" accessible-name="Quiz name" />
-        <Input id="play-draft" Type="Text" Value="{Binding Prompt, Mode=TwoWay}" placeholder-text="Number of questions or maths quiz description" accessible-name="Number of questions or maths quiz description" />
-        <Container Type="Wrap" CellGap="10">
-          <Button Content="Validate" action="Validate" />
-          <Button Content="Test first question" action="Test" IsVisible="{Binding Valid}" />
-          <Button Content="Save game" action="Save" IsVisible="{Binding Valid}" />
+      <Container Type="Vertical Stack" CellGap="14" IsVisible="{Binding Authoring}" MaxWidth="820" HorizontalAlignment="Stretch">
+        <Container Type="Wrap" CellGap="8" IsVisible="{Binding Editing}" IsEnabled="{Binding Idle}">
+          <Button Content="Write questions" Action="Write" Selected="{Binding Compose}" />
+          <Button Content="Draft with Dulche" Action="Brief" Selected="{Binding Brief}" />
+          <Button Content="Undo" Action="Undo" IsVisible="{Binding Compose}" Interactive="{Binding CanUndo}" />
+          <Button Content="Redo" Action="Redo" IsVisible="{Binding Compose}" Interactive="{Binding CanRedo}" />
         </Container>
+        <If Condition="{Binding Brief}">
+          <Container Type="Vertical Stack" CellGap="10" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+            <Text Text="Describe your quiz" FontRole="SectionTitle" FontSize="18" />
+            <Text Text="Include the subject, level, number of questions and who will play. Only this description goes to your selected local model." TextWrapping="Wrap" />
+            <Input id="play-draft" Type="Text" Value="{Binding Prompt, Mode=TwoWay}" AccessibleName="Quiz description"
+                   AcceptsReturn="True" TextWrapping="Wrap" MinHeight="112" MaxHeight="240" Interactive="{Binding Idle}" />
+            <Text Text="Generating replaces your whole draft. You can undo this in Write questions." IsVisible="{Binding Replacing}" TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Text Text="Local drafting is unavailable here. Choose Write questions to continue manually." IsVisible="{Binding LocalUnavailable}" TextWrapping="Wrap" />
+            <Container Type="Wrap" CellGap="8">
+              <Button Content="Generate draft" Action="Generate" AccentRole="Primary" Interactive="{Binding CanGenerate}" />
+              <Button Content="Stop drafting" Action="Stop" IsVisible="{Binding Generating}" />
+            </Container>
+          </Container>
+        </If>
+        <If Condition="{Binding Compose}">
+          <Container Type="Vertical Stack" CellGap="8" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+            <Text Text="Quiz title" FontRole="FieldLabel" />
+            <Input id="play-title" Type="Text" Value="{Binding QuizName, Mode=TwoWay}" AccessibleName="Quiz title" />
+            <Text Text="Subject or category" FontRole="FieldLabel" />
+            <Input id="play-category" Type="Text" Value="{Binding Category, Mode=TwoWay}" AccessibleName="Subject or category" />
+            <Container Type="Wrap" CellGap="10">
+              <Text Text="Player limit, including you" VerticalAlignment="Center" />
+              <Input id="play-capacity" Type="Select" ItemsSource="{Binding Capacities}" SelectedIndex="{Binding Capacity, Mode=TwoWay}" AccessibleName="Player limit, including you" />
+            </Container>
+          </Container>
+        </If>
+        <If Condition="{Binding Review}">
+          <Container Type="Vertical Stack" CellGap="8" BringIntoView="True">
+            <Text Text="Review quiz · Unsaved" FontRole="SectionTitle" FontSize="18" />
+            <Text Text="{Binding ReviewHeading}" TextWrapping="Wrap" />
+            <Text Text="One point per correct answer. No tools. Choose timing and opponents in setup after saving." Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
+          </Container>
+        </If>
+        <Container Type="Wrap" CellGap="8" IsVisible="{Binding QuestionNavigation}" IsEnabled="{Binding Idle}">
+          <Input id="play-question-list" Type="Select" ItemsSource="{Binding QuestionNumbers}" SelectedIndex="{Binding QuestionIndex, Mode=TwoWay}" AccessibleName="Go to question" />
+          <Button Content="Previous" Action="PreviousQuestion" Interactive="{Binding PreviousQuestion}" AccessibleName="Previous question" />
+          <Button Content="Next" Action="NextQuestion" Interactive="{Binding MoreQuestions}" AccessibleName="Next question" />
+          <Button Content="Add question" Action="AddQuestion" IsVisible="{Binding Compose}" Interactive="{Binding CanAddQuestion}" />
+        </Container>
+        <If Condition="{Binding Compose}">
+          <Container Type="Vertical Stack" CellGap="10" Padding="16" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+            <Text Text="Question" FontRole="FieldLabel" />
+            <Input id="play-question" Type="Text" Value="{Binding QuestionPrompt, Mode=TwoWay}" AccessibleName="Question"
+                   AcceptsReturn="True" TextWrapping="Wrap" MinHeight="70" MaxHeight="180" />
+            <Text Text="Add 2–8 choices. Select a letter to mark the correct answer." TextWrapping="Wrap" Foreground="{Resource CuiTextSoftBrush}" />
+            <Repeat Source="{Binding Options}" As="option" Key="{Binding option.Id}">
+              <Container Type="Grid" ColumnSizes="Auto 1fr Auto" CellGap="8" Margin="0 0 0 6">
+                <Button Content="{Binding option.Mark}" Action="MarkCorrect" Selected="{Binding option.Correct}" AccessibleName="{Binding option.MarkLabel}" Tooltip="{Binding option.MarkLabel}" MinWidth="44" Padding="10 8" />
+                <Input Column="1" Type="Text" Value="{Binding option.Text, Mode=TwoWay}" AccessibleName="{Binding option.Label}" TextWrapping="Wrap" MinHeight="40" MaxHeight="144" />
+                <Button Column="2" Content="Remove" Action="RemoveOption" IsVisible="{Binding option.CanRemove}" AccessibleName="{Binding option.RemoveLabel}" />
+              </Container>
+            </Repeat>
+            <Container Type="Wrap" CellGap="10">
+              <Button Content="Add choice" Action="AddOption" Interactive="{Binding CanAddOption}" />
+              <Text Text="{Binding AnswerKey}" VerticalAlignment="Center" Role="status" />
+            </Container>
+            <Text Text="Explanation after reveal · optional" FontRole="FieldLabel" />
+            <Input id="play-explanation" Type="Text" Value="{Binding Explanation, Mode=TwoWay}" AccessibleName="Explanation after reveal"
+                   AcceptsReturn="True" TextWrapping="Wrap" MinHeight="60" MaxHeight="170" />
+            <Text Text="Question topic · optional" FontRole="FieldLabel" />
+            <Input id="play-topic" Type="Text" Value="{Binding Topic, Mode=TwoWay}" AccessibleName="Question topic" />
+            <Container Type="Wrap" CellGap="8" IsVisible="{Binding CanRemoveQuestion}">
+              <Button Content="Move earlier" Action="MoveEarlier" Interactive="{Binding PreviousQuestion}" />
+              <Button Content="Move later" Action="MoveLater" Interactive="{Binding MoreQuestions}" />
+              <Button Content="Remove question" Action="RemoveQuestion" AccentRole="Negative" />
+            </Container>
+          </Container>
+        </If>
+        <Container Type="Wrap" CellGap="10" IsVisible="{Binding Compose}">
+          <Button Content="Review quiz" Action="Validate" AccentRole="Primary" />
+          <Text Text="{Binding DraftLabel}" VerticalAlignment="Center" Foreground="{Resource CuiTextSoftBrush}" />
+        </Container>
+        <If Condition="{Binding Review}">
+          <Container Type="Vertical Stack" CellGap="14">
+            <Container Type="Vertical Stack" Padding="18" Background="{Resource CuiPanelBrush}" CornerRadius="16">
+              <Text Text="{Binding ReviewText}" TextWrapping="Wrap" />
+            </Container>
+            <Container Type="Wrap" CellGap="8" IsEnabled="{Binding Idle}">
+              <Button Content="Edit draft" Action="Write" />
+              <Button Content="Test question" Action="Test" />
+              <Button Content="Save game" Action="Save" AccentRole="Primary" />
+            </Container>
+          </Container>
+        </If>
+        <Button Content="Back to review" Action="EndTest" HorizontalAlignment="Left" IsVisible="{Binding Test}" />
       </Container>
       <Text Text="{Binding Summary}" TextWrapping="Wrap" IsVisible="{Binding HasSummary}" />
       <If Condition="{Binding Setup}">
@@ -81,7 +168,9 @@
           <Text Text="{Binding QuestionText}" FontSize="21" FontWeight="Bold" TextWrapping="Wrap" />
           <Text Text="Choose one answer, then submit. No tools or assistance." TextWrapping="Wrap" />
           <Repeat Source="{Binding Choices}" As="choice" Key="{Binding choice.Id}">
-            <Button Content="{Binding choice.Name}" HorizontalContentAlignment="Left" action="Answer" Selected="{Binding choice.Selected}" Padding="16,12" MinHeight="48" HorizontalAlignment="Stretch" />
+            <Button AccessibleName="{Binding choice.Name}" HorizontalContentAlignment="Stretch" Action="Answer" Selected="{Binding choice.Selected}" Padding="16,12" MinHeight="48" HorizontalAlignment="Stretch">
+              <Text Text="{Binding choice.Name}" TextWrapping="Wrap" IsHitTestVisible="False" />
+            </Button>
           </Repeat>
           <Text Text="{Binding DraftState}" TextWrapping="Wrap" />
           <Button Content="Submit answer" action="Submit" Interactive="{Binding CanSubmit}" HorizontalAlignment="Left" />
@@ -138,4 +227,5 @@
       </If>
     </Container>
   </Page>
+  </Theme>
 </Cui>

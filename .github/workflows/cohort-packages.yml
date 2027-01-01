@@ -1,13 +1,15 @@
-name: HavenOS cohort packages
+name: HavenOS source builds and cohort admission metadata
 
 on:
   workflow_dispatch:
   push:
     paths:
+      - '.github/scripts/prepare-cui-build.sh'
       - "9to1 Workspace/Data/**"
       - "9to1 Workspace/Present/present-engine/**"
       - "9to1 OS/compatibility/wine/**"
       - "9to1 OS/packaging/cohort/**"
+      - "9to1 OS/packaging/llamacpp/cohort-artifact.lock.json"
       - ".github/workflows/cohort-packages.yml"
 
 permissions:
@@ -15,9 +17,13 @@ permissions:
 
 jobs:
   package:
+    name: Compile Data and Present and check cohort metadata
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Initialise pinned CUI compiler and Linux accessibility sources
+        run: bash .github/scripts/prepare-cui-build.sh
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
@@ -29,24 +35,19 @@ jobs:
         run: dotnet build "9to1 Workspace/Data/App/HavenOS.Data.App.csproj" -c Release --nologo
       - name: Build Present worker
         run: cmake -S "9to1 Workspace/Present/present-engine" -B build/present -DCMAKE_BUILD_TYPE=Release && cmake --build build/present --parallel
-      - name: Build cohort Debian artifacts
-        run: VERSION="0.1.${GITHUB_RUN_NUMBER}" PRESENT_BUILD_DIR="$PWD/build/present" bash "9to1 OS/packaging/cohort/build-debs.sh" artifacts/cohort
-      - name: Verify clean extraction and runtime contracts
-        run: bash "9to1 OS/packaging/cohort/verify-debs.sh" artifacts/cohort
-      - name: Upload immutable cohort
-        id: upload
+      # Source-carrier packages were retired. Standalone .debs must pass the
+      # separate stage-cohort.sh byte and entrypoint checks before installation.
+      - name: Check immutable package admission records
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          python3 -B "9to1 OS/packaging/cohort/verify-admission.py" | tee artifacts/admission.txt
+          sha256sum "9to1 OS/packaging/llamacpp/cohort-artifact.lock.json" >> artifacts/admission.txt
+          echo "Metadata only. No package bytes were staged, tested or released." >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload admission report
         uses: actions/upload-artifact@v4
         with:
-          name: havenos-cohort-${{ github.sha }}
-          path: artifacts/cohort
+          name: havenos-cohort-metadata-${{ github.sha }}
+          path: artifacts/admission.txt
           if-no-files-found: error
           retention-days: 30
-      - name: Publish artifact identity
-        run: |
-          printf 'artifact_id=%s\nartifact_digest=%s\n' \
-            '${{ steps.upload.outputs.artifact-id }}' \
-            '${{ steps.upload.outputs.artifact-digest }}' >> artifacts/cohort/package-release-record.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: havenos-cohort-release-record-${{ github.sha }}
-          path: artifacts/cohort/package-release-record.txt

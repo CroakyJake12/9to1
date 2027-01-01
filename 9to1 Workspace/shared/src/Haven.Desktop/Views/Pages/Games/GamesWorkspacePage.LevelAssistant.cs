@@ -107,7 +107,7 @@ internal sealed partial class GamesWorkspacePage
     private Target? CaptureLevelTarget()
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (!LevelInteractive || HasLiveUe6Session || !IsEffectivelyVisible || HasDirtySource || _runner.IsRunning ||
+        if (!LevelInteractive || HasLiveUe6Session || !IsEffectivelyVisible || HasDirtySource ||
             _canonicalStore is not GamesCanonicalProjectStore || _canonicalPreviewScene is not { } scene ||
             _canonicalProject is not { } project || _canonicalProjectRoot is not { } root ||
             _canonicalSceneChoices.FirstOrDefault(s => s.Id == scene.Id) is not { } choice) return null;
@@ -172,7 +172,8 @@ internal sealed partial class GamesWorkspacePage
                     !project.Scenes.Any(s => s.Id == before.Id && s.Path == choice.Path))
                     throw new UnauthorizedAccessException();
                 await owner.DemandAsync(ct);
-                await store.ApplySceneRevisionAsync(root, choice.Path, before, after, ct);
+                await store.ApplySceneRevisionAsync(root, choice.Path, before, after, ct,
+                    check => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync<Task>(() => owner.DemandAsync(check)).GetTask().Unwrap());
                 saved = true;
                 RecordLevelChange(root, choice.Path, before, after);
             }, token);

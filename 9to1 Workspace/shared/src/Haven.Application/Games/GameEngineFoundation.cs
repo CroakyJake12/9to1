@@ -1,13 +1,10 @@
 namespace Haven.Application.Games;
 
-/// <summary>Engine identity for Games. Unreal Engine 6 is the new-work target
-/// (GAMES-UE6-01); Godot remains an explicitly named compatibility engine.
-/// An enum is an identity only: availability is always discovered, never
-/// inferred from this value or from a specification.</summary>
+/// <summary>Keep the persisted UE6 identity stable. Zero is intentionally
+/// invalid so an unknown or retired engine cannot silently become UE6.</summary>
 public enum GameEngineKind
 {
-    GodotLegacy,
-    Unreal
+    Unreal = 1
 }
 
 /// <summary>What the machine actually has for the pinned UE6 source tree. This is
@@ -38,9 +35,15 @@ public sealed record Ue6EngineQualification(
     string? EditorPath,
     string Detail)
 {
-    public bool EditorAvailable => State == Ue6EngineState.EditorAvailable;
+    public bool EditorAvailable => State == Ue6EngineState.EditorAvailable && SourcePinned &&
+        PinnedRevision == GameEngineFoundation.PinnedUe6Revision && EditorPresent &&
+        EngineVersion == GameEngineFoundation.PinnedUe6EngineVersion && !string.IsNullOrWhiteSpace(Root) &&
+        !string.IsNullOrWhiteSpace(EditorPath) && Path.IsPathFullyQualified(Root) && Path.IsPathFullyQualified(EditorPath);
     public bool SourcePinned => SourcePresent && GameEngineFoundation.IsQualifiedRevision(ActualRevision);
-    public string? UnavailableReason => EditorAvailable ? null : Detail;
+    public string? UnavailableReason => EditorAvailable ? null :
+        State == Ue6EngineState.EditorAvailable || string.IsNullOrWhiteSpace(Detail)
+            ? "The editor qualification is incomplete. Check the pinned UE6 checkout."
+            : Detail;
 }
 
 /// <summary>The machine fact source behind the UE6 entry in the engine catalog.
@@ -153,10 +156,6 @@ public sealed record GameEngineCapability(
     bool SupportsVerseTransactions,
     IGameEngineTransactionalBridge TransactionalBridge)
 {
-    /// <summary>True only for an engine kept for compatible existing projects.
-    /// A legacy engine is not a target for new Games development.</summary>
-    public bool LegacyCompatibilityOnly { get; init; }
-
     /// <summary>True only when the 9to1 authoring bridge can create and edit
     /// projects on this engine in this build. An engine binary alone does not
     /// make the authoring workflow available.</summary>
@@ -174,10 +173,7 @@ public interface IGameEngineCatalog
     GameEngineCapability Get(GameEngineKind kind);
 }
 
-/// <summary>The engine catalog observed from this machine. The UE6 entry is
-/// never advertised from the specification alone: it is derived from the probe.
-/// Godot is kept as an explicit legacy compatibility backend for existing
-/// projects and is not described as the new-work target.</summary>
+/// <summary>UE6 availability comes from the configured machine probe.</summary>
 public sealed class DefaultGameEngineCatalog : IGameEngineCatalog
 {
     private static readonly IGameEngineTransactionalBridge UnsupportedBridge =
@@ -197,22 +193,8 @@ public sealed class DefaultGameEngineCatalog : IGameEngineCatalog
         var authoring = editorBuilt;
         var ue6Reason = qualification.UnavailableReason;
 
-        _capabilities =
+        _capabilities = Array.AsReadOnly<GameEngineCapability>(
         [
-            new GameEngineCapability(
-                GameEngineKind.GodotLegacy,
-                "Godot 4.7 (legacy compatibility)",
-                true,
-                null,
-                true, true, true, true,
-                ["C#"],
-                [],
-                false,
-                UnsupportedBridge)
-            {
-                LegacyCompatibilityOnly = true,
-                CanAuthorProjects = true
-            },
             new GameEngineCapability(
                 GameEngineKind.Unreal,
                 "Unreal Engine 6 (development)",
@@ -224,14 +206,13 @@ public sealed class DefaultGameEngineCatalog : IGameEngineCatalog
                 false,
                 UnsupportedBridge)
             {
-                LegacyCompatibilityOnly = false,
                 // The engine-independent canonical project can be created and staged
                 // without a UE6 editor; when the qualified editor is present, the same
                 // canonical project opens in the real UE6 editor for authoring and Play.
                 CanCreateCanonicalProject = true,
                 CanAuthorProjects = authoring
             }
-        ];
+        ]);
     }
 
     /// <summary>The qualified fact about the configured UE6 checkout, including
@@ -254,8 +235,8 @@ public interface IGameEngineProvider
     IGameEngineCatalog EngineCatalog { get; }
 }
 
-public sealed class GodotLegacyGameEngineProvider : IGameEngineProvider
+public sealed class Ue6GameEngineProvider(IUe6EngineProbe probe) : IGameEngineProvider
 {
-    public GameEngineKind EngineKind => GameEngineKind.GodotLegacy;
-    public IGameEngineCatalog EngineCatalog { get; } = new DefaultGameEngineCatalog();
+    public GameEngineKind EngineKind => GameEngineKind.Unreal;
+    public IGameEngineCatalog EngineCatalog { get; } = new DefaultGameEngineCatalog(probe);
 }

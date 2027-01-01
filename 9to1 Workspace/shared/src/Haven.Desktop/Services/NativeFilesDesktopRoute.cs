@@ -143,6 +143,10 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
     private IOAuthBrowserLauncher? OriginalDriveBrowserLauncher() =>
         _originalProvider.GetService<IOAuthBrowserLauncher>();
 
+    private FilesDriveAccess OriginalDriveAccess() =>
+        new(_actors, _originalProvider.GetService<IProviderSecretStore>(),
+            _originalProvider.GetService<IPrivacyPreferenceStore>());
+
     // Borrow the SAME live observation source; this reference is neither Ready nor an action grant.
     internal ICuiSceneReadiness BorrowOriginalHomeReadinessForMetadata()
     {
@@ -222,7 +226,8 @@ internal sealed partial class NativeFilesDesktopRoute : IAsyncDisposable
                 interfaceTheme: _interfaceTheme, boards: _boardHost?.Invoke(_browser, actor),
                 presentCreateFolderReview: _presentCreateFolderReview, stacks: _stackHost?.Invoke(_browser, actor),
                 artifacts: _artifacts, documentArtwork: DocumentArtwork,
-                driveBrowserLauncher: OriginalDriveBrowserLauncher(), havenOwnsTabs: _havenOwnsTabs);
+                driveBrowserLauncher: OriginalDriveBrowserLauncher(), havenOwnsTabs: _havenOwnsTabs,
+                driveAccess: OriginalDriveAccess());
             await candidate.InitializeAsync(token.Token);
             await RequireReadyAsync(token.Token);
             await candidate.RevalidateOriginalOwnerAsync(token.Token);

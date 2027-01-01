@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../HavenOS.Home.csproj" />
     <ProjectReference Include="../../../framework/CUI/Themes/CakeOS.Cui.Themes.csproj" />
+    <ProjectReference Include="../../../framework/CUI/Runtime/CakeOS.Cui.Runtime.csproj" />
     <Compile Include="../../shared/src/Haven.Desktop/Services/NativeHomeThemePreferences.cs" Link="NativeHomeThemePreferences.cs" />
   </ItemGroup>
 </Project>

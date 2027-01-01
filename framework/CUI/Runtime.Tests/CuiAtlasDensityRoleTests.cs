@@ -9,12 +9,8 @@ using Xunit;
 namespace CakeOS.Cui.Runtime.Tests;
 
 /// <summary>
-/// Atlas v5.2 owner density roles. The editable Atlas installs one
-/// selector-scoped weight patch after every earlier construction normaliser:
-/// page and section titles 900, section labels 750, commands and navigation
-/// 700, selected navigation 800, field labels 700 and dialog headings 850.
-/// The Atlas-matched appearance is Professional; the other presets and high
-/// contrast keep their existing typography.
+/// Professional uses the current 9UI role weights. Other presets and
+/// high contrast retain the shared role weights. An authored weight wins.
 /// </summary>
 public sealed class CuiAtlasDensityRoleTests
 {
@@ -24,16 +20,15 @@ public sealed class CuiAtlasDensityRoleTests
         var resources = new ResourceDictionary();
         CuiThemeResourceApplier.ApplyToResources(resources,
             CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Professional), new());
-        Assert.Equal((FontWeight)CuiAtlasDensityRoles.PageTitleWeight, resources["CuiPageTitleFontWeight"]);
-        Assert.Equal((FontWeight)900, resources["CuiSectionTitleFontWeight"]);
-        Assert.Equal((FontWeight)750, resources["CuiSectionLabelFontWeight"]);
-        Assert.Equal((FontWeight)700, resources["CuiNavigationFontWeight"]);
-        Assert.Equal((FontWeight)800, resources["CuiSelectedNavigationFontWeight"]);
-        Assert.Equal((FontWeight)700, resources["CuiFieldLabelFontWeight"]);
-        Assert.Equal((FontWeight)850, resources["CuiDialogTitleFontWeight"]);
+        Assert.Equal(FontWeight.ExtraBold, resources["CuiPageTitleFontWeight"]);
+        Assert.Equal(FontWeight.ExtraBold, resources["CuiSectionTitleFontWeight"]);
+        Assert.Equal(FontWeight.Bold, resources["CuiSectionLabelFontWeight"]);
+        Assert.Equal(FontWeight.SemiBold, resources["CuiNavigationFontWeight"]);
+        Assert.Equal(FontWeight.Bold, resources["CuiSelectedNavigationFontWeight"]);
+        Assert.Equal(FontWeight.SemiBold, resources["CuiFieldLabelFontWeight"]);
+        Assert.Equal(FontWeight.ExtraBold, resources["CuiDialogTitleFontWeight"]);
 
-        // The roles are surface semantics, so every appearance carries the same
-        // weights; high contrast changes contrast, not these role weights.
+        // All other appearances share the fallback role table.
         foreach (var (theme, highContrast) in new[]
                  {
                      (CuiTheme.Glow, false), (CuiTheme.Playful, false), (CuiTheme.Cinematic, false),
@@ -58,7 +53,7 @@ public sealed class CuiAtlasDensityRoleTests
             CuiThemeResourceApplier.ApplyToResources(resources,
                 CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Professional), new());
             using var loader = new CuiControlLoader();
-            var (root, diagnostics) = loader.LoadMarkup("<Page><Container Type='Vertical Stack'>" +
+            var (root, diagnostics) = loader.LoadMarkup("<Theme Name='Professional'><Page><Container Type='Vertical Stack'>" +
                 "<Text Text='Page' FontRole='PageTitle'/>" +
                 "<Text Text='Section' FontRole='SectionTitle'/>" +
                 "<Text Text='Label' FontRole='SectionLabel'/>" +
@@ -68,7 +63,7 @@ public sealed class CuiAtlasDensityRoleTests
                 "<Text Text='Dialog' FontRole='DialogHeading'/>" +
                 "<Text Text='Own' FontRole='PageTitle' FontWeight='800'/>" +
                 "<Text Text='Main'/>" +
-                "</Container></Page>");
+                "</Container></Page></Theme>");
             Assert.Empty(diagnostics); Assert.NotNull(root);
             var window = new Window { Content = root, Resources = resources, Width = 480, Height = 480 };
             try
@@ -76,13 +71,13 @@ public sealed class CuiAtlasDensityRoleTests
                 window.Show(); window.UpdateLayout();
                 var text = root!.GetVisualDescendants().OfType<TextBlock>()
                     .ToDictionary(block => block.Text!, block => block);
-                Assert.Equal((FontWeight)900, text["Page"].FontWeight);
-                Assert.Equal((FontWeight)900, text["Section"].FontWeight);
-                Assert.Equal((FontWeight)750, text["Label"].FontWeight);
-                Assert.Equal((FontWeight)700, text["Nav"].FontWeight);
-                Assert.Equal((FontWeight)800, text["Selected"].FontWeight);
-                Assert.Equal((FontWeight)700, text["Field"].FontWeight);
-                Assert.Equal((FontWeight)850, text["Dialog"].FontWeight);
+                Assert.Equal(FontWeight.ExtraBold, text["Page"].FontWeight);
+                Assert.Equal(FontWeight.ExtraBold, text["Section"].FontWeight);
+                Assert.Equal(FontWeight.Bold, text["Label"].FontWeight);
+                Assert.Equal(FontWeight.SemiBold, text["Nav"].FontWeight);
+                Assert.Equal(FontWeight.Bold, text["Selected"].FontWeight);
+                Assert.Equal(FontWeight.SemiBold, text["Field"].FontWeight);
+                Assert.Equal(FontWeight.ExtraBold, text["Dialog"].FontWeight);
                 // A deliberate authored weight is an instance value, so the role
                 // does not overwrite it; Main keeps the ordinary body typography.
                 Assert.Equal((FontWeight)800, text["Own"].FontWeight);
@@ -106,19 +101,19 @@ public sealed class CuiAtlasDensityRoleTests
             var model = new CuiViewModel();
             model.Set("RowRole", "Navigation");
             using var loader = new CuiControlLoader(); loader.SetBindingContext(model);
-            var (root, diagnostics) = loader.LoadMarkup("<Page><Container Type='Vertical Stack'>" +
+            var (root, diagnostics) = loader.LoadMarkup("<Theme Name='Professional'><Page><Container Type='Vertical Stack'>" +
                 "<Text Text='Row' FontRole='{Binding RowRole}'/>" +
-                "</Container></Page>");
+                "</Container></Page></Theme>");
             Assert.Empty(diagnostics); Assert.NotNull(root); loader.WireBindings(root!);
             var window = new Window { Content = root, Resources = resources, Width = 480, Height = 480 };
             try
             {
                 window.Show(); window.UpdateLayout();
                 var row = root!.GetVisualDescendants().OfType<TextBlock>().Single();
-                Assert.Equal((FontWeight)700, row.FontWeight);
+                Assert.Equal(FontWeight.SemiBold, row.FontWeight);
                 model.Set("RowRole", "SelectedNavigation");
                 loader.RefreshBindings(); window.UpdateLayout();
-                Assert.Equal((FontWeight)800, row.FontWeight);
+                Assert.Equal(FontWeight.Bold, row.FontWeight);
             }
             finally { window.Close(); }
         }, CancellationToken.None);
@@ -139,10 +134,10 @@ public sealed class CuiAtlasDensityRoleTests
                 }
             };
             using var loader = new CuiControlLoader();
-            var (root, diagnostics) = loader.LoadMarkup("<Page><Container Type='Vertical Stack'>" +
+            var (root, diagnostics) = loader.LoadMarkup("<Theme Name='Professional'><Page><Container Type='Vertical Stack'>" +
                 "<Text Text='Page' FontRole='PageTitle'/>" +
                 "<Text Text='Label' FontRole='SectionLabel'/>" +
-                "</Container></Page>");
+                "</Container></Page></Theme>");
             Assert.Empty(diagnostics); Assert.NotNull(root);
             foreach (var control in root!.GetVisualDescendants().Prepend(root).OfType<Control>())
                 CuiCustomThemeResourceApplier.ApplyToResources(control.Resources, theme);

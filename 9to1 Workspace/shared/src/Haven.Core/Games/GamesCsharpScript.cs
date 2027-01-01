@@ -1,10 +1,8 @@
 namespace Haven.Core.Games;
 
 /// <summary>
-/// Games gameplay source is C#. The engine's C# script loader binds a script to the
-/// class whose name matches its file name, so gameplay templates and generated graph
-/// output derive one canonical identifier from the destination file stem. Existing
-/// GDScript files stay readable project sources, but they are not gameplay scripts.
+/// Generate stable class names for the managed component host. Source paths
+/// are relative to the game and never confer permission to execute a component.
 /// </summary>
 public static class GamesCsharpScript
 {
@@ -44,6 +42,8 @@ public static class GamesCsharpScript
 
     private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal)
     {
+        // A generated class cannot share a name with one of its members.
+        "OnReady", "PositionX", "PositionY", "Output",
         "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
         "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else",
         "enum", "event", "explicit", "extern", "false", "finally", "fixed", "float", "for",

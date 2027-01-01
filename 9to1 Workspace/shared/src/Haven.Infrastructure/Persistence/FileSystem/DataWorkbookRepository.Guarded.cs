@@ -106,13 +106,16 @@ public sealed partial class DataWorkbookRepository
         var identity = await GetStoreIdentityAsync(token).ConfigureAwait(false);
         return await WithRootLeaseAsync(async () =>
         {
-            var directory = WorkbookDirectory(detached.Id); Directory.CreateDirectory(directory); DemandOrdinaryDirectory(directory);
-            var (current, backup) = Paths(detached.Id); DemandOrdinaryFile(current); DemandOrdinaryFile(backup);
-            var beforeHash = await FingerprintAsync(current, token).ConfigureAwait(false);
+            var directory = WorkbookDirectory(detached.Id);
+            var (current, backup) = Paths(detached.Id);
+            // Recovery reads the backup, so a change to either file can invalidate
+            // the inspected revision even if the primary is still missing.
+            var beforeHash = await FingerprintAsync(detached.Id, token).ConfigureAwait(false);
             var existing = await TryLoadAsync(current, detached.Id, token).ConfigureAwait(false);
-            if (existing is null && detached.Recovery.RecoveredFromBackup)
+            var recovering = existing is null && detached.Recovery.RecoveredFromBackup;
+            if (recovering)
                 existing = await TryLoadAsync(backup, detached.Id, token).ConfigureAwait(false);
-            if (existing is null ? detached.Version != 0 || beforeHash is not null && !detached.Recovery.RecoveredFromBackup :
+            if (existing is null ? detached.Version != 0 || beforeHash is not null || recovering :
                 existing.Version != detached.Version || existing.RevisionId != detached.RevisionId)
                 throw new InvalidOperationException("DataRevisionConflict: reopen the current workbook; no values were overwritten.");
             if (admission is null && (existing?.RecordViews.Count > 0 || existing?.Metadata.ContainsKey("data.recordSession.v1") == true))
@@ -123,7 +126,9 @@ public sealed partial class DataWorkbookRepository
             detached.Version = checked(detached.Version + 1); detached.RevisionId = Guid.NewGuid(); detached.UpdatedAt = DateTimeOffset.UtcNow;
             detached.Metadata["lastSaveReason"] = reason ?? "";
             detached.Recovery.RecoveredFromBackup = false; detached.Recovery.Message = ""; detached.Recovery.RecoveredAt = null;
-            var temporary = Path.Combine(directory, "current-" + Guid.NewGuid().ToString("N") + ".tmp");
+            // An empty workbook directory is itself evidence of a populated store.
+            // Do not create one when the first save is cancelled or refused.
+            var temporary = Path.Combine(Directory.Exists(directory) ? directory : _root, "current-" + Guid.NewGuid().ToString("N") + ".tmp");
             try
             {
                 await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous | FileOptions.WriteThrough))
@@ -135,11 +140,14 @@ public sealed partial class DataWorkbookRepository
                 if (await TryLoadAsync(temporary, detached.Id, token).ConfigureAwait(false) is null) throw new InvalidDataException("Data verification read failed.");
                 if (admission is not null && !await admission.CheckAsync(context with { Phase = DataWorkbookCommitPhase.Publication }, token).ConfigureAwait(false))
                     throw new UnauthorizedAccessException("Data permission changed before publication.");
-                if (beforeHash != await FingerprintAsync(current, token).ConfigureAwait(false))
+                if (beforeHash != await FingerprintAsync(detached.Id, token).ConfigureAwait(false))
                     throw new InvalidOperationException("DataRevisionConflict: workbook bytes changed before publication.");
+                token.ThrowIfCancellationRequested();
+                Directory.CreateDirectory(directory);
+                DemandOrdinaryDirectory(directory);
                 if (File.Exists(current))
                 {
-                    if (workbook.Recovery.RecoveredFromBackup) File.Move(current, Path.Combine(directory, "unreadable-current-" + Guid.NewGuid().ToString("N") + ".json"));
+                    if (recovering) File.Copy(current, Path.Combine(directory, "unreadable-current-" + Guid.NewGuid().ToString("N") + ".json"));
                     else File.Copy(current, backup, true);
                 }
                 File.Move(temporary, current, true);

@@ -13,6 +13,16 @@ namespace CakeOS.Cui.Runtime.Tests;
 
 public sealed class CuiIconMenuTests
 {
+    private static Avalonia.Controls.Shapes.Path SelectionMark(CuiMenuItem item)
+    {
+        var mark = Assert.Single(item.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>(),
+            path => path.Width == 16 && path.Height == 16);
+        Assert.NotNull(mark.Data);
+        Assert.NotNull(mark.Stroke);
+        Assert.False(mark.IsHitTestVisible);
+        return mark;
+    }
+
     [Fact]
     public async Task Closing_context_menu_restores_typing_to_owner_without_stealing_new_focus()
     {
@@ -86,7 +96,7 @@ public sealed class CuiIconMenuTests
                 Assert.True(choices[3].Bounds.Y > choices[0].Bounds.Y);
                 Assert.Equal("Rectangle", ControlAutomationPeer.CreatePeerForElement(choices[0])!.GetName());
                 Assert.True(Assert.Single(choices[0].GetVisualDescendants().OfType<Image>()).IsVisible);
-                Assert.Contains(choices[0].GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "✓" && text.IsVisible);
+                Assert.True(SelectionMark(choices[0]).IsVisible);
                 // A short final row and disabled cells must not strand keyboard
                 // navigation when moving vertically through the gallery.
                 CuiLifecycleProperties.SetLiteral(choices[4], "Interactive", "false", CuiPropertyLevel.Instance, "disabled gallery choice");
@@ -202,29 +212,35 @@ public sealed class CuiIconMenuTests
                 var lockedItem = items[2];
                 checkItem.StaysOpenOnClick = true;
                 radioItem.StaysOpenOnClick = true;
-                var checkMark = Assert.Single(checkItem.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "✓");
-                var radioMark = Assert.Single(radioItem.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "●");
-                var lockedMark = Assert.Single(lockedItem.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "✓");
+                var checkMark = SelectionMark(checkItem);
+                var radioMark = SelectionMark(radioItem);
+                var lockedMark = SelectionMark(lockedItem);
                 Assert.True(checkMark.IsVisible);
+                Assert.Null(checkMark.Fill);
                 Assert.True(radioMark.IsVisible);
+                Assert.Same(radioMark.Stroke, radioMark.Fill);
+                radioItem.Resources["CuiTextBrush"] = Brushes.Orange;
+                Assert.Same(Brushes.Orange, radioMark.Stroke);
+                Assert.Same(radioMark.Stroke, radioMark.Fill);
                 Assert.True(lockedMark.IsVisible);
                 Assert.False(lockedItem.IsEffectivelyEnabled);
 
                 checkItem.IsChecked = false;
-                Assert.Equal(string.Empty, checkMark.Text);
+                Assert.False(checkMark.IsVisible);
                 checkItem.IsChecked = true;
-                Assert.Equal("✓", checkMark.Text);
+                Assert.True(checkMark.IsVisible);
                 radioItem.IsChecked = false;
-                Assert.Equal(string.Empty, radioMark.Text);
+                Assert.False(radioMark.IsVisible);
                 radioItem.IsChecked = true;
-                Assert.Equal("●", radioMark.Text);
+                Assert.True(radioMark.IsVisible);
+                Assert.NotNull(radioMark.Fill);
                 CuiPropertyPresentation.Set(radioItem, "ToggleType", MenuItemToggleType.None,
                     CuiPropertyLevel.Instance, "host menu mode update");
                 Assert.False(radioMark.IsVisible);
                 CuiPropertyPresentation.Set(radioItem, "ToggleType", MenuItemToggleType.Radio,
                     CuiPropertyLevel.Instance, "host menu mode update");
                 Assert.True(radioMark.IsVisible);
-                Assert.Equal("●", radioMark.Text);
+                Assert.NotNull(radioMark.Fill);
                 var checkToggle = Assert.IsAssignableFrom<IToggleProvider>(
                     ControlAutomationPeer.CreatePeerForElement(checkItem)!.GetProvider<IToggleProvider>());
                 var directClickCount = 0;
@@ -241,7 +257,7 @@ public sealed class CuiIconMenuTests
                 Assert.Equal(1, toggleStateChanges);
                 Assert.Equal(1, directClickCount);
                 Assert.Equal(new[] { "ToggleGrid" }, dispatcher.Commands);
-                Assert.Equal(string.Empty, checkMark.Text);
+                Assert.False(checkMark.IsVisible);
                 Assert.True(owner.IsSubMenuOpen); // StaysOpenOnClick retains a checked-settings menu.
                 var radioToggle = Assert.IsAssignableFrom<IToggleProvider>(
                     ControlAutomationPeer.CreatePeerForElement(radioItem)!.GetProvider<IToggleProvider>());
@@ -261,7 +277,7 @@ public sealed class CuiIconMenuTests
                 window.KeyRelease(Avalonia.Input.Key.Enter, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.None, null);
                 await loader.WhenActionsIdleAsync();
                 Assert.True(checkItem.IsChecked);
-                Assert.Equal("✓", checkMark.Text);
+                Assert.True(checkMark.IsVisible);
                 Assert.Equal(new[] { "ToggleGrid", "ToggleGrid" }, dispatcher.Commands);
                 Assert.True(owner.IsSubMenuOpen);
                 owner.IsSubMenuOpen = true;
@@ -272,14 +288,14 @@ public sealed class CuiIconMenuTests
                 window.KeyRelease(Avalonia.Input.Key.Space, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.None, null);
                 await loader.WhenActionsIdleAsync();
                 Assert.False(checkItem.IsChecked);
-                Assert.Equal(string.Empty, checkMark.Text);
+                Assert.False(checkMark.IsVisible);
                 Assert.Equal(new[] { "ToggleGrid", "ToggleGrid", "ToggleGrid" }, dispatcher.Commands);
                 Assert.True(owner.IsSubMenuOpen);
                 ControlAutomationPeer.CreatePeerForElement(checkItem)!.GetProvider<IInvokeProvider>()!.Invoke();
                 Dispatcher.UIThread.RunJobs();
                 await loader.WhenActionsIdleAsync();
                 Assert.True(checkItem.IsChecked);
-                Assert.Equal("✓", checkMark.Text);
+                Assert.True(checkMark.IsVisible);
                 Assert.Equal(new[] { "ToggleGrid", "ToggleGrid", "ToggleGrid", "ToggleGrid" }, dispatcher.Commands);
                 Assert.True(owner.IsSubMenuOpen);
             }
@@ -642,7 +658,7 @@ public sealed class CuiIconMenuTests
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
                 var item = Assert.IsType<CuiMenuItem>(Assert.Single(menu.Items));
-                var mark = Assert.Single(item.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "✓");
+                var mark = SelectionMark(item);
                 Assert.True(item.Focus());
                 var popupRoot = TopLevel.GetTopLevel(item)!;
                 popupRoot.KeyPress(Avalonia.Input.Key.Space, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.None, null);
@@ -652,7 +668,7 @@ public sealed class CuiIconMenuTests
                 Dispatcher.UIThread.RunJobs();
                 Assert.True(editor.IsFocused);
                 Assert.False(item.IsChecked);
-                Assert.Equal(string.Empty, mark.Text);
+                Assert.False(mark.IsVisible);
                 Assert.Equal(new[] { "MarkDocument" }, dispatcher.Commands);
             }
             finally { window.Close(); }

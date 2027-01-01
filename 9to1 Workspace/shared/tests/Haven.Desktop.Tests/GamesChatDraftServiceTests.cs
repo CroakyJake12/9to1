@@ -22,17 +22,12 @@ public sealed class GamesChatDraftServiceTests
     {
         var token = TestContext.Current.CancellationToken;
         using var store = await Store.CreateAsync(true, token);
-        var project = Path.Combine(store.Paths.DataDirectory, "project");
-        Directory.CreateDirectory(project);
-        const string saved = "extends Node\n";
-        const string unsaved = "extends Node\n# Exact unsaved explanation context: λ\n";
-        await File.WriteAllTextAsync(Path.Combine(project, "project.godot"), "config_version=5\n", token);
-        // A script is its own code document now, so this help flow uses an
-        // ordinary editable project text file that stays in Manage Game.
-        var sourcePath = Path.Combine(project, "notes.txt");
-        await File.WriteAllTextAsync(sourcePath, saved, token);
-        var origin = new BrowseAppContentRequest(Guid.NewGuid(), AppContentAddress.Parse("9to1://games"),
-            "test", BrowserTabPrivacy.Standard);
+        const string saved = "public class Explorer { }\n";
+        const string unsaved = "public class Explorer { }\n// Exact unsaved explanation context: λ\n";
+        var game = await GamesWorkspaceTests.CreateSavedGame(store.Paths, saved, token);
+        var sourcePath = game.Path;
+        var address = GamesCodeDocumentRoute.For(game.Root, game.RelativePath);
+        var origin = new BrowseAppContentRequest(Guid.NewGuid(), address, "test", BrowserTabPrivacy.Standard);
         var borrowed = new UiThreadBorrowedFixture();
         var navigations = new List<(string Route, Task Settlement)>();
         var session = new GamesBrowseAppContentSession(origin, store.Paths,
@@ -41,7 +36,7 @@ public sealed class GamesChatDraftServiceTests
                 Dispatcher.UIThread.VerifyAccess();
                 navigations.Add((intent.Address.Value, settlement));
                 return navigations.Count > 1; // First navigation fails after the durable commit.
-            }, store.Drafts, store.Spaces);
+            }, store.Drafts, store.Spaces, code: GamesCodeDocumentRoute.Parse(address));
         session.AttachBorrowed(borrowed);
         GamesWorkspacePage? page = null;
         Window? window = null;
@@ -51,17 +46,12 @@ public sealed class GamesChatDraftServiceTests
             page = Assert.IsType<GamesWorkspacePage>(session.OriginalNativeView);
             window = new Window { Content = page, Width = 1180, Height = 800 };
             window.Show(); window.UpdateLayout();
-            await page.OpenProjectAsync(project, token);
-            var files = page.GetVisualDescendants().OfType<ListBox>().Single(c => c.Name == "games-files");
-            files.SelectedItem = files.Items.Cast<object>().Single(item =>
-                item.ToString()!.Contains("notes.txt", StringComparison.Ordinal));
-            await page.ActAsync("open-file");
             var input = page.GetVisualDescendants().OfType<TextBox>().Single(c => c.Name == "games-source");
             Assert.Equal(saved, input.Text);
             input.Text = unsaved;
             var admittedBeforeHelp = borrowed.Revalidations;
 
-            var preparing = page.ActAsync("prepare-help");
+            var preparing = page.ActAsync("source-help");
             await preparing.WaitAsync(TimeSpan.FromSeconds(10), token);
 
             var navigation = Assert.Single(navigations);
@@ -75,10 +65,10 @@ public sealed class GamesChatDraftServiceTests
             Assert.Empty(await store.Drafts.GetTurnsAsync(id, branch.Id, token));
             Assert.Equal(saved, await File.ReadAllTextAsync(sourcePath, token));
             Assert.True(page.HasDirtySource);
-            Assert.Contains("Retry", page.GetVisualDescendants().OfType<TextBlock>()
+            Assert.Contains("unsent draft", page.GetVisualDescendants().OfType<TextBlock>()
                 .Single(c => c.Name == "games-status").Text, StringComparison.Ordinal);
 
-            await page.ActAsync("prepare-help").WaitAsync(TimeSpan.FromSeconds(10), token);
+            await page.ActAsync("source-help").WaitAsync(TimeSpan.FromSeconds(10), token);
             Assert.Equal(2, navigations.Count);
             Assert.Equal(navigation.Route, navigations[1].Route);
             Assert.Equal(1L, await store.CountAsync("conversations", token));
@@ -102,7 +92,7 @@ public sealed class GamesChatDraftServiceTests
         var request = Request(store);
         Directory.CreateDirectory(Path.Combine(request.ProjectRoot, "scripts"));
         var sourcePath = Path.Combine(request.ProjectRoot, request.RelativePath);
-        const string saved = "extends Node\r\n";
+        const string saved = "public class Explorer { }\r\n";
         await File.WriteAllTextAsync(sourcePath, saved, new UTF8Encoding(false), token);
         var before = await File.ReadAllBytesAsync(sourcePath, token);
         var admissions = 0;
@@ -128,7 +118,7 @@ public sealed class GamesChatDraftServiceTests
         Assert.Contains(Hash(request.SourceText), draft.Content, StringComparison.Ordinal);
         Assert.Contains("Unsaved editor draft", draft.Content, StringComparison.Ordinal);
         Assert.Contains("Prepared as an unsent draft", draft.Content, StringComparison.Ordinal);
-        Assert.Contains("````gdscript", draft.Content, StringComparison.Ordinal); // Source contains a triple-backtick sequence.
+        Assert.Contains("````csharp", draft.Content, StringComparison.Ordinal); // Source contains a triple-backtick sequence.
         Assert.Contains(request.Diagnostics!, draft.Content, StringComparison.Ordinal);
         Assert.Empty(await store.Rows.GetMessagesAsync(id, token));
         Assert.Empty(await store.Drafts.GetTurnsAsync(id, branch.Id, token));
@@ -234,7 +224,7 @@ public sealed class GamesChatDraftServiceTests
             "source" => request with { SourceText = new string('x', GamesChatDraftService.MaximumSourceBytes + 1) },
             "diagnostics" => request with { Diagnostics = new string('x', GamesChatDraftService.MaximumDiagnosticBytes + 1) },
             "hash" => request with { BaselineSha256 = "missing" },
-            "path" => request with { RelativePath = "../other.gd" },
+            "path" => request with { RelativePath = "../other.cs" },
             _ => throw new InvalidOperationException()
         };
         var admissions = 0;
@@ -244,10 +234,10 @@ public sealed class GamesChatDraftServiceTests
         Assert.Equal(0L, await store.CountAsync("conversations", token));
     }
 
-    private static GodotHelpRequest Request(Store store) => new(Path.Combine(store.Paths.DataDirectory, "project"),
-        "Disposable Godot sample", "scripts/main.gd", Hash("extends Node\r\n"),
-        "extends Node\r\n# Preserve mixed endings and a Unicode symbol: λ\nvar example = \"```\"\r\n",
-        true, 7, "SCRIPT ERROR: Parse Error\n   at: GDScript::reload (res://scripts/main.gd:3)\n");
+    private static GamesSourceHelpRequest Request(Store store) => new(Path.Combine(store.Paths.DataDirectory, "project"),
+        "Disposable UE6 sample", "scripts/main.cs", Hash("public class Explorer { }\r\n"),
+        "public class Explorer { }\r\n// Preserve mixed endings and a Unicode symbol: λ\nvar example = \"```\"\r\n",
+        true, 7, "SCRIPT ERROR: Parse Error\n   at: scripts/main.cs:3\n");
 
     private static Guid RouteId(string route)
     {

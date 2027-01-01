@@ -21,17 +21,19 @@ public sealed partial class FilesNativeBrowserSurface
 
     private bool SidebarTreeOrDriveActionAvailable(string command) => command switch
     {
-        "9to1.Files.Drives.Open" or "9to1.Files.Drives.Close" or "9to1.Files.Drives.OpenLocal" => true,
+        "9to1.Files.Drives.Open" or "9to1.Files.Drives.Close" => Available,
+        "9to1.Files.Drives.OpenLocal" => IsActionAvailable("9to1.Files.Home") == true,
         "9to1.Files.Drives.ConnectGoogle" => IsActionAvailable("9to1.Files.Drive.Connect") == true,
-        "9to1.Files.Drives.DisconnectGoogle" => _driveAccount is not null,
-        "9to1.Files.Tree.Toggle" or "9to1.Files.Tree.Open" => Available && _pendingMutation is null,
+        "9to1.Files.Drives.DisconnectGoogle" => DriveActionAvailable("9to1.Files.Drive.Disconnect"),
+        "9to1.Files.Tree.Toggle" => Available && _pendingMutation is null && !InDrive,
+        "9to1.Files.Tree.Open" => Available && _pendingMutation is null && (!InDrive || DrivePageGrantCurrent),
         _ => false
     };
 
     private string[] BuildRootChoices() =>
     [
         "9to1 (Local)",
-        _driveAccount is not null ? "Google Drive" : "Google Drive (Connect)",
+        "Google Drive",
         "Customise Drives…"
     ];
 
@@ -39,8 +41,9 @@ public sealed partial class FilesNativeBrowserSurface
 
     private bool TrySelectRoot(object? value)
     {
-        if (value is not int index) return false;
+        if (value is not int index || index is < 0 or > 2) return false;
         if (index == CurrentSelectedRootIndex) return true;
+        if (!Available || _pendingMutation is not null) return false;
         if (index == 2)
         {
             _customiseDrivesOpen = true;
@@ -97,6 +100,7 @@ public sealed partial class FilesNativeBrowserSurface
                 ["Artwork"] = FileArtwork(folder),
                 ["Indent"] = $"{depth * 14} 0 0 0",
                 ["Chevron"] = expanded ? "icon:chevron-down" : "icon:chevron-right",
+                ["CanExpand"] = !InDrive,
                 ["ToggleLabel"] = expanded ? $"Collapse {folder.Name}" : $"Expand {folder.Name}",
                 ["Selected"] = !_customiseDrivesOpen && _history.Count > _historyIndex && _historyIndex >= 0 && _history[_historyIndex].ID == id,
                 ["Folder"] = folder
@@ -119,11 +123,18 @@ public sealed partial class FilesNativeBrowserSurface
             "ShowFileTree" => WideSidebar && BuildFileTreeNodes().Count > 0,
             "TreeHeading" => InDrive ? "Google Drive" : "9to1 (Local)",
             "FileTreeNodes" => BuildFileTreeNodes(),
-            "GoogleDriveStatusText" => _driveAccount is not null
-                ? "Connected — ready to browse in Files."
-                : "Connect your Google account to browse and manage Drive files.",
-            "GoogleDriveActionLabel" => _driveAccount is not null ? "Open" : "Connect",
-            "GoogleDriveDisconnected" => _driveAccount is null,
+            "GoogleDriveStatusText" => _driveBusy ? "Checking Google Drive…"
+                : _driveAccess is null ? FilesDriveAccess.StoreUnavailable
+                : _driveAccess.LocalOnly ? "Local only mode is on. Your files on this device are available."
+                : DriveGrantViewCurrent && _driveReconnect ? FilesDriveAuthorization.Reconnect
+                : DriveIsTemporary && _driveVerified ? "Google Drive is available for this tab only. Closing this tab ends access."
+                : DriveIsTemporary ? "Temporary sign-in for this tab. Open Drive to check access."
+                : DriveGrantViewCurrent && _driveVerified ? "Google Drive responded. Open to refresh your files."
+                : DriveGrantViewCurrent ? "Permission saved on this device. Open to check access."
+                : HasLegacyDriveFile ? "Your previous sign-in file is unchanged. Connect again to use secure sign-in."
+                : "Use your Google account to browse and manage Drive files.",
+            "GoogleDriveActionLabel" => DriveGrantViewCurrent ? "Open" : "Connect",
+            "GoogleDriveDisconnected" => !DriveGrantViewCurrent,
             _ => UnresolvedSidebarValue
         };
         return !ReferenceEquals(value, UnresolvedSidebarValue);
@@ -133,6 +144,7 @@ public sealed partial class FilesNativeBrowserSurface
 
     private async Task InvokeSidebarTreeOrDriveAsync(string command, object? parameter, CancellationToken cancellationToken)
     {
+        if (!SidebarTreeOrDriveActionAvailable(command)) return;
         switch (command)
         {
             case "9to1.Files.Drives.Open":
@@ -187,7 +199,12 @@ public sealed partial class FilesNativeBrowserSurface
             case "9to1.Files.Tree.Open":
             {
                 _customiseDrivesOpen = false;
-                if (parameter is HostedItemMetadata folder && !InDrive)
+                if (InDrive)
+                {
+                    await DispatchAsync("9to1.Files.OpenSidebarFolder", parameter, cancellationToken);
+                    return;
+                }
+                if (parameter is HostedItemMetadata folder)
                 {
                     var destination = (folder.Id.Value, folder.Name, false);
                     _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);

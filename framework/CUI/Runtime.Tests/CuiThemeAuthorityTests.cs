@@ -46,7 +46,11 @@ public sealed class CuiThemeAuthorityTests
                 var next = new SolidColorBrush(Color.Parse("#FFAC3456"));
                 input.Resources["CuiTextBrush"] = next;
                 Assert.Same(next, input.Foreground); Assert.Same(next, input.CaretBrush);
-                Assert.Same(next, input.SelectionForegroundBrush);
+                Assert.NotSame(next, input.SelectionForegroundBrush);
+                var selected = new SolidColorBrush(Color.Parse("#FF124269"));
+                input.Resources["CuiTextSelectionForegroundBrush"] = selected;
+                Assert.Same(selected, input.SelectionForegroundBrush);
+                Assert.Same(next, input.CaretBrush);
                 // A mutable brush keeps its identity; its drawing invalidation
                 // still updates the native value after redundant notifications.
                 next.Color = Color.Parse("#FF234567");
@@ -157,7 +161,13 @@ public sealed class CuiThemeAuthorityTests
                 var adorners = AdornerLayer.GetAdornerLayer(buttons[0])!;
                 var ring = Assert.Single(adorners.Children.OfType<Border>());
                 Assert.NotNull(ring.BorderBrush);
-                Assert.True(ring.BorderThickness.Left >= 2);
+                var inner = Assert.IsType<Border>(ring.Child);
+                Assert.True(inner.IsVisible);
+                Assert.False(ring.IsHitTestVisible);
+                Assert.True(ring.BorderThickness.Left > 0);
+                Assert.True(inner.BorderThickness.Left >= 2);
+                Assert.NotEqual(Assert.IsAssignableFrom<ISolidColorBrush>(ring.BorderBrush).Color,
+                    Assert.IsAssignableFrom<ISolidColorBrush>(inner.BorderBrush).Color);
                 Assert.True(buttons[1].Focus(NavigationMethod.Pointer));
                 using (var frame = window.CaptureRenderedFrame()) { }
                 Assert.Equal(before, buttons.Select(button => button.Bounds).ToArray());
@@ -228,7 +238,11 @@ public sealed class CuiThemeAuthorityTests
             var resources=new ResourceDictionary();
             CuiThemeResourceApplier.ApplyToResources(resources,CuiSurfacePaletteCatalog.For("Home",CuiAppearance.Dark,theme),
                 new() { InterfaceFontFamilyOverride="Atkinson Hyperlegible",DisplayScale=1.5,ReduceMotion=true });
-            Assert.Contains("Atkinson Hyperlegible",Assert.IsType<FontFamily>(resources["CuiInterfaceFontFamily"]).Name);
+            // The preference survives in the fallback chain. The resolved face
+            // may only come from the authenticated font collection.
+            Assert.StartsWith("Atkinson Hyperlegible, ", Assert.IsType<string>(resources["CuiFontFamilyInterface"]));
+            Assert.Equal(new FontFamily(CakeOS.Cui.Themes.Fonts.CuiFontLibrary.BundledInterfaceFamily).Name,
+                Assert.IsType<FontFamily>(resources["CuiInterfaceFontFamily"]).Name);
             Assert.Equal(1.5,resources["CuiDisplayScale"]); Assert.Equal(0d,resources["CuiMotionDurationScale"]);
             Assert.True(Assert.IsType<double>(resources["CuiControlMinHeight"])>=51);
             foreach(var (legacy,canonical) in new[] { ("HavenTextPrimaryBrush","CuiTextBrush"),("HavenTextSecondaryBrush","CuiTextSoftBrush"),
@@ -242,18 +256,18 @@ public sealed class CuiThemeAuthorityTests
     [Theory]
     [InlineData(1d)]
     [InlineData(1.5d)]
-    public void Atlas_professional_button_metrics_are_scaled_and_keep_fields_and_other_themes_independent(double scale)
+    public void Professional_button_metrics_are_scaled_and_keep_fields_and_other_themes_independent(double scale)
     {
         var resources = new ResourceDictionary();
         CuiThemeResourceApplier.ApplyToResources(resources,
             CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Professional), new() { DisplayScale = scale });
-        Assert.Equal(40d * scale, resources["CuiButtonMinHeight"]);
-        Assert.Equal(new Thickness(16 * scale, 9 * scale), resources["CuiButtonPadding"]);
-        Assert.Equal(new CornerRadius(14 * scale), resources["CuiButtonRadius"]);
+        Assert.Equal(36d * scale, resources["CuiButtonMinHeight"]);
+        Assert.Equal(new Thickness(12 * scale, 7 * scale), resources["CuiButtonPadding"]);
+        Assert.Equal(new CornerRadius(10 * scale), resources["CuiButtonRadius"]);
         Assert.Equal(13d * scale, resources["CuiButtonFontSize"]);
-        Assert.Equal((FontWeight)750, resources["CuiButtonFontWeight"]);
+        Assert.Equal(FontWeight.SemiBold, resources["CuiButtonFontWeight"]);
         Assert.Equal(34d * scale, resources["CuiControlMinHeight"]);
-        Assert.Equal(TimeSpan.FromMilliseconds(100), resources["CuiButtonMotionDuration"]);
+        Assert.Equal(TimeSpan.FromMilliseconds(155), resources["CuiButtonMotionDuration"]);
         foreach (var theme in new[] { CuiTheme.Glow, CuiTheme.Playful, CuiTheme.Bubble, CuiTheme.FrostedGlass, CuiTheme.Cinematic })
         {
             CuiThemeResourceApplier.ApplyToResources(resources,

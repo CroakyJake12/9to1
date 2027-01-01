@@ -45,7 +45,17 @@ DESIGNATIONS = [
      "fragment": "Element, together with Matrix as its underlying open commu"},
     {"app": "Connect/Mail", "donor": "thunderbird", "line": 12221,
      "fragment": "retains Thunderbird as its preferred mature donor/reference for email"},
-    {"app": "Games", "donor": "godot", "line": 14523, "fragment": "maintained fork of Godot as its primary game-engine donor"},
+    {"app": "Wave", "donor": "gstreamer", "line": 13851,
+     "fragment": "GStreamer is an approved maintained media backend"},
+    {"app": "Wave", "donor": "ges", "line": 13851,
+     "fragment": "GStreamer Editing Services or an explicitly documented equivalent may be used"},
+    {"app": "Motion", "donor": "gstreamer", "line": 14366,
+     "fragment": "GStreamer/GStreamer Editing Services or an explicitly documented equivalent"},
+    {"app": "Motion", "donor": "ges", "line": 14366,
+     "fragment": "GStreamer Editing Services or an explicitly documented equivalent production-capable backend"},
+    {"app": "Games", "donor": "ue6", "line": 7,
+     "spec": "docs/development/v10.1/OWNER-DIRECTION-20261220-PRIORITISATION.md",
+     "fragment": "Use the latest available **Unreal Engine 6** development revision."},
     {"app": "Games", "donor": "blender", "line": 14525, "fragment": "maintained Blender-derived modelling/rendering toolset"},
     {"app": "Mini Computer", "donor": "virtualbox", "line": 14982,
      "fragment": "MUST fork and maintain the latest appropriate VirtualBox source"},
@@ -107,10 +117,12 @@ def audit(repo="."):
     repo, bindings, bindings_by_donor, upstreams, modules, spec_lines = load(repo)
     problems, notes, rows = [], [], []
     for d in DESIGNATIONS:
-        hits = find_fragment(spec_lines, d["fragment"])
+        source = d.get("spec", SPEC)
+        lines = spec_lines if source == SPEC else (repo / source).read_text().splitlines()
+        hits = find_fragment(lines, d["fragment"])
         if not hits:
             problems.append(f"missing designation: {d['app']}/{d['donor']} wording {d['fragment']!r} "
-                            f"is no longer in {SPEC} at all")
+                            f"is no longer in {source} at all")
             wording = "ABSENT"
         else:
             wording = str(hits[0])

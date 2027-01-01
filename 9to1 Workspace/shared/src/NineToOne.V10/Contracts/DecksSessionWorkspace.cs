@@ -4,7 +4,7 @@ namespace NineToOne.V10.Contracts;
 public sealed record DecksSessionRequest(
     string Action = "PrepareReview",
     string SetId = "deck-set-1",
-    string SelectedScope = "Subject: Biology",
+    string SelectedScope = "",
     string CurrentCardId = "card-3",
     bool CurrentCardEligibleAfterChange = true,
     string NextEligibleCardId = "card-4",

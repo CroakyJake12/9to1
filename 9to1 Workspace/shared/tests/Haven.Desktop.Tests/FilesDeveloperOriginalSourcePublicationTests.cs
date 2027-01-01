@@ -1824,10 +1824,10 @@ public sealed partial class FilesDeveloperOriginalSourcePublicationTests
         Directory.CreateDirectory(Path.Combine(project, "Hud"));
         Directory.CreateDirectory(Path.Combine(project, "scenes"));
         const string hud = "<Cui><Container Type=\"Canvas\" /></Cui>";
-        const string scene = "[gd_scene format=3]\n[node name=\"Main\" type=\"Node2D\"]\n";
-        const string csproj = "<Project Sdk=\"Godot.NET.Sdk/4.7.2\" />";
+        const string scene = "{\"name\":\"Main\",\"dimension\":\"2d\"}\n";
+        const string csproj = "<Project Sdk=\"Microsoft.NET.Sdk\" />";
         await File.WriteAllTextAsync(Path.Combine(project, "Hud", "Starter.cui"), hud, rig.Token);
-        await File.WriteAllTextAsync(Path.Combine(project, "scenes", "main.tscn"), scene, rig.Token);
+        await File.WriteAllTextAsync(Path.Combine(project, "scenes", "main.scene"), scene, rig.Token);
         await File.WriteAllTextAsync(Path.Combine(project, "Game.csproj"), csproj, rig.Token);
         var source = await rig.OpenRegisteredReadAsync();
         var descriptor = rig.Selections.GetOriginalRegisteredDescriptor(source.Selection);
@@ -1838,8 +1838,8 @@ public sealed partial class FilesDeveloperOriginalSourcePublicationTests
             Assert.Single(rig.Selections.GetOriginalReadScopes(source.Selection)).Revision, "Hud/Starter.cui", Hash(hud),
             "hud.primary", DigestOf('a'), DigestOf('b'), DigestOf('c'), DigestOf('d'), DigestOf('e'),
             DateTimeOffset.UtcNow.AddMinutes(2), GamesHudAttachmentRecoveryShape.ClosedFootprint(
-                "Game.csproj", "scenes/main.tscn", GamesSavedHudPlayDeclaration.CompanionSha256,
-                GamesSavedHudPlayDeclaration.PinnedRuntimeManifestSha256, Hash(csproj), DigestOf('1'),
+                "Game.csproj", "scenes/main.scene", GamesHudAttachmentRecoveryShape.CompanionSha256,
+                GamesHudAttachmentRecoveryShape.PinnedRuntimeManifestSha256, Hash(csproj), DigestOf('1'),
                 Hash(scene), DigestOf('2')).ToImmutableArray());
         var owner = rig.Selections.GetOriginalGamesHudWriteScopeResolver();
         Assert.Same(owner, rig.Selections.GetOriginalGamesHudWriteScopeResolver());
@@ -1916,7 +1916,7 @@ public sealed partial class FilesDeveloperOriginalSourcePublicationTests
         Assert.False(File.Exists(Path.Combine(oldParent, "9to1-game-hud-runtime.sha256")));
         Assert.Equal(hud, await File.ReadAllTextAsync(Path.Combine(oldParent, "Starter.cui"), rig.Token));
         Assert.Equal(hud, await File.ReadAllTextAsync(Path.Combine(heldParent, "Starter.cui"), rig.Token));
-        Assert.Equal(scene, await File.ReadAllTextAsync(Path.Combine(project, "scenes", "main.tscn"), rig.Token));
+        Assert.Equal(scene, await File.ReadAllTextAsync(Path.Combine(project, "scenes", "main.scene"), rig.Token));
         Assert.Equal(csproj, await File.ReadAllTextAsync(Path.Combine(project, "Game.csproj"), rig.Token));
         // Run independently drains both leases and all genuine Files custody.
         // Unknown acquisition/cleanup faults still fail the entire fixture.

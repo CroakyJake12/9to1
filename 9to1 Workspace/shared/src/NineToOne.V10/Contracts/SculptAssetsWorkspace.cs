@@ -14,16 +14,21 @@ public sealed record SculptCheckpointInfo(
     string Scope,
     string ProjectRevision,
     DateTimeOffset CapturedAt,
-    IReadOnlyList<string> AffectedContent);
+    IReadOnlyList<string> AffectedContent,
+    string ProjectId);
+
+public sealed record SculptOutputReceipt(
+    string SessionId, string JobId, SculptProjectReference Project, string Command,
+    string Destination, string OutputId, bool Verified);
 
 /// <summary>Sculpt assets, checkpoints and outputs: Asset Browser, Games
 /// references, checkpoint, save vs output and job state.</summary>
 public sealed record SculptAssetsRequest(
     string Action = "Open",
-    string AssetScope = "Project: Island Sculpt",
+    string AssetScope = "Project",
     string AssetSearchQuery = "",
     IReadOnlyList<SculptAssetTile>? AssetTiles = null,
-    string SelectedAsset = "terrain-mesh",
+    string SelectedAsset = "",
     bool SelectingAssetShowsOwnerTypeAndAvailability = true,
     bool StatesLinkAppendOrImportBeforeAccept = true,
     bool DistinguishesSourceReferenceFromIndependentCopy = true,
@@ -33,17 +38,16 @@ public sealed record SculptAssetsRequest(
     string Policy = "Follow source",
     bool OpenInGamesOpensExistingReference = true,
     bool DuplicatesOrRegeneratesAsset = false,
-    string ReferencedRevision = "rev-3",
-    string AvailableSourceRevision = "rev-4",
+    string ReferencedRevision = "",
+    string AvailableSourceRevision = "",
     bool ShowsReferencedRevisionAndAvailableUpdate = true,
     bool SilentlyOverwritesDestinationOwnedWork = false,
-    string ProjectId = "project-island",
-    string ProjectRevision = "rev-12",
+    SculptProjectReference? Project = null,
     IReadOnlyList<SculptCheckpointInfo>? Checkpoints = null,
-    string SelectedCheckpointId = "cp-1",
-    string CheckpointCaptureScope = "Scene: Island",
+    string SelectedCheckpointId = "",
+    string CheckpointCaptureScope = "",
     DateTimeOffset CheckpointCapturedAt = default,
-    string RestoreTargetRevision = "rev-12",
+    string RestoreTargetRevision = "",
     bool RestoreShowsCheckpointAndAffectedContentBeforeApplication = true,
     bool RestorationCreatesRecoverableCurrentRevision = true,
     bool RetainsProjectAndAssetIdentities = true,
@@ -52,14 +56,20 @@ public sealed record SculptAssetsRequest(
     string ActiveCommand = "Export",
     bool ReviewIdentifiesSourceRevisionSceneSelectionFrameRangeDependenciesSettingsDestination = true,
     IReadOnlyList<string>? ReviewDependencies = null,
-    string ReviewDestination = "C:/Projects/Island Sculpt/Exports/terrain.glb",
+    string ReviewDestination = "",
     bool OutputHasOwnRecordNotReplaceEditableProject = true,
-    string JobId = "job-1",
-    string JobState = "Pending",
+    string JobId = "",
+    string JobState = "Idle",
     bool ResourceFailureOrMissingDependenciesPreserveNativeEdits = true,
     bool ExposesRetryOrRepair = true,
     bool CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources = true,
-    bool CancelAffectsOtherJobs = false);
+    bool CancelAffectsOtherJobs = false,
+    string? RestoredRevision = null,
+    string? ReviewTarget = null,
+    string? ReviewSettings = null,
+    string? ReviewFrameRange = null,
+    HeadlessBlenderSession? Session = null,
+    SculptOutputReceipt? Receipt = null);
 
 public interface ISculptAssetsService
 {
@@ -114,5 +124,6 @@ public sealed record SculptAssetsView(
     bool ExposesRetryOrRepair,
     bool CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources,
     bool CancelAffectsOtherJobs,
+    string? VerifiedOutputId,
     string Message,
     DateTimeOffset At);

@@ -157,7 +157,7 @@ internal sealed partial class PlannerWorkspace
             return;
         }
         var status = PlannerScheduleProgressCalculator.Calculate(_links.Select(x => x.Slot!), DateTimeOffset.Now);
-        var previous = status.Previous ?? _links.Select(x => x.Slot!).LastOrDefault(x => x.EndsAt <= DateTimeOffset.Now);
+        var previous = status.Previous;
         var labels = new List<string>();
         if (previous is not null) labels.Add("Previous   " + previous.Title);
         if (status.Current is { } active)

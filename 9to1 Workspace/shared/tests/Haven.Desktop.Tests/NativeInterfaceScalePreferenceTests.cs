@@ -10,6 +10,52 @@ namespace Haven.Desktop.Tests;
 public sealed class NativeInterfaceScalePreferenceTests
 {
     [AvaloniaFact]
+    public async Task Invalid_preferences_revoke_targets_and_previews_until_a_valid_revision_is_reloaded()
+    {
+        var directory = Directory.CreateTempSubdirectory("settings-recovery-");
+        try
+        {
+            var file = Path.Combine(directory.FullName, "preferences.json");
+            var scope = new HomeThemeScope(HomeDataScope.DeviceLocal, "recovery-owner");
+            var callbacks = new ConcurrentQueue<Action>();
+            await using var source = new NativeHomeThemePreferences(file, scope, UserPreferencesService.ProjectLegacyHomeTheme,
+                _ => ValueTask.FromResult(true), callbacks.Enqueue);
+            await File.WriteAllTextAsync(file, "{}");
+            await source.RefreshAsync();
+            var model = new CakeOS.Cui.Runtime.CuiViewModel();
+            source.ApplyEditorBindings(model);
+            var obsolete = source.SettingsBindings()["HomeReduceMotionTarget"];
+            Assert.NotNull(obsolete);
+            var committed = source.Current.Accessibility.Brightness;
+            model.Set("HomeBrightness", 29d);
+            Assert.True(source.TryPreviewDisplay(this, model.Get("HomeDisplayTarget"), model));
+            Assert.Equal(29, source.Context.Current.Accessibility.Brightness);
+
+            const string invalid = "{ invalid";
+            await File.WriteAllTextAsync(file, invalid);
+            await source.RefreshAsync();
+            Assert.False(source.CanEdit);
+            Assert.NotNull(source.Diagnostic);
+            Assert.Null(source.SettingsBindings()["HomeDisplayTarget"]);
+            Assert.Null(source.SettingsBindings()["HomeReduceMotionTarget"]);
+            Assert.Equal(committed, source.Context.Current.Accessibility.Brightness);
+            Assert.False((await source.ApplySettingsAsync(obsolete)).Succeeded);
+            Assert.Equal(invalid, await File.ReadAllTextAsync(file));
+
+            await File.WriteAllTextAsync(file, "{}");
+            await source.RefreshAsync();
+            Assert.True(source.CanEdit);
+            Assert.False((await source.ApplySettingsAsync(obsolete)).Succeeded);
+            var current = source.SettingsBindings()["HomeReduceMotionTarget"];
+            Assert.NotSame(obsolete, current);
+            Assert.True((await source.ApplySettingsAsync(current)).Succeeded);
+            await source.RefreshAsync();
+            Assert.True(source.Current.Accessibility.ReduceMotion);
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [AvaloniaFact]
     public async Task Display_preview_updates_chrome_then_persists_the_finished_gesture_without_changing_authored_preferences()
     {
         var directory = Directory.CreateTempSubdirectory("haven-display-levels-");
@@ -159,7 +205,7 @@ public sealed class NativeInterfaceScalePreferenceTests
                 var beforeSave = published.Count;
                 var receipt = await source.ApplySettingsAsync(source.CaptureInterfaceScaleDraft(page, scale150));
                 Assert.True(receipt.Succeeded);
-                Assert.Equal(saved with { Revision = 8, Accessibility = saved.Accessibility with { DisplayScale = 1.5 } }, receipt.Value!.Preference);
+                Assert.Equal(saved with { Revision = 8, Appearance = "Dark", Accessibility = saved.Accessibility with { DisplayScale = 1.5 } }, receipt.Value!.Preference);
                 source.EndInterfaceScalePreview(page);
                 Assert.Equal(1.5, source.Context.Current.Accessibility.DisplayScale);
                 await source.RefreshAsync();
@@ -188,7 +234,7 @@ public sealed class NativeInterfaceScalePreferenceTests
             Assert.Equal(21, read["notesEditor"]!["fontSize"]!.GetValue<int>());
             Assert.Equal("keep", read[HomeNativePreferenceFile.ThemeKey]!["accessibility"]!["futurePreference"]!.GetValue<string>());
             var restored = HomeNativePreferenceFile.Resolve(read, scope, UserPreferencesService.ProjectLegacyHomeTheme);
-            Assert.Equal(saved with { Revision = 9, Accessibility = saved.Accessibility with { HighContrast = true, DisplayScale = 1.5 } }, restored);
+            Assert.Equal(saved with { Revision = 9, Appearance = "Dark", Accessibility = saved.Accessibility with { HighContrast = true, DisplayScale = 1.5 } }, restored);
             var reopenedChoices = Assert.IsType<Dictionary<string, object?>[]>(reopened.SettingsBindings()["HomeInterfaceScaleChoices"]);
             var reopenedTarget = reopenedChoices[3]["Target"];
             await using var anotherSource = Open();

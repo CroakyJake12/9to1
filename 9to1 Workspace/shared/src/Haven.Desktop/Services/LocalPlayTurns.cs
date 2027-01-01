@@ -6,13 +6,27 @@ using Haven.Desktop.Views.Pages.Play;
 
 namespace Haven.Desktop.Services;
 
-/// <summary>Session-only contestants use the selected local text model.
+/// <summary>Drafting and session-only opponents use isolated turns on the selected local text model.
 /// No assistant, account or tool grant is created by this adapter.</summary>
 internal sealed class LocalPlayTurns(SelectedLocalText text) : IPlayDulcheTurns
 {
     public bool Available => text.CanSelect;
     public bool CanPick => false;
     public Task<PlayContestantInput?> PickAsync(CancellationToken token) => Task.FromResult<PlayContestantInput?>(null);
+
+    // Supply only this user-entered brief. No library, opponent, match or chat context.
+    public async Task<PlayApiResult<string>> GenerateQuizAsync(string instructions, string brief, CancellationToken token)
+    {
+        if (await text.ResolveAsync(token) is not { } model)
+            return PlayApiResult<string>.Failure("ModelUnavailable",
+                "Choose an available local text model in the top bar, then try again.", "9to1.Play", "GenerateGame", true);
+        var reply = await text.CompleteAsync(model, instructions, brief, token);
+        return reply is null
+            ? PlayApiResult<string>.Failure("IncompleteReply",
+                "The selected local model did not finish a usable draft in this tab. Check the selection and try again.",
+                "9to1.Play", "GenerateGame", true, true)
+            : PlayApiResult<string>.Success(reply.Text);
+    }
 
     private static string Policy(HavenModelProjectionSnapshot model) =>
         JsonSerializer.Serialize(new { model.ProviderId, model.ModelId, model.SelectedReasoningId });

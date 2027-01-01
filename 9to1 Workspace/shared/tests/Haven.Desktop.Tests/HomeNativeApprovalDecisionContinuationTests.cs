@@ -24,9 +24,9 @@ namespace Haven.Desktop.Tests;
 public sealed class HomeNativeApprovalDecisionContinuationTests
 {
     private static readonly string HudPreview = GamesExistingHudOperation.DescribeHudAttachReview(
-        "Hud/Score.cui", "scenes/Arcade.tscn", "score.updated",
+        "Hud/Score.cui", "scenes/Arcade.scene", "score.updated",
         [new("GameCuiHud.cs", null, new('a', 64)), new("Hud/9to1-game-hud-runtime.sha256", null, new('a', 64)),
-         new("Arcade.csproj", new('b', 64), new('a', 64)), new("scenes/Arcade.tscn", new('b', 64), new('a', 64))]);
+         new("Arcade.csproj", new('b', 64), new('a', 64)), new("scenes/Arcade.scene", new('b', 64), new('a', 64))]);
 
     [AvaloniaFact]
     public async Task Games_HUD_review_shows_exact_files_and_only_one_time_choices()
@@ -42,7 +42,7 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
         var summary = Assert.Single(texts, item => item.Name == "approval-preview").Text;
         Assert.Equal(HudPreview, summary);
         foreach (var file in new[] { "Create GameCuiHud.cs", "Create Hud/9to1-game-hud-runtime.sha256",
-                     "Update Arcade.csproj", "Update scenes/Arcade.tscn" })
+                     "Update Arcade.csproj", "Update scenes/Arcade.scene" })
             Assert.Contains(file, summary);
         Assert.DoesNotContain(texts, item => item.Name is "approval-identity" or "approval-target" or "approval-action" or "approval-scope");
         Assert.Contains(buttons, item => item.Name == "approval-accept" && Equals(item.Content, "Accept once"));

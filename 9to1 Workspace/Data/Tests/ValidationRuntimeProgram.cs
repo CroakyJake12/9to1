@@ -11,11 +11,11 @@ static string FindRepositoryRoot()
     var current = new DirectoryInfo(Directory.GetCurrentDirectory());
     while (current is not null)
     {
-        if (File.Exists(Path.Combine(current.FullName, "apps", "Data", "workers", "calc_worker.py")))
+        if (File.Exists(Path.Combine(current.FullName, "9to1 Workspace", "Data", "workers", "calc_worker.py")))
             return current.FullName;
         current = current.Parent;
     }
-    throw new DirectoryNotFoundException("Could not locate the CakeOS repository root.");
+    throw new DirectoryNotFoundException("Could not locate the 9to1 repository root.");
 }
 
 static async Task ConvertCsvToOdsAsync(string csvPath, string outputDirectory)
@@ -57,7 +57,7 @@ static async Task ConvertCsvToOdsAsync(string csvPath, string outputDirectory)
 
 var root = FindRepositoryRoot();
 var python = Environment.GetEnvironmentVariable("HAVEN_DATA_PYTHON") ?? "python3";
-var calcWorker = Path.Combine(root, "apps", "Data", "workers", "calc_worker.py");
+var calcWorker = Path.Combine(root, "9to1 Workspace", "Data", "workers", "calc_worker.py");
 var temporaryRoot = Path.Combine(Path.GetTempPath(), $"haven-data-validation-runtime-{Guid.NewGuid():N}");
 Directory.CreateDirectory(temporaryRoot);
 

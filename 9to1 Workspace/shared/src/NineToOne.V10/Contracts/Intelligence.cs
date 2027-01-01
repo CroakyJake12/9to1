@@ -469,6 +469,18 @@ public interface IBlitzSessionService
     Task<BlitzSessionHandle> InspectAsync(string sessionId, RequestContext ctx, CancellationToken ct = default);
 }
 
+/// <summary>Frozen references captured by Train before requesting work from the training controller.</summary>
+public sealed record TrainingRunPlan(
+    string SetupRevision,
+    string Reviewer,
+    string RewardDefinition,
+    string EvaluationPlan,
+    string PromotionPolicy,
+    string ServingBaseline,
+    string? AdapterRevision = null,
+    string? BackendEnvironmentRef = null,
+    string? BackgroundAdmissionRef = null);
+
 public sealed record TrainingAdmissionRequest(
     string BaseModel,
     string BaseHash,
@@ -479,7 +491,8 @@ public sealed record TrainingAdmissionRequest(
     IReadOnlyList<string> TrainableModules,
     IReadOnlyList<string> FrozenModules,
     string HyperparametersJson,
-    string Runtime);
+    string Runtime,
+    TrainingRunPlan? Plan = null);
 
 public sealed record TrainingCheckpoint(string CheckpointId, string TrainingRunId, int Step, string ArtifactHash, string OptimizerState, DateTimeOffset At);
 
@@ -519,10 +532,26 @@ public sealed record TrainingRun(
     EvaluationResult? Evaluation,
     bool ServingQualified,
     bool Promoted,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt)
+{
+    public Scope? AdmittedScope { get; init; }
+    public TrainingRunPlan? Plan { get; init; }
+    public IReadOnlyList<TrainingRunEvent> History { get; init; } = [];
+}
+
+public sealed record TrainingRunEvent(string State, DateTimeOffset At, string? Reference = null);
+
+public enum TrainingControllerState { Paused, Blocked, Failed, Cancelled, Resumed }
+
+/// <summary>A controller report for one frozen revision and history position. Recording it starts no work.</summary>
+public sealed record TrainingControllerReport(
+    string TrainingRunId, string SetupRevision, int ExpectedEventCount, TrainingControllerState State,
+    string Reason, string? RetainedCheckpointId, bool ScopeRevalidated = false, bool BackendCompatible = false);
 
 public interface ITrainingService
 {
+    Task<TrainingRun> RecordControllerStateAsync(TrainingControllerReport report, RequestContext ctx,
+        CancellationToken ct = default);
     Task<TrainingRun> AdmitAsync(TrainingAdmissionRequest request, RequestContext ctx, CancellationToken ct = default);
     Task<TrainingRun> CheckpointAsync(string trainingRunId, string artifactHash, string optimizerState, RequestContext ctx, CancellationToken ct = default);
     Task<TrainingRun> RunAsync(string trainingRunId, RequestContext ctx, CancellationToken ct = default);

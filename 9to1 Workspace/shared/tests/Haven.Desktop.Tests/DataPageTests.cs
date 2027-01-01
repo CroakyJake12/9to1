@@ -14,6 +14,42 @@ namespace Haven.Desktop.Tests;
 public sealed class DataPageTests
 {
     [AvaloniaFact]
+    public void Explorer_uses_the_actual_query_alias_and_never_runs_or_replaces_SQL_on_selection()
+    {
+        using var scene = new DataHavenScene();
+        var workbook = DataWorkbook.Create("Delivery");
+        var sheet = workbook.Sheets[0];
+        sheet.Name = "Items";
+        sheet.SetCell(0, 0, "Quantity");
+        sheet.SetCell(1, 0, "12", kind: DataCellKind.Number);
+        var table = new DataTableDefinition
+        {
+            SheetId = sheet.Id, Name = "Items", Range = new DataCellRange { EndRow = 1, EndColumn = 0 }
+        };
+        workbook.Tables.Add(table);
+        scene.SetWorkbook(workbook, 0, 1, 0, 0, 0, 0, null);
+        var command = Assert.Single(scene.Root.DescendantsAndSelf().OfType<HavenButton>(),
+            item => item.Name == $"Data.Explorer.Table.{table.Id:N}");
+        Assert.Equal("Items_2", command.Content);
+        Assert.Contains("Quantity", command.Accessibility.Description);
+        var original = scene.SqlInput.Text;
+        var changes = new List<string>();
+        scene.VisualSourceChanged += changes.Add;
+        var enter = new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None);
+        scene.SetBusy(true);
+        command.KeyDown(enter);
+        command.KeyUp(enter);
+        Assert.Empty(changes);
+        scene.SetBusy(false);
+        command.KeyDown(enter);
+        command.KeyUp(enter);
+        Assert.Equal("Items_2", Assert.Single(changes));
+        Assert.Equal("Items_2", scene.VisualSourceInput.Text);
+        Assert.Equal(original, scene.SqlInput.Text);
+        scene.Root.ValidateUniqueNames();
+    }
+
+    [AvaloniaFact]
     public void Data_scene_uses_haven_grid_explorer_visual_sql_and_accessible_inputs()
     {
         using var scene = new DataHavenScene();
@@ -71,6 +107,7 @@ public sealed class DataPageTests
 
             page.Route.WorkbookTitleInput.Text = "Results workbook";
             page.Route.SheetNameInput.Text = "People";
+            page.Route.CommitSheetName();
             page.Route.CellValueInput.Text = "Grace";
             page.Route.QueryNameInput.Text = "Selected people";
             page.Route.VisualSourceInput.Text = "People";
@@ -81,14 +118,7 @@ public sealed class DataPageTests
             Assert.Equal("Grace", page.Workbook!.Sheets[0].GetCell(0, 0)?.Value);
 
             window.UpdateLayout();
-            // NOTE: this dormant test previously asserted Editor.MaxScrollY > 0
-            // here. In the headless harness the retained Editor reports
-            // extent == viewport == window height (2400) with bounds extending
-            // past the window, so MaxScrollY is 0 regardless of scroll content;
-            // that precondition does not hold in this harness. The clicks below
-            // via the input router are the actual verification.
-            page.Route.Editor.ScrollY = page.Route.Editor.MaxScrollY;
-            window.UpdateLayout();
+            OpenSql(page, window, router);
             Click(router, page.Route.BuildSqlButton);
             Assert.Equal("SELECT A FROM \"People\" WHERE A IS NOT NULL LIMIT 20;", page.Workbook.Queries[0].Sql);
             window.UpdateLayout();
@@ -165,7 +195,7 @@ public sealed class DataPageTests
             Assert.Equal(1, page.FormulaReport.FormulaCells);
             var spreadsheet = Assert.Single(page.Route.GridHost.Children.OfType<DataSpreadsheetSurface>());
             spreadsheet.SelectCell(0, 1); window.UpdateLayout();
-            Assert.Equal("=A1*2", page.Route.CellFormulaInput.Text); Assert.Equal("20", page.Route.CellValueInput.Text); Assert.False(page.Route.CellValueInput.GetValue(HavenProperties.Enabled)); Assert.Contains("Calculated locally", page.Route.FormulaStatusText.Content, StringComparison.Ordinal);
+            Assert.Equal("=A1*2", page.Route.CellFormulaInput.Text); Assert.Equal("20", page.Route.CellValueInput.Text); Assert.False(page.Route.CellValueInput.GetValue(HavenProperties.Enabled)); Assert.Equal("Result 20", page.Route.FormulaStatusText.Content);
             spreadsheet = Assert.Single(page.Route.GridHost.Children.OfType<DataSpreadsheetSurface>()); spreadsheet.SelectCell(0, 0); window.UpdateLayout(); page.Route.CellValueInput.Text = "7";
             Assert.Equal("14", page.Workbook.Sheets[0].GetCell(0, 1)!.Value); Assert.True(page.IsDirty); Assert.True(await page.SaveAsync("Formula interaction test")); Assert.Equal("14", repository.LastSaved!.Sheets[0].GetCell(0, 1)!.Value);
         }
@@ -259,10 +289,21 @@ public sealed class DataPageTests
         try
         {
             window.Show(); window.UpdateLayout(); var router = new HavenInputRouter(page.SceneRoot);
-            Assert.Equal("6", summary.GetCell(0, 0)!.Value); page.Route.SheetNameInput.Text = "Tax Rates";
+            Assert.Equal("6", summary.GetCell(0, 0)!.Value);
+            OpenCommand(page, window, router, "Data", "Sheet options");
+            Assert.True(page.SceneHost.FocusElement(page.Route.SheetNameInput));
+            page.Route.SheetNameInput.Text = "Tax Rates";
+            Assert.True(page.Route.HasSheetNameDraft);
+            Assert.Equal("Rates 2026", workbook.Sheets[0].Name);
+            var enter = new KeyEventArgs { Key = Key.Enter, RoutedEvent = InputElement.KeyDownEvent, Source = page.SceneHost };
+            page.SceneHost.RaiseEvent(enter);
+            Assert.True(enter.Handled);
             Assert.Equal("='Tax Rates'!A1*3", summary.GetCell(0, 0)!.Formula); Assert.Equal("'Tax Rates'!$A$1", workbook.NamedRanges[0].RefersTo); Assert.Equal("6", summary.GetCell(0, 0)!.Value); Assert.Equal("Tax Rates", workbook.Queries[0].Visual.Source); Assert.Contains("Tax Rates", workbook.Queries[0].Sql, StringComparison.Ordinal);
-            page.SceneRoot.DescendantsAndSelf().OfType<Container>().Single(element => element.Name == "Data.Sheet.Header").SetValue(HavenProperties.Visibility, HavenVisibility.Visible);
-            window.UpdateLayout(); Click(router, page.Route.DeleteSheetButton);
+            window.UpdateLayout();
+            Click(router, page.Route.DeleteSheetButton);
+            window.UpdateLayout();
+            Assert.Equal(2, workbook.Sheets.Count);
+            ChooseMenuItem(page, window, router, "Delete Tax Rates");
             Assert.Single(workbook.Sheets); Assert.Equal("Summary", workbook.Sheets[0].Name); Assert.Equal("#REF!", workbook.Sheets[0].GetCell(0, 0)!.Value); Assert.Contains(page.FormulaReport.Issues, issue => issue.Code == DataFormulaErrorCode.Reference);
         }
         finally { window.Content = null; window.Close(); }
@@ -358,7 +399,7 @@ public sealed class DataPageTests
     }
 
     [AvaloniaFact]
-    public async Task Sql_pill_scrolls_sql_editor_into_the_editor_viewport_at_900px()
+    public async Task Sql_command_opens_the_inspector_and_reveals_query_results_at_900px()
     {
         var workbook = DataWorkbook.Create("Scroll probe");
         workbook.Sheets[0].SetCell(0, 0, "Ada");
@@ -373,18 +414,20 @@ public sealed class DataPageTests
             window.Show();
             window.UpdateLayout();
             var router = new HavenInputRouter(page.SceneRoot);
-            var editor = page.Route.Editor;
+            var editor = Assert.Single(page.SceneRoot.DescendantsAndSelf().OfType<Container>(),
+                item => item.Name == "Data.Inspector.Body");
             var sqlInput = page.Route.SqlInput;
-            var before = $"Editor bounds={editor.Bounds} ScrollY={editor.ScrollY} MaxScrollY={editor.MaxScrollY}; SqlInput bounds={sqlInput.Bounds}";
-            Assert.True(editor.MaxScrollY > 0, $"Editor cannot scroll at 900px. {before}");
-            var pill = page.SceneRoot.DescendantsAndSelf().OfType<HavenButton>()
-                .Single(button => button.Name == "Data.Toolbar.Sql");
-            Click(router, pill);
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { });
+            Assert.Equal(HavenVisibility.Collapsed, page.Route.QueryPanel.GetValue(HavenProperties.Visibility));
+            OpenSql(page, window, router);
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
             window.UpdateLayout();
+            var before = $"Inspector bounds={editor.Bounds} ScrollY={editor.ScrollY} MaxScrollY={editor.MaxScrollY}.";
+            Assert.Equal(HavenVisibility.Visible, page.Route.QueryPanel.GetValue(HavenProperties.Visibility));
+            Assert.True(sqlInput.Bounds.Height > 0 && editor.Bounds.Height > 0, before);
+            Assert.Equal(0, page.Route.Editor.ScrollY);
             var after = $"Editor bounds={editor.Bounds} ScrollY={editor.ScrollY} MaxScrollY={editor.MaxScrollY}; SqlInput bounds={sqlInput.Bounds}. Before: {before}";
-            Assert.True(sqlInput.Bounds.Bottom > editor.Bounds.Y && sqlInput.Bounds.Y < editor.Bounds.Bottom,
-                $"SQL editor not scrolled into view after SQL pill. {after}");
+            Assert.True(sqlInput.Bounds.Y >= editor.Bounds.Y && sqlInput.Bounds.Bottom <= editor.Bounds.Bottom,
+                $"SQL editor not fully visible after opening the inspector. {after}");
             var runButton = page.Route.RunQueryButton;
             var runCentreY = runButton.Bounds.Y + runButton.Bounds.Height / 2;
             Assert.True(runCentreY > editor.Bounds.Y && runCentreY < editor.Bounds.Bottom,
@@ -393,7 +436,7 @@ public sealed class DataPageTests
             Assert.True(runButton.KeyDown(new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None)));
             Assert.True(runButton.KeyUp(new HavenKeyInput(HavenKey.Enter, HavenKeyModifiers.None)));
             await WaitUntilAsync(() => queries.Calls == 1);
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { });
+            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { }, Avalonia.Threading.DispatcherPriority.Background);
             window.UpdateLayout();
             var results = page.Route.ResultsText;
             var runAfter = $"Editor bounds={editor.Bounds} ScrollY={editor.ScrollY} (before run {scrollYBeforeRun}) MaxScrollY={editor.MaxScrollY}; ResultsText bounds={results.Bounds} content='{results.Content}'";
@@ -416,6 +459,34 @@ public sealed class DataPageTests
             });
         }
         finally { window.Content = null; window.Close(); }
+    }
+
+    private static void OpenSql(DataPage page, Window window, HavenInputRouter router)
+    {
+        var direct = Assert.Single(page.SceneRoot.DescendantsAndSelf().OfType<HavenButton>(),
+            button => button.Name == "Data.Toolbar.Sql");
+        if (direct.GetValue(HavenProperties.Visibility) == HavenVisibility.Visible)
+        {
+            Click(router, direct);
+            window.UpdateLayout();
+        }
+        else OpenCommand(page, window, router, "Tools", "SQL query");
+    }
+
+    private static void OpenCommand(DataPage page, Window window, HavenInputRouter router, string menu, string command)
+    {
+        Click(router, Assert.Single(page.SceneRoot.DescendantsAndSelf().OfType<HavenButton>(),
+            button => button.Name == "Data.Toolbar.More"));
+        window.UpdateLayout();
+        ChooseMenuItem(page, window, router, menu);
+        ChooseMenuItem(page, window, router, command);
+    }
+
+    private static void ChooseMenuItem(DataPage page, Window window, HavenInputRouter router, string label)
+    {
+        var popup = Assert.Single(page.SceneRoot.DescendantsAndSelf().OfType<PopupMenu>());
+        Click(router, Assert.Single(popup.Card.Children.OfType<HavenButton>(), button => button.Content == label));
+        window.UpdateLayout();
     }
 
     private static void Click(HavenInputRouter router, HavenElement element)

@@ -52,31 +52,52 @@ public static class HomeNativePreferenceFile
 
     public static JsonObject Read(string path)
     {
-        if (!File.Exists(path)) return new();
-        try { return JsonNode.Parse(File.ReadAllText(path), new JsonNodeOptions { PropertyNameCaseInsensitive = true }) as JsonObject ?? throw new InvalidDataException("Native preferences require an object."); }
-        catch (JsonException error) { throw new InvalidDataException("Native preferences are corrupt; the file was preserved.", error); }
+        try
+        {
+            var options = new JsonDocumentOptions { AllowDuplicateProperties = false };
+            var document = JsonNode.Parse(File.ReadAllText(path), new JsonNodeOptions { PropertyNameCaseInsensitive = true }, options)
+                as JsonObject ?? throw new InvalidDataException("Native preferences require an object.");
+            // JsonNode materialises its case-insensitive property dictionary lazily.
+            // Refuse ambiguous envelope names before any legacy projection or save.
+            if (document[ThemeKey] is JsonObject envelope)
+                foreach (var field in new[] { "scope", "accessibility", "accent", "display" })
+                    if (envelope[field] is JsonObject nested) _ = nested.Count;
+            return document;
+        }
+        catch (FileNotFoundException) { return new(); }
+        catch (DirectoryNotFoundException) { return new(); }
+        catch (Exception error) when (error is JsonException or ArgumentException)
+        { throw new InvalidDataException("Native preferences are corrupt. The file was preserved.", error); }
     }
 
     public static HomeThemePreference Resolve(JsonObject document, HomeThemeScope scope,
         Func<JsonObject, HomeThemeScope, HomeThemePreference> projectLegacy)
     {
-        if (document[ThemeKey] is not null)
+        if (document.ContainsKey(ThemeKey))
         {
+            if (document[ThemeKey] is null) throw new InvalidDataException("Missing Home theme preference.");
             HomeThemePreference stored;
             try { stored = document[ThemeKey]!.Deserialize<HomeThemePreference>(Json) ?? throw new InvalidDataException("Missing Home theme preference."); }
             catch (JsonException error) { throw new InvalidDataException("Home theme preference is incompatible; preserve it for recovery.", error); }
             stored.Validate();
             if (stored.Scope != scope) throw new UnauthorizedAccessException("The native preference belongs to a different Home scope.");
+            ValidateRevision(document, stored);
             return stored;
         }
         return (projectLegacy(document, scope) with { Revision = ReadRevision(document) }).Validate();
     }
 
+    private static void ValidateRevision(JsonObject document, HomeThemePreference stored)
+    {
+        if (document.ContainsKey(RevisionKey) && ReadRevision(document) != stored.Revision)
+            throw new InvalidDataException("The saved appearance revisions disagree. The original file was preserved.");
+    }
+
     private static long ReadRevision(JsonObject document)
     {
-        if (document[RevisionKey] is null) return 0;
-        var value = document[RevisionKey]!.GetValue<long>();
-        if (value < 0) throw new InvalidDataException("Invalid native preference revision.");
+        if (!document.TryGetPropertyValue(RevisionKey, out var node)) return 0;
+        if (node is not JsonValue number || !number.TryGetValue<long>(out var value) || value < 0)
+            throw new InvalidDataException("Invalid native preference revision.");
         return value;
     }
 
@@ -96,12 +117,19 @@ public static class HomeNativePreferenceFile
             current[key] = proposed[key]?.DeepClone();
         }
         var themeChanged = ThemeFields.Where(field => changed.Contains(field, StringComparer.OrdinalIgnoreCase)).ToArray();
-        if (current[ThemeKey] is not null)
+        if (current.ContainsKey(ThemeKey))
         {
-            var stored = current[ThemeKey]!.Deserialize<HomeThemePreference>(Json) ?? throw new InvalidDataException("Missing Home theme record.");
+            var stored = current[ThemeKey]?.Deserialize<HomeThemePreference>(Json) ?? throw new InvalidDataException("Missing Home theme record.");
+            ValidateRevision(current, stored);
             stored.Validate(); // Unknown/corrupt envelopes must never be rewritten by an unrelated legacy setting.
             if (themeChanged.Length > 0)
             {
+                // A legacy mirror may be unchanged while the canonical value
+                // changed (for example Dark to Follow system on a dark device).
+                // Check the revision of the actual observed record as well.
+                var observed = Resolve(baseline, stored.Scope, projectLegacy);
+                if (observed.Revision != stored.Revision)
+                    throw new InvalidOperationException("Appearance changed in another session. Refresh before saving.");
                 var legacy = projectLegacy(current, stored.Scope);
                 var next = stored with
                 {

@@ -290,9 +290,13 @@ public sealed class GamesCsharpComponentHost
         {
             if ((File.GetAttributes(scriptPath) & FileAttributes.ReparsePoint) != 0)
                 throw new GamesCsharpHostException("invalid_script", "The C# component script is a link; the host does not compile linked scripts.");
-            if (new FileInfo(scriptPath).Length > MaximumScriptBytes)
+            using var stream = new FileStream(scriptPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (stream.Length > MaximumScriptBytes)
                 throw new GamesCsharpHostException("script_too_large", "The C# component script exceeds the 2 MiB host limit.");
-            sourceBytes = File.ReadAllBytes(scriptPath);
+            sourceBytes = new byte[(int)stream.Length];
+            stream.ReadExactly(sourceBytes);
+            if (stream.ReadByte() >= 0)
+                throw new GamesCsharpHostException("script_changed", "The C# component script changed during the read.");
             source = Utf8.GetString(sourceBytes);
         }
         catch (GamesCsharpHostException) { throw; }
@@ -377,12 +381,20 @@ public sealed class GamesCsharpComponentHost
 
     private string ResolveScript(string script)
     {
-        if (Path.IsPathRooted(script) || script.Contains('\\'))
-            throw new GamesCsharpHostException("invalid_script", "The C# component script must be project-relative.");
-        var full = Path.GetFullPath(Path.Combine(_projectRoot, script.Replace('/', Path.DirectorySeparatorChar)));
-        var prefix = _projectRoot + Path.DirectorySeparatorChar;
-        if (!full.StartsWith(prefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            throw new GamesCsharpHostException("invalid_script", "The C# component script escapes the project folder.");
+        if (!GamesCanonicalFormat.IsProjectRelativePath(script) ||
+            !script.StartsWith("scripts/", StringComparison.Ordinal) ||
+            !script.EndsWith(GamesCanonicalFormat.ScriptExtension, StringComparison.OrdinalIgnoreCase))
+            throw new GamesCsharpHostException("invalid_script", "Choose a project-relative .cs file under scripts/.");
+        string full;
+        try
+        {
+            full = Path.GetFullPath(Path.Combine(_projectRoot, script.Replace('/', Path.DirectorySeparatorChar)));
+            GamesProjectPaths.DemandUnlinkedPath(full);
+        }
+        catch (Exception error) when (error is GamesCanonicalException or IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            throw new GamesCsharpHostException("invalid_script", "Choose an unlinked component file in the project.", error);
+        }
         if (!File.Exists(full))
             throw new GamesCsharpHostException("script_missing", "The C# component script does not exist: " + script + ".");
         return full;

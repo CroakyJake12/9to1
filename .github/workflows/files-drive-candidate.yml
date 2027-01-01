@@ -92,6 +92,10 @@ jobs:
       MSBUILDDISABLENODEREUSE: '1'
       PYTHONDONTWRITEBYTECODE: '1'
       DOTNET_INSTALL_DIR: /tmp/files-dotnet-10.0.401
+      # The Worker serves original assets only. Keep the sealed publication
+      # within its existing bounds and leave the optional font pack to desktop.
+      CompressionEnabled: 'false'
+      CuiIncludeSupplementalFonts: 'false'
     steps:
       - name: Checkout exact source without retained credentials
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2

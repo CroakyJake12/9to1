@@ -120,7 +120,7 @@ def capture(project, launch_path, paths):
     project = Path(project)
     require(project.is_absolute() and project.resolve(strict=True) == project, "Project must be a canonical absolute path")
     launch, pin = observe(launch_path, metadata=True)
-    paths = sorted(set(paths) | {"project.godot"})
+    paths = sorted(set(paths) | {"project.9to1game"})
     require(len(paths) > 1, "Select at least one authored project file")
     fd = os.open(project, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
@@ -129,7 +129,7 @@ def capture(project, launch_path, paths):
         after = project.stat(follow_symlinks=False)
         require((before.st_dev, before.st_ino) == (after.st_dev, after.st_ino)
                 and project.resolve(strict=True) == project, "Project root changed")
-        require(files["project.godot"] is not None, "Not an existing Godot project")
+        require(files["project.9to1game"] is not None, "Not an existing canonical game project")
     finally:
         os.close(fd)
     return {"schema": SCHEMA, "project": str(project), "root_identity": [before.st_dev, before.st_ino],
@@ -166,7 +166,7 @@ def compare(before, saved, reopened, old, old_pin, exit_record, new, new_pin):
         require(sample["schema"] == SCHEMA and sample["run_id"] == launch["run_id"] and sample["launch_sha256"] == pin,
                 "Snapshot does not belong to the original launch receipt")
         require(sample["project"] == before["project"] and sample["root_identity"] == before["root_identity"], "Project root identity changed")
-        require(set(sample["files"]) == set(before["files"]) and sample["files"]["project.godot"] is not None, "Project evidence set changed")
+        require(set(sample["files"]) == set(before["files"]) and sample["files"]["project.9to1game"] is not None, "Project evidence set changed")
         require(isinstance(sample["files"], dict), "Invalid project evidence set")
         for name, record in sample["files"].items():
             relative(name)
@@ -176,7 +176,7 @@ def compare(before, saved, reopened, old, old_pin, exit_record, new, new_pin):
     require(timestamp(old["started_at"]) <= timestamp(before["at"]) <= timestamp(saved["at"])
             <= timestamp(exit_record["ended_at"]) <= timestamp(new["started_at"]) <= timestamp(reopened["at"]), "Restart evidence chronology mismatch")
     require(saved["files"] == reopened["files"], "Saved file bytes differ after reopening")
-    changed = sorted(name for name in saved["files"] if name != "project.godot"
+    changed = sorted(name for name in saved["files"] if name != "project.9to1game"
                      and saved["files"][name] is not None and saved["files"][name] != before["files"][name])
     require(changed, "No authored file creation or change was observed")
     return {"status": "PROJECT_BYTES_RETAINED", "changed_files": changed, "old_run_id": old["run_id"],

@@ -44,7 +44,7 @@ public sealed class CuiBundledTypographyTests
                     var button = Assert.IsType<Button>(root.AuthoredChildren[1]);
                     var input = Assert.IsType<TextBox>(root.AuthoredChildren[2]);
                     Assert.Equal(FontWeight.Medium, label.FontWeight);
-                    var buttonWeight = theme == "Professional" ? (FontWeight)750 : FontWeight.Medium;
+                    var buttonWeight = theme == "Professional" ? FontWeight.SemiBold : FontWeight.Medium;
                     Assert.Equal(buttonWeight, button.FontWeight);
                     Assert.Equal(FontWeight.Medium, input.FontWeight);
                     Assert.Equal(CuiPropertyLevel.Theme, CuiPropertyPresentation.For(button).Resolve("FontWeight").Level);

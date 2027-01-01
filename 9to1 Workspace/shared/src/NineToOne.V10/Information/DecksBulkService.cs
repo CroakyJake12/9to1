@@ -5,18 +5,12 @@ namespace NineToOne.V10.Information;
 /// <summary>Decks bulk edit, import mapping, export/retry and trash/save recovery.</summary>
 public sealed class DecksBulkService : IDecksBulkService
 {
-    private static readonly string[] CanonicalTargets = ["card-1", "card-2", "card-3"];
     private static readonly string[] CanonicalRightFields =
         ["Operation", "Side", "Operation-specific values"];
     private static readonly string[] CanonicalBulkOperations =
         ["Replace text", "Append text", "Set formatting", "Set background",
          "Set topic", "Change membership"];
     private static readonly string[] CanonicalBulkSides = ["Front", "Back", "Both"];
-    private static readonly string[] CanonicalPreview =
-        ["card-1: mitochondria -> powerhouse", "card-2: mitochondria -> powerhouse",
-         "card-3: mitochondria -> powerhouse"];
-    private static readonly int[] CanonicalRevisions = [4, 4, 3];
-    private static readonly string[] CanonicalRailSelection = ["card-1", "card-2", "card-3"];
     private static readonly string[] CanonicalImportFormats =
         ["Native structured Decks JSON", "CSV", "TSV"];
     private static readonly string[] CanonicalSourceColumns =
@@ -57,7 +51,7 @@ public sealed class DecksBulkService : IDecksBulkService
         var setTitle = request.SetTitle?.Trim() ?? string.Empty;
         var destinationSet = request.DestinationSetId?.Trim() ?? string.Empty;
         var bulkHeading = request.BulkDialogHeading?.Trim() ?? string.Empty;
-        var targets = Normalise(request.ImmutableTargetIds, CanonicalTargets);
+        var targets = Normalise(request.ImmutableTargetIds, []);
         var rightFields = Normalise(request.RightColumnFields, CanonicalRightFields);
         var bulkOperations = Normalise(request.BulkOperations, CanonicalBulkOperations);
         var bulkOperation = request.BulkOperation?.Trim() ?? string.Empty;
@@ -65,14 +59,14 @@ public sealed class DecksBulkService : IDecksBulkService
         var bulkSide = request.BulkSide?.Trim() ?? string.Empty;
         var findValue = request.FindValue?.Trim() ?? string.Empty;
         var operationValue = request.OperationValue?.Trim() ?? string.Empty;
-        var previewResults = Normalise(request.PreviewResults, CanonicalPreview);
+        var previewResults = Normalise(request.PreviewResults, []);
         var previewHeading = request.PreviewHeading?.Trim() ?? string.Empty;
-        var previewRevisions = (request.PreviewRevisions ?? CanonicalRevisions).ToList();
-        var currentRevisions = (request.CurrentRevisions ?? CanonicalRevisions).ToList();
+        var previewRevisions = (request.PreviewRevisions ?? []).ToList();
+        var currentRevisions = (request.CurrentRevisions ?? []).ToList();
         var applyLabel = request.ApplyLabel?.Trim() ?? string.Empty;
         var cancelLabel = request.CancelLabel?.Trim() ?? string.Empty;
-        var railSelectionBefore = Normalise(request.RailSelectionBefore, CanonicalRailSelection);
-        var railSelectionAfter = Normalise(request.RailSelectionAfterCancel, CanonicalRailSelection);
+        var railSelectionBefore = Normalise(request.RailSelectionBefore, targets);
+        var railSelectionAfter = Normalise(request.RailSelectionAfterCancel, targets);
         var contentBeforeCancel = request.ContentBeforeCancel?.Trim() ?? string.Empty;
         var contentAfterCancel = request.ContentAfterCancel?.Trim() ?? string.Empty;
         var importFlow = request.ImportFlow?.Trim() ?? string.Empty;
@@ -128,11 +122,13 @@ public sealed class DecksBulkService : IDecksBulkService
         var railRows = Normalise(request.RailRowIdentities, CanonicalRailRows);
         var nextRailRow = request.NextVirtualisedRailRowCardId?.Trim() ?? string.Empty;
 
+        var noun = request.SelectedCount == 1 ? "card" : "cards";
         var bulkDialog = request.BulkDialogWideHeadingNamesSelectedCountAndSet &&
-            request.SelectedCount > 0 && setTitle.Length > 0 &&
-            bulkHeading == $"Bulk edit {request.SelectedCount} cards in {setTitle}";
+            request.SelectedCount > 0 && setId.Length > 0 && setTitle.Length > 0 &&
+            bulkHeading == $"Bulk edit {request.SelectedCount} {noun} in {setTitle}";
         var leftColumn = request.LeftColumnListsImmutableTargetIdentitiesWithInclusionCheckboxes &&
-            targets.SequenceEqual(CanonicalTargets, StringComparer.Ordinal) &&
+            targets.Count > 0 && targets.All(id => id.Length > 0) &&
+            targets.Distinct(StringComparer.Ordinal).Count() == targets.Count &&
             request.IncludedTargetCount == request.SelectedCount &&
             request.IncludedTargetCount == targets.Count && request.InclusionCheckboxes;
         var operationsValid = request.OperationsOfferReplaceTextAppendTextSetFormattingSetBackgroundSetTopicChangeMembership &&
@@ -140,17 +136,18 @@ public sealed class DecksBulkService : IDecksBulkService
         var sidesValid = request.SideOffersFrontBackBothWhereApplicable &&
             bulkSides.SequenceEqual(CanonicalBulkSides, StringComparer.Ordinal) &&
             bulkSides.Contains(bulkSide);
-        var operationValuesValid =
-            (bulkOperation is not ("Replace text" or "Append text") ||
-             (findValue.Length > 0 && operationValue.Length > 0));
+        var operationValuesValid = operationValue.Length > 0 &&
+            (bulkOperation != "Replace text" || findValue.Length > 0);
         var rightColumn = request.RightColumnHasOperationSideAndOperationSpecificValues &&
             rightFields.SequenceEqual(CanonicalRightFields, StringComparer.Ordinal) &&
             operationsValid && sidesValid && bulkOperations.Contains(bulkOperation) &&
             operationValuesValid;
         var previewValid = request.PreviewChangesDisplaysPerCardBeforeAfterResultsBeneathControls &&
             request.PreviewShownBeneathControls && previewHeading == "Preview changes" &&
-            previewResults.SequenceEqual(CanonicalPreview, StringComparer.Ordinal) &&
-            previewRevisions.Count == targets.Count;
+            bulkDialog && leftColumn && rightColumn &&
+            previewRevisions.Count == targets.Count && previewResults.Count == targets.Count &&
+            targets.Select((id, index) => MatchesPreview(previewResults[index], id,
+                bulkOperation, findValue, operationValue)).All(matches => matches);
         var applyReviewed = request.ApplyReviewedChangesEnabledOnlyForPreviewAndChecksCurrentRevisions &&
             previewValid && request.ApplyEnabled && applyLabel == "Apply reviewed changes" &&
             previewRevisions.SequenceEqual(currentRevisions) && previewRevisions.All(revision => revision > 0);
@@ -280,7 +277,7 @@ public sealed class DecksBulkService : IDecksBulkService
             PreviewRevisions: previewRevisions,
             CurrentRevisions: currentRevisions,
             PreviewShownBeneathControls: request.PreviewShownBeneathControls,
-            ApplyEnabled: request.ApplyEnabled,
+            ApplyEnabled: applyReviewed,
             ApplyLabel: applyLabel,
             CancelLabel: cancelLabel,
             RailSelectionBefore: railSelectionBefore,
@@ -431,10 +428,35 @@ public sealed class DecksBulkService : IDecksBulkService
             FailedSaveLosesSideOrReplacesPreviousValidRevision: false,
             InterruptionRecoveryOmitsExactCardOrSharedComparison: false,
             RestoredDraftAttachesToNextVirtualisedRailRow: false,
-            $"Decks bulk operations/import/recovery ({request.SetId}): wide Bulk edit dialog '{bulkHeading}' names {request.SelectedCount} selected cards in '{setTitle}', left targets [{string.Join(", ", targets)}] with inclusion checkboxes and right fields [{string.Join(", ", rightFields)}], operations [{string.Join(", ", bulkOperations)}] selected '{bulkOperation}', sides [{string.Join(", ", bulkSides)}] selected '{bulkSide}', preview [{string.Join("; ", previewResults)}] beneath controls, apply '{applyLabel}' after revision check, cancel '{cancelLabel}' preserving content and rail selection [{string.Join(", ", railSelectionBefore)}]. Shared import flow '{importFlow}' accepts [{string.Join(", ", importFormats)}] file '{sourceFile}' in '{importMode}' mode, mapping source [{string.Join(", ", sourceColumns)}] left to [{string.Join(", ", mappingTargets)}] right with headings/delimiters above preview, Native retaining structured objects/unknown fields and Simplified noticing [{string.Join(", ", simplifiedLosses)}]; Create '{createCardsLabel}' names {request.ValidRowCount} valid cards to '{destinationSet}', {request.InvalidRowCount} invalid inspectable rows, outcomes [{string.Join("; ", rowOutcomes)}] and explicit Include valid rows only={request.IncludeValidRowsOnlyExplicit}. Export dialog scopes [{string.Join(", ", exportScopes)}] selected '{exportScope}' with explicit formats [{string.Join(", ", exportFormats)}] selected '{exportFormat}'; Native JSON retains structured sides/relationships; CSV/TSV loss preview [{string.Join(", ", conversionLosses)}] accepted={request.ConversionAccepted}; Flatten loss [{string.Join(", ", flattenLosses)}] accepted={request.FlattenPreviewAccepted} emits ZIP '{exportZipName}' with {request.ZipPngCount} PNGs [{string.Join(", ", flattenFilenames)}] in membership Front/Back order and manifest '{manifestPath}' fields [{string.Join(", ", manifestFields)}] for cards [{string.Join(", ", exportedCardIds)}] revisions [{string.Join(", ", manifestRevisions)}]; personal reviews excluded={request.PersonalReviewEvidenceExcluded} with separate history={request.ExportHistorySeparateAction}. Retry operation '{operationId}'/'{retryIdentity}' reconciles partial success before {request.RetryAddedCardCount} new card(s), confirmed [{string.Join(", ", confirmedCreated)}] duplicated {request.DuplicateCreatedCardCount} times. Trash views [{string.Join(", ", trashViews)}] active '{activeTrashView}' show rows [{string.Join(", ", trashRowFields)}] for '{trashLabel}' deleted '{deletionTime}' memberships [{string.Join(", ", affectedMemberships)}]; restore keeps '{originalIdentity}' as '{restoredIdentity}' with missing-set destination '{restoreDestination}'. Content Save '{contentSaveScope}' leaves review '{reviewBeforeSave}'/'{reviewAfterSave}' separate; failed save keeps both drafts and rev {request.PreviousValidRevision} (current {request.RevisionAfterFailedSave}); interrupted card '{interruptedCard}' recovery compares '{recoveryCard}', restored draft '{recoveredDraftCard}' cannot attach to next rail row '{nextRailRow}'. Validation certified; missing/wrong dialog/column/operation/side/value/preview/revision/apply/cancel, import flow/format/layout/headings/delimiters/native/unknown/simplified losses/valid-count/destination/inspectability/explicit outcomes, export scope/format/loss/acceptance/flatten/filename/manifest/review history, retry identity/reconciliation/duplication, trash views/rows/restore/save separation/failed-save preservation/interruption comparison/rail-row leakage remain false.",
+            applyReviewed ? "The preview matches the selected cards and their current revisions."
+                : "Check the selected cards and preview changes before applying them.",
             DateTimeOffset.UtcNow));
     }
 
-    private static List<string> Normalise(IReadOnlyList<string>? values, string[] fallback) =>
-        (values ?? fallback).Select(value => value.Trim()).Where(value => value.Length > 0).ToList();
+    // Review rows identify the immutable target first. A valid change to a
+    // different card, or a preview made for an earlier operation, cannot apply.
+    private static bool MatchesPreview(string row, string id, string operation, string find, string value)
+    {
+        var prefix = id + ": ";
+        if (!row.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        var separator = row.IndexOf(" -> ", prefix.Length, StringComparison.Ordinal);
+        if (separator < 0) return false;
+        var before = row[prefix.Length..separator];
+        var after = row[(separator + 4)..];
+        if (string.IsNullOrWhiteSpace(before) || string.IsNullOrWhiteSpace(after) || before == after)
+            return false;
+        return operation switch
+        {
+            "Replace text" => before.Length + (long)before.AsSpan().Count(find.AsSpan()) *
+                (value.Length - find.Length) == after.Length &&
+                before.Replace(find, value, StringComparison.Ordinal) == after,
+            "Append text" => before + value == after,
+            // Property and membership previews show the field value, not the card body.
+            "Set formatting" or "Set background" or "Set topic" or "Change membership" => value == after,
+            _ => false
+        };
+    }
+
+    private static List<string> Normalise(IReadOnlyList<string>? values, IReadOnlyList<string> fallback) =>
+        (values ?? fallback).Select(value => value?.Trim() ?? string.Empty).ToList();
 }

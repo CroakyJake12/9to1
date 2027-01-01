@@ -37,7 +37,12 @@
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
-  <ItemGroup>
+  <PropertyGroup Condition="'$(HavenDesktopTestScope)' == 'PhaseB'">
+    <!-- Keep a targeted run from supplying a stale test assembly to a full run, or vice versa. -->
+    <OutputPath>bin/$(Platform)/$(Configuration)/PhaseB/</OutputPath>
+    <IntermediateOutputPath>obj/$(Platform)/$(Configuration)/PhaseB/</IntermediateOutputPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(TargetFramework)' != 'net10.0' or '$(HavenDesktopTestScope)' != 'PhaseB'">
     <!-- SAME maintained Memory owning rig; no Facts or alternate state/store graph. -->
     <Compile Include="../../../Assistants/Memory/Tests/AssistantOriginalMemoryTests.Rig.cs" Link="Assistants/Memory/AssistantOriginalMemoryTests.Rig.cs" />
     <!-- Build unblocker: supplies EphemeralUcmlSecrets referenced by the rig above. -->
@@ -55,7 +60,35 @@
     <Compile Include="../../../Dev/Tests/DeveloperSourceReviewSessionTests.cs" Link="Dev/DeveloperSourceReviewSessionTests.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <!-- Shared portable fixtures and the ordered Phase B selection. Files exercises
+         its desktop controls in HavenOS.Files.NativeUI.Tests. -->
     <Compile Include="AssemblyInfo.cs;TestAppBuilder.cs;AuthoredCuiControls.cs" />
+    <Compile Include="UserPreferencesServiceTaskScopeTests.cs" />
+    <Compile Include="UserPreferencesServiceSpaceSubmitModeTests.cs" />
+    <Compile Include="PlannerEventScheduleTests.cs" />
+    <Compile Include="HavenUiAppearanceTests.cs" />
+    <Compile Include="NativeInterfaceScalePreferenceTests.cs" />
+    <Compile Include="PlayPageTests.cs" />
+    <Compile Include="DataSharedInkTests.cs" />
+    <Compile Include="DataRecordViewControlTests.cs" />
+    <Compile Include="DataChartInsertionTests.cs" />
+    <Compile Include="DataAtlasChromeTests.cs;DataPageTests.cs;DataSpreadsheetChromeTests.cs;DataBrowsePageLifetimeTests.cs;DataSpreadsheetSurfaceTests.cs;DataVisualQueryGraphTests.cs" />
+    <Compile Include="MapsPageStateTests.cs" />
+    <Compile Include="TrainWorkspaceTests.cs" />
+    <Compile Include="VoiceWorkspaceLifetimeTests.cs" />
+    <Compile Include="GamesGraphCanvasTests.cs" />
+    <Compile Include="GamesSceneTreePopupTests.cs;GamesContentsFolderLabelTests.cs;GamesProjectPermissionPolicyTests.cs" />
+    <Compile Include="GamesShellV8Tests.cs" />
+    <Compile Include="GamesSnapSettingsTests.cs" />
+    <Compile Include="GamesBuildScriptHandoffTests.cs" />
+    <Compile Include="GamesWorkspaceTests.cs;GamesWorkspaceSprintTests.cs;GamesLevelDocumentTests.cs;GamesCodeDocumentTests.cs;GamesPictureDocumentTests.cs;GamesChatDraftServiceTests.cs;GamesPreferencesTests.cs;GamesNativeWorkflowProbe.cs;GamesNativeAuthoringTests.cs;GamesSceneViewportTests.cs;GamesCodeEditorTests.cs" />
+    <Compile Include="GamesProjectTaskBindingTests.cs;GamesProjectTaskPageTests.cs;GamesProjectTaskPublicationTests.cs" />
+    <Compile Include="GamesNativeProjectTaskComposition.cs;GamesNativeProjectTaskInput.cs;GamesNativeProjectTaskProbe.cs" />
+    <Compile Include="GamesNativeProjectTaskEditProbe.cs" />
+    <Compile Include="GamesNativeProjectTaskEditValidation.cs" />
+    <Compile Include="GamesNativeProjectTaskCompositionTests.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0' and '$(HavenDesktopTestScope)' != 'PhaseB'">
     <Compile Include="MailDraftRecoveryPolicyTests.cs;MailComposeSendCustodyTests.cs;FileMailDraftStoreTests.cs" />
     <Compile Include="OriginalNativeDevelopmentCompositionTests.cs;SpaceLayoutEditorAdapterTests.cs" />
     <Compile Include="DulcheProviderSettingsTests.cs" />
@@ -74,12 +107,10 @@
     <Compile Include="HomeRegisteredProjectInlineApprovalTests.cs" />
     <Compile Include="HomeNativeApprovalDecisionContinuationTests.cs" />
     <Compile Include="TaskObservationAuthorizationTests.cs" />
-    <Compile Include="UserPreferencesServiceTaskScopeTests.cs" />
-    <Compile Include="HavenUiAppearanceTests.cs;HavenStartupExperiencePolicyTests.cs" />
+    <Compile Include="HavenStartupExperiencePolicyTests.cs" />
     <Compile Include="StrataLoopbackProviderSettingsTests.cs;OpenCodeGoProviderSettingsTests.cs" />
     <Compile Include="HomeLibraryDestinationTests.cs;DeveloperManualDraftRecoveryTests.cs;DeveloperTaskDraftRecoveryContractTests.cs" />
     <Compile Include="NativeThemeCreatorTests.cs" />
-    <Compile Include="NativeInterfaceScalePreferenceTests.cs" />
     <Compile Include="NativeThemeToolbarTests.cs" />
     <Compile Include="DeveloperSavedProjectsNavigationTests.cs;DeveloperSharedAiBarTests.cs;TaskRunEndPassTests.cs;TaskRunOriginalRunControlTests.cs" />
     <Compile Include="BuildProjectStartPreferencesTests.cs;DeveloperSavedSetupDraftTests.cs;BuildStartSessionPreferencesTests.cs" />
@@ -87,11 +118,7 @@
     <Compile Include="GoalCanonicalSliceContinuationTests.cs" />
     <Compile Include="DeveloperManualRecoveryConflictTests.cs" />
     <Compile Include="OriginalAutomationLibraryGraphEditingTests.cs" />
-    <Compile Include="DataSharedInkTests.cs" />
-    <Compile Include="DataRecordViewControlTests.cs;BoardsDatabaseIntegrationTests.cs" />
-    <!-- Data V8 Atlas chrome pass: these Data desktop tests were present but
-         never registered, so they were not compiled or run. -->
-    <Compile Include="DataAtlasChromeTests.cs;DataPageTests.cs;DataSpreadsheetChromeTests.cs;DataBrowsePageLifetimeTests.cs;DataSpreadsheetSurfaceTests.cs;DataVisualQueryGraphTests.cs" />
+    <Compile Include="BoardsDatabaseIntegrationTests.cs" />
     <Compile Include="PresentFreehandTests.cs" />
     <Compile Include="PresentAtlasCompositionTests.cs" />
     <Compile Include="PresentFullParityTests.cs" />
@@ -107,18 +134,7 @@
     <Compile Include="LinuxWorkspaceBoundaryAbiTests.cs" />
     <Compile Include="UnifiedHomeContentTests.cs;UnifiedHomeContentTests.AtlasApps.cs;UnifiedHomeContentTests.ExploreRoutes.cs;HomeDulcheIntegrationTests.cs;DulcheSocketModelProviderTests.cs;DulcheMigrationProviderTests.cs;UnifiedHomeContentTests.Accent.cs;UnifiedHomeContentTests.ThemeOptions.cs;DesktopOriginalShutdownSequenceTests.cs" />
     <Compile Include="HomeDulchePresentationTests.cs" />
-    <Compile Include="TrainWorkspaceTests.cs" />
-    <Compile Include="GamesNativeGraphTests.cs;GamesGraphCanvasTests.cs;GamesNativeHostClipTests.cs;GamesAssetImportTests.cs" />
-    <Compile Include="GamesSceneTreePopupTests.cs" />
     <Compile Include="ScopedFileBrowserTests.cs" />
-    <Compile Include="GamesNativeGameplayGraphProbe.cs;GamesGodotQualificationTests.cs" />
-    <Compile Include="GamesCsharpPlayAcceptanceTests.cs" />
-    <Compile Include="GamesAuthoringLayoutTests.cs;GamesLevelRuntimeTests.cs;GamesLevelRuntimeMaterialTests.cs;GamesTransformFieldDensityTests.cs;GamesTransformInspectorGroupingTests.cs;GamesEditorDensityTests.cs;GamesShellV8Tests.cs;GamesEditorLane02Tests.cs" />
-    <Compile Include="GamesFooterLayoutTests.cs;GamesSnapSettingsTests.cs" />
-    <Compile Include="GamesAssetPickerAdmissionTests.cs" />
-    <Compile Include="GamesGraphAttachmentTests.cs;GamesBuildScriptHandoffTests.cs" />
-    <Compile Include="GamesNativeGameplayAttachmentProbe.cs" />
-    <Compile Include="GamesWorkspaceTests.cs;GamesWorkspaceSprintTests.cs;GamesLevelDocumentTests.cs;GamesLevelMediaTests.cs;GamesCodeDocumentTests.cs;GamesPictureDocumentTests.cs;GamesChatDraftServiceTests.cs;GamesPreferencesTests.cs;GamesNativeWorkflowProbe.cs;GamesEmbeddedWindowEvidence.cs;GamesNativeAuthoringTests.cs;GamesNativeAuthoringSafetyTests.cs;GamesSceneViewportTests.cs;GamesHudEditorTests.cs;GamesNativeAssetAssignmentTests.cs;GamesCodeEditorTests.cs;GamesNativeUiDesignerTests.cs;GamesAuthoringProjectionTests.cs;GamesNativeAuthoringProbe.cs;GamesAuthoringCameraTests.cs;GamesAuthoringControlGeometryTests.cs;GamesUiPlacementSafetyTests.cs;GamesEntityRootSelectionTests.cs;GamesAuthoringViewStateTests.cs;GamesAuthoringShortcutTests.cs;GamesAuthoringCompatibilityTests.cs;GamesSceneCreationTests.cs;GamesNativeEmptyProjectProbe.cs;GamesProjectSettingsTests.cs;GamesDialogPointerTests.cs" />
     <Compile Include="SpacesUnavailableConversationTests.cs" />
     <Compile Include="HomeDulcheGpuSettingsTests.cs" />
     <Compile Include="HomeDulcheCommandCustodyTests.cs;HomeDulcheDraftTests.cs" />
@@ -208,7 +224,6 @@
     <!-- Canonical workspace-session projection and persistence coverage (same production types). -->
     <Compile Include="UnifiedWorkspaceSessionTests.cs;UnifiedWorkspaceSessionProjectionTests.cs" />
     <!-- Actual per-Space preference persistence coverage from the Spaces preference owner. -->
-    <Compile Include="UserPreferencesServiceSpaceSubmitModeTests.cs" />
     <!-- Actual native home/configuration/empty conversation captures over the already linked genuine Memory rig. -->
     <Compile Include="NativeAssistantCanonicalVisualCaptureTests.cs" />
     <!-- Actual original Files parent-page selection and finite caller/readiness custody. -->
@@ -219,12 +234,7 @@
     <!-- Current Files-issued Data metadata selections; no content or worker consent. -->
     <Compile Include="FilesOriginalDataSelectionTests.cs" />
     <Compile Include="NativeHomeLinuxCurrentProjectCompositionTests.cs" />
-    <Compile Include="GamesProjectTaskBindingTests.cs;GamesProjectTaskPageTests.cs;GamesProjectTaskPublicationTests.cs" />
     <Compile Include="OriginalNativeColdProjectCompositionTests.GamesReviewPresentation.cs" />
-    <Compile Include="GamesNativeProjectTaskComposition.cs;GamesNativeProjectTaskInput.cs;GamesNativeProjectTaskProbe.cs" />
-    <Compile Include="GamesNativeProjectTaskEditProbe.cs" />
-    <Compile Include="GamesNativeProjectTaskEditValidation.cs" />
-    <Compile Include="GamesNativeProjectTaskCompositionTests.cs" />
     <Compile Include="TaskRunWorkspaceWriteReviewTests.cs" />
     <Compile Include="TaskRunWorkspaceWriteReviewTests.Rig.cs" />
     <Compile Include="TaskRunWorkspaceWriteReviewTests.Ui.cs" />
@@ -318,7 +328,7 @@
     <Compile Include="../../../Dev/Tests/DeveloperSourceOpenPublicationTests.cs" Link="Dev/DeveloperSourceOpenPublicationTests.cs" />
     <Compile Include="../../../Dev/Tests/DeveloperTaskWorkspaceServiceTests.cs" Link="Dev/DeveloperTaskWorkspaceServiceTests.cs" />
     <Compile Include="DeveloperWorkbenchSearchPublicationTests.cs" />
-    <Compile Include="DeveloperLiveReloadWorkbenchTests.cs;TerminalPageLifecycleTests.cs;DataChartInsertionTests.cs" />
+    <Compile Include="DeveloperLiveReloadWorkbenchTests.cs;TerminalPageLifecycleTests.cs" />
     <Compile Include="DeveloperReloadPresentationWorkbenchTests.cs" />
     <Compile Include="DeveloperProjectSourceObservationWorkbenchTests.cs" />
     <Compile Include="BuildManualProjectAddressSessionTests.cs" />
@@ -327,16 +337,8 @@
     <Compile Include="ScheduledTaskRuntimeTests.cs" />
     <Compile Include="HomeAppAvailabilityReasonTests.cs" />
     <Compile Include="UnifiedBoardsInitialRouteTests.cs" />
-</ItemGroup>
-  <!-- Mirror of the publish-root libcakeos_canvas_rnote_poc.so content item in
-       Haven.Desktop.csproj for plain (RID-less) test builds: shared-ink tests
-       P/Invoke "cakeos_canvas_rnote_poc" and .NET probes the output directory
-       by name, so stage the donor library beside the test assembly when the
-       maintained build artifact is present. -->
-  <ItemGroup Condition="Exists('..\..\..\Canvas\rnote-poc\target\release\libcakeos_canvas_rnote_poc.so')">
-    <Content Include="..\..\..\Canvas\rnote-poc\target\release\libcakeos_canvas_rnote_poc.so">
-      <Link>libcakeos_canvas_rnote_poc.so</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
   </ItemGroup>
+  <!-- Haven.Desktop already supplies the admitted native Canvas library as
+       transitive content. A second copy from the historical target directory
+       can shadow the current ABI in tests. -->
 </Project>

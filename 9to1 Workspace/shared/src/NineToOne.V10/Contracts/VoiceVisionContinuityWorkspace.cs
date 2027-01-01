@@ -3,13 +3,13 @@ namespace NineToOne.V10.Contracts;
 /// <summary>Voice &amp; Vision continuity, floating controls and Overlay contracts.</summary>
 public sealed record VoiceVisionContinuityRequest(
     string Action = "OpenLive",
-    string SessionId = "voice-session-3",
-    string ConversationId = "conversation-7",
+    string SessionId = "",
+    string ConversationId = "",
     string Mode = "Conversational",
-    string Voice = "Hannah",
-    string StateBadge = "Source needs attention",
-    string SourceFailureKind = "Denied microphone access",
-    string SourceFailureExplanation = "Microphone access was denied; other permitted modalities continue.",
+    string Voice = "",
+    string StateBadge = "Not started",
+    string SourceFailureKind = "",
+    string SourceFailureExplanation = "",
     IReadOnlyList<string>? DistinctFailureStates = null,
     IReadOnlyList<string>? SourceAttentionActions = null,
     bool BadgeBesideSessionModeDuringFailurePauseStopping = true,
@@ -19,7 +19,7 @@ public sealed record VoiceVisionContinuityRequest(
     bool LosingOneSourceDoesNotStopAnotherPermittedModality = true,
     bool ReconnectRetainsSessionMaterialAndUnsentDraft = true,
     bool UnavailableVoiceRouteBlocksReconnectUntilReplacedOrAvailable = true,
-    string EndButtonLabel = "Stopping…",
+    string EndButtonLabel = "End",
     bool EndDisablesRepeatStopWhilePending = true,
     bool EndedAppearsOnlyAfterCaptureAndOutputStop = true,
     bool EndedExposesStartSession = true,
@@ -31,7 +31,7 @@ public sealed record VoiceVisionContinuityRequest(
     string FloatingPanelPlacement = "Lower-right rounded shadowed panel",
     string GripLabel = "Move voice controls",
     IReadOnlyList<string>? FloatingControls = null,
-    string PhaseLine = "Listening · microphone active · camera off · screen not selected",
+    string PhaseLine = "",
     string ModeDrawer = "Voice and session mode drawer",
     IReadOnlyList<string>? ModeDrawerFields = null,
     string ModeDrawerDone = "Done",
@@ -58,7 +58,8 @@ public sealed record VoiceVisionContinuityRequest(
     bool ReopeningPresentationDoesNotRestartEndedCapture = true,
     bool FreshStartRevalidatesAcquiresNewLiveAdmission = true,
     bool ActiveBackgroundCaptureIndicatorAndReachableStop = true,
-    string Message = "Voice & Vision continuity, floating controls and Overlay");
+    string Message = "Voice & Vision continuity, floating controls and Overlay",
+    VoiceSessionSnapshot? Session = null);
 
 public interface IVoiceVisionContinuityService
 {
@@ -132,4 +133,5 @@ public sealed record VoiceVisionContinuityView(
     bool FloatingCollapseStopsSessionWrongPlacementGripStartsCaptureDrawerMissingWrapBrokenExpandLostAbsentWrong,
     bool OverlayMissingHeadingCardsSelectionAutoWidensEmptySendEnabledFullDivergesCloseWrongNarrowBrokenReopenRestartsFreshNotRevalidatedNoIndicator,
     string Message,
-    DateTimeOffset At);
+    DateTimeOffset At,
+    VoiceSessionControls Controls);

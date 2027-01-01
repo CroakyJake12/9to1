@@ -40,7 +40,7 @@ internal static class GamesBuildScriptHandoff
             return default;
         try { _ = BuildBrowseAppContentAddress.ValidateDocumentPath(script); }
         catch (FormatException) { return default; }
-        if (script.Split('/').Any(part => string.Equals(part, ".godot", StringComparison.OrdinalIgnoreCase)))
+        if (!Haven.Application.Games.GamesCanonicalFormat.IsProjectRelativePath(script))
             return default;
         // A Windows user can open the same absolute project with different path casing.
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;

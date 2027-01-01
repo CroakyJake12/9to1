@@ -54,7 +54,13 @@ public static class PlannerEventOperations
         series.DeletedAt is null && projection.DeletedAt is null &&
         (projection == series || !string.IsNullOrWhiteSpace(series.RecurrenceRule) &&
          projection.StartsAt >= series.StartsAt &&
-         (projection with { StartsAt = series.StartsAt, EndsAt = series.EndsAt }) == series);
+         // Compare intervals to avoid overflow near DateTimeOffset.MaxValue.
+         // A removed or edited reminder must still invalidate a stale projection.
+         projection.ReminderAt - projection.StartsAt == series.ReminderAt - series.StartsAt &&
+         (projection with
+         {
+             StartsAt = series.StartsAt, EndsAt = series.EndsAt, ReminderAt = series.ReminderAt
+         }) == series);
 
     public static async Task<PlannerEventTarget?> ReadExactAsync(IPlannerRepository repository, PlannerEvent expected,
         CancellationToken token)
@@ -125,22 +131,27 @@ public static class PlannerEventOperations
         // Custom weekday/month rules need not translate by a constant date
         // delta. Never claim a successful drag to a day that this preserved
         // series cannot represent; the explicit series editor owns rule edits.
-        var oldOccurrence = series.StartsAt;
         var newOccurrence = start;
-        var occurrenceIndex = 0;
-        while (oldOccurrence < projection.StartsAt && occurrenceIndex < 9_999)
+        if (repeating && projection.StartsAt != series.StartsAt)
         {
-            token.ThrowIfCancellationRequested();
-            var oldNext = PlannerRecurrence.GetNextOccurrence(oldOccurrence, series.RecurrenceRule, series.TimeZoneId);
-            var newNext = PlannerRecurrence.GetNextOccurrence(newOccurrence, series.RecurrenceRule, series.TimeZoneId);
-            if (oldNext is null || newNext is null || oldNext <= oldOccurrence || newNext <= newOccurrence)
+            // Use the same anchored recurrence as the repository. A skipped
+            // month-end or clock gap can change the moved occurrence's date.
+            using var moved = PlannerRecurrence.GetOccurrenceStarts(start, series.RecurrenceRule!,
+                series.TimeZoneId, start, DateTimeOffset.MaxValue, token, series.IsAllDay).GetEnumerator();
+            var matched = false;
+            foreach (var occurrence in PlannerRecurrence.GetOccurrenceStarts(series.StartsAt, series.RecurrenceRule!,
+                series.TimeZoneId, series.StartsAt, projection.StartsAt, token, series.IsAllDay))
+            {
+                if (!moved.MoveNext()) break;
+                if (occurrence != projection.StartsAt) continue;
+                newOccurrence = moved.Current;
+                matched = true;
+                break;
+            }
+            if (!matched)
                 throw new InvalidOperationException("This recurring occurrence cannot be moved safely. Edit the series instead.");
-            oldOccurrence = oldNext.Value;
-            newOccurrence = newNext.Value;
-            occurrenceIndex++;
         }
-        if (oldOccurrence != projection.StartsAt ||
-            DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(newOccurrence, projectionZone).DateTime) != projectionStartDate.AddDays(delta))
+        if (DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(newOccurrence, projectionZone).DateTime) != projectionStartDate.AddDays(delta))
             throw new InvalidOperationException("The original recurrence cannot place this occurrence on that day. Edit the series instead.");
 
         // Existing drag policy retained: it changes the interval, not an

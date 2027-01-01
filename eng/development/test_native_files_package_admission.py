@@ -151,7 +151,10 @@ class NativePackageAdmissionTests(unittest.TestCase):
     def test_parent_permissions_and_symlinks_are_refused(self):
         sha = self.package()
         public = self.root / "public"
-        public.mkdir(mode=0o755)
+        public.mkdir()
+        # mkdir applies the process umask. The test needs a non-private
+        # directory even on a machine that defaults to owner-only modes.
+        public.chmod(0o755)
         with self.assertRaisesRegex(AdmissionError, "0700"):
             install_archive(self.archive, sha, public / "candidate")
         link = self.root / "private-link"

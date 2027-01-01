@@ -16,7 +16,7 @@ internal enum GamesSceneTool { Select, Move, Rotate, Scale, Pan }
 internal enum GamesPrimitiveKind { Marker, Box, Sphere, Capsule, Cylinder, Plane, Quad }
 
 /// <summary>Authored scene data, never sample geometry. Matrices use row vectors and
-/// world = local * parentWorld. RotationDegrees is Godot's default YXZ Euler order.
+/// world = local * parentWorld. The canonical preview applies YXZ Euler rotations.
 /// HudBounds/HudClipBounds are resolved canvas coordinates, including ancestor offsets.</summary>
 internal sealed record GamesViewportNode(
     string NodePath, string Name, string Type,
@@ -767,7 +767,7 @@ internal sealed class GamesSceneViewport : Control
         }
         if (n.Primitive is GamesPrimitiveKind.Plane or GamesPrimitiveKind.Quad)
         {
-            // Godot FACE_X=0 (YZ), FACE_Y=1 (XZ), FACE_Z=2 (XY).
+            // FACE_X=0 (YZ), FACE_Y=1 (XZ), FACE_Z=2 (XY).
             var orientation = n.PlaneOrientation;
             Vector3 Map(float a, float b) => orientation switch { 0 => new(0, a, b), 2 => new(a, b, 0), _ => new(a, 0, b) };
             var width = orientation == 0 ? half.Y : half.X;

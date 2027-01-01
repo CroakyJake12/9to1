@@ -178,7 +178,8 @@ public static partial class DataSpreadsheetOperations
         var removedCharts = new List<DataChartDefinition>();
         var validationUpdates = new List<(DataValidationRule Rule, DataCellRange Range)>();
         var removedValidations = new List<DataValidationRule>();
-        var legacyTableUpdates = new List<(DataTableDefinition Table, DataCellRange Range)>();
+        var legacyTableUpdates = new List<(DataTableDefinition Table, DataCellRange Range,
+            List<DataTableFilter> Filters, int? SortColumn)>();
 
         void ConsiderFormulas(DataSheet owner)
         {
@@ -234,7 +235,11 @@ public static partial class DataSpreadsheetOperations
                 // structural edits before, and their range adjustment must stay a pure
                 // transform that cannot newly reject an otherwise editable workbook.
                 var range = AdjustRange(table.Range ?? new DataCellRange(), rows, index, count, delete, end, out var valid);
-                if (valid) legacyTableUpdates.Add((table, range));
+                if (valid)
+                {
+                    var (filters, sortColumn) = DataTableIdentity.AdjustTableColumns(table, rows, index, count, delete, end);
+                    legacyTableUpdates.Add((table, range, filters, sortColumn));
+                }
                 // A legacy table whose whole range was deleted keeps its (now empty) range
                 // clamped by Normalize; removing user tables silently would lose the name.
             }
@@ -250,7 +255,12 @@ public static partial class DataSpreadsheetOperations
                 foreach (var (chart, range, category, series) in chartUpdates) { chart.SourceRange = range; chart.CategoryColumn = category; chart.SeriesColumns = series; }
                 foreach (var rule in removedValidations) workbook.Validations.Remove(rule);
                 foreach (var (rule, range) in validationUpdates) rule.Range = range;
-                foreach (var (table, range) in legacyTableUpdates) table.Range = range;
+                foreach (var (table, range, filters, sortColumn) in legacyTableUpdates)
+                {
+                    table.Range = range;
+                    table.Filters = filters;
+                    table.SortColumn = sortColumn;
+                }
             }
         };
     }
@@ -401,15 +411,49 @@ public static partial class DataSpreadsheetOperations
 
     public static void SortRange(DataSheet sheet, DataCellRange range, int keyColumn, bool descending = false, bool hasHeader = true)
     {
-        ArgumentNullException.ThrowIfNull(sheet); ArgumentNullException.ThrowIfNull(range); range.Normalize(); if (keyColumn < range.StartColumn || keyColumn > range.EndColumn) throw new ArgumentOutOfRangeException(nameof(keyColumn));
+        ArgumentNullException.ThrowIfNull(sheet);
+        ArgumentNullException.ThrowIfNull(range);
+        if (!IsRange(range)) throw new ArgumentOutOfRangeException(nameof(range));
+        if (keyColumn < range.StartColumn || keyColumn > range.EndColumn) throw new ArgumentOutOfRangeException(nameof(keyColumn));
         DataTableIdentity.ValidateSort(sheet, range, hasHeader);
-        var firstDataRow = checked(range.StartRow + (hasHeader ? 1 : 0)); if (firstDataRow > range.EndRow) return;
-        var rows = Enumerable.Range(firstDataRow, range.EndRow - firstDataRow + 1).Select(row => new RowSnapshot(row, Enumerable.Range(range.StartColumn, range.ColumnCount).Select(column => Clone(sheet.GetCell(row, column), row, column)).ToArray(), sheet.GetCell(row, keyColumn)?.Value ?? string.Empty)).ToList();
-        rows.Sort((left, right) => { var result = Compare(left.Key, right.Key); if (result == 0) return left.SourceRow.CompareTo(right.SourceRow); return descending ? -result : result; });
-        sheet.Cells.RemoveAll(cell => cell.Row >= firstDataRow && cell.Row <= range.EndRow && cell.Column >= range.StartColumn && cell.Column <= range.EndColumn);
-        for (var offset = 0; offset < rows.Count; offset++) { var targetRow = firstDataRow + offset; foreach (var cell in rows[offset].Cells.Where(cell => cell is not null)) { cell!.Row = targetRow; sheet.Cells.Add(cell); } }
-        sheet.Normalize(sheet.Order);
-        DataTableIdentity.ApplySort(sheet, range, rows.Select((row, offset) => (row.SourceRow, Target: firstDataRow + offset)).ToDictionary(item => item.SourceRow, item => item.Target));
+        if (range.StartRow == range.EndRow) return;
+        var firstDataRow = range.StartRow + (hasHeader ? 1 : 0);
+        // Only populated keys need comparison. Blank rows stay in their original
+        // order, including rows with a record ID but no stored cells at all.
+        var keys = sheet.Cells.Where(cell => cell.Column == keyColumn && cell.Row >= firstDataRow &&
+            cell.Row <= range.EndRow && !string.IsNullOrEmpty(cell.Value)).ToArray();
+        if (keys.Length == 0) return;
+        var sourceRows = keys.Select(cell => cell.Row).Order().ToArray();
+        Array.Sort(keys, (left, right) =>
+        {
+            var comparison = descending ? Compare(right.Value, left.Value) : Compare(left.Value, right.Value);
+            return comparison != 0 ? comparison : left.Row.CompareTo(right.Row);
+        });
+        var firstKey = descending ? firstDataRow : range.EndRow - keys.Length + 1;
+        var targets = new Dictionary<int, int>(keys.Length);
+        for (var i = 0; i < keys.Length; i++) targets.Add(keys[i].Row, firstKey + i);
+        int Destination(int source)
+        {
+            if (targets.TryGetValue(source, out var target)) return target;
+            // Removing the preceding populated keys gives the row's position
+            // in the blank run. Only descending sorts put that run last.
+            var preceding = ~Array.BinarySearch(sourceRows, source);
+            return source - preceding + (descending ? keys.Length : 0);
+        }
+
+        var cells = new List<DataCell>(sheet.Cells.Count);
+        foreach (var cell in sheet.Cells)
+        {
+            var row = cell.Row >= firstDataRow && range.Contains(cell.Row, cell.Column) ? Destination(cell.Row) : cell.Row;
+            cells.Add(row == cell.Row ? cell : new DataCell
+            {
+                Row = row, Column = cell.Column, Value = cell.Value, Formula = cell.Formula,
+                Kind = cell.Kind, Metadata = new(cell.Metadata, StringComparer.Ordinal)
+            });
+        }
+        cells.Sort((left, right) => left.Row == right.Row ? left.Column.CompareTo(right.Column) : left.Row.CompareTo(right.Row));
+        DataTableIdentity.ApplySort(sheet, range, Destination);
+        sheet.Cells = cells;
     }
 
     public static IReadOnlyList<int> FilterRows(DataSheet sheet, DataCellRange range, IReadOnlyList<DataTableFilter> filters, bool hasHeader = true)
@@ -426,15 +470,51 @@ public static partial class DataSpreadsheetOperations
 
     public static bool IsValid(DataValidationRule rule, string? value)
     {
-        ArgumentNullException.ThrowIfNull(rule); rule.Normalize(); value ??= string.Empty; if (value.Length == 0) return rule.AllowBlank || rule.Kind == DataValidationKind.Any;
-        return rule.Kind switch { DataValidationKind.Any => true, DataValidationKind.List => rule.AllowedValues.Contains(value, StringComparer.OrdinalIgnoreCase), DataValidationKind.WholeNumber => long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole) && InNumericBounds(whole, rule), DataValidationKind.Decimal => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && InNumericBounds(number, rule), DataValidationKind.Date => DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var date) && InDateBounds(date, rule), DataValidationKind.TextLength => InNumericBounds(value.Length, rule), _ => false };
+        ArgumentNullException.ThrowIfNull(rule);
+        if (!Enum.IsDefined(rule.Kind)) return false;
+        if (string.IsNullOrEmpty(value)) return rule.AllowBlank;
+        return rule.Kind switch
+        {
+            DataValidationKind.Any => true,
+            DataValidationKind.List => rule.AllowedValues.Any(option => !string.IsNullOrWhiteSpace(option)
+                && string.Equals(option.Trim(), value, StringComparison.OrdinalIgnoreCase)),
+            DataValidationKind.WholeNumber => long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var whole)
+                && InNumericBounds(whole, rule),
+            DataValidationKind.Decimal => decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+                && InNumericBounds(number, rule),
+            DataValidationKind.Date => DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var date)
+                && InDateBounds(date, rule),
+            DataValidationKind.TextLength => InNumericBounds(value.Length, rule),
+            _ => false
+        };
     }
+
+    private static bool InNumericBounds(decimal value, DataValidationRule rule) =>
+        (string.IsNullOrWhiteSpace(rule.Minimum) ||
+            decimal.TryParse(rule.Minimum, NumberStyles.Float, CultureInfo.InvariantCulture, out var minimum) && value >= minimum) &&
+        (string.IsNullOrWhiteSpace(rule.Maximum) ||
+            decimal.TryParse(rule.Maximum, NumberStyles.Float, CultureInfo.InvariantCulture, out var maximum) && value <= maximum);
+
+    private static bool InDateBounds(DateTimeOffset value, DataValidationRule rule) =>
+        (string.IsNullOrWhiteSpace(rule.Minimum) ||
+            DateTimeOffset.TryParse(rule.Minimum, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var minimum) && value >= minimum) &&
+        (string.IsNullOrWhiteSpace(rule.Maximum) ||
+            DateTimeOffset.TryParse(rule.Maximum, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var maximum) && value <= maximum);
 
     private static void ValidateStructural(int index, int count) { if (index < 0) throw new ArgumentOutOfRangeException(nameof(index)); if (count < 1) throw new ArgumentOutOfRangeException(nameof(count)); }
     private static bool Matches(string value, DataTableFilter filter) { filter.Normalize(); var comparison = StringComparison.OrdinalIgnoreCase; return filter.Operator switch { DataFilterOperator.Contains => value.Contains(filter.Value, comparison), DataFilterOperator.Equals => value.Equals(filter.Value, comparison), DataFilterOperator.NotEquals => !value.Equals(filter.Value, comparison), DataFilterOperator.StartsWith => value.StartsWith(filter.Value, comparison), DataFilterOperator.EndsWith => value.EndsWith(filter.Value, comparison), DataFilterOperator.IsBlank => string.IsNullOrWhiteSpace(value), DataFilterOperator.IsNotBlank => !string.IsNullOrWhiteSpace(value), DataFilterOperator.GreaterThan => Compare(value, filter.Value) > 0, DataFilterOperator.GreaterThanOrEqual => Compare(value, filter.Value) >= 0, DataFilterOperator.LessThan => Compare(value, filter.Value) < 0, DataFilterOperator.LessThanOrEqual => Compare(value, filter.Value) <= 0, _ => false }; }
-    private static int Compare(string left, string right) { if (double.TryParse(left, NumberStyles.Float, CultureInfo.InvariantCulture, out var leftNumber) && double.TryParse(right, NumberStyles.Float, CultureInfo.InvariantCulture, out var rightNumber)) return leftNumber.CompareTo(rightNumber); if (DateTimeOffset.TryParse(left, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var leftDate) && DateTimeOffset.TryParse(right, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var rightDate)) return leftDate.CompareTo(rightDate); return string.Compare(left, right, StringComparison.OrdinalIgnoreCase); }
-    private static bool InNumericBounds(double value, DataValidationRule rule) { if (!string.IsNullOrWhiteSpace(rule.Minimum) && double.TryParse(rule.Minimum, NumberStyles.Float, CultureInfo.InvariantCulture, out var minimum) && value < minimum) return false; if (!string.IsNullOrWhiteSpace(rule.Maximum) && double.TryParse(rule.Maximum, NumberStyles.Float, CultureInfo.InvariantCulture, out var maximum) && value > maximum) return false; return true; }
-    private static bool InDateBounds(DateTimeOffset value, DataValidationRule rule) { if (!string.IsNullOrWhiteSpace(rule.Minimum) && DateTimeOffset.TryParse(rule.Minimum, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var minimum) && value < minimum) return false; if (!string.IsNullOrWhiteSpace(rule.Maximum) && DateTimeOffset.TryParse(rule.Maximum, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var maximum) && value > maximum) return false; return true; }
-    private static DataCell? Clone(DataCell? cell, int row, int column) => cell is null ? null : new DataCell { Row = row, Column = column, Kind = cell.Kind, Value = cell.Value, Formula = cell.Formula, Metadata = new Dictionary<string, string>(cell.Metadata, StringComparer.Ordinal) };
-    private sealed record RowSnapshot(int SourceRow, DataCell?[] Cells, string Key);
+    private static int Compare(string left, string right)
+    {
+        // A double cannot distinguish adjacent 64-bit integer keys.
+        if (decimal.TryParse(left, NumberStyles.Float, CultureInfo.InvariantCulture, out var leftDecimal) &&
+            decimal.TryParse(right, NumberStyles.Float, CultureInfo.InvariantCulture, out var rightDecimal))
+            return leftDecimal.CompareTo(rightDecimal);
+        if (double.TryParse(left, NumberStyles.Float, CultureInfo.InvariantCulture, out var leftNumber) &&
+            double.TryParse(right, NumberStyles.Float, CultureInfo.InvariantCulture, out var rightNumber))
+            return leftNumber.CompareTo(rightNumber);
+        if (DateTimeOffset.TryParse(left, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var leftDate) &&
+            DateTimeOffset.TryParse(right, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var rightDate))
+            return leftDate.CompareTo(rightDate);
+        return string.Compare(left, right, StringComparison.OrdinalIgnoreCase);
+    }
 }

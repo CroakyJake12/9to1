@@ -499,7 +499,7 @@ public sealed partial class UserPreferencesService
     /// <summary>
     /// Gets or updates default effort, the bindable or domain state represented by this property.
     /// </summary>
-    public EffortLevel DefaultEffort => Enum.TryParse<EffortLevel>(_preferences.DefaultEffort, true, out var effort) ? effort : EffortLevel.Medium;
+    public EffortLevel DefaultEffort => NamedValue(_preferences.DefaultEffort, EffortLevel.Medium);
     /// <summary>
     /// Gets or updates auto switch compatible models, the bindable or domain state represented by this property.
     /// </summary>
@@ -569,9 +569,15 @@ public sealed partial class UserPreferencesService
             return document["enableProjectTasks"] is JsonValue flag && flag.TryGetValue<bool>(out var enabled) && enabled;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or
-            UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
+            UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException) { return false; }
     }
-    public string DulchePolicy => _preferences.DulchePolicy ?? (_preferences.AlwaysLoaded ? "always" : "never");
+
+    public string DulchePolicy => _preferences.DulchePolicy switch
+    {
+        null when _preferences.AlwaysLoaded => "always",
+        { } saved when DulcheLocalClient.Policies.Contains(saved) => saved,
+        _ => "never"
+    };
 
     public void SetDulchePolicy(string policy)
     {
@@ -622,6 +628,7 @@ public sealed partial class UserPreferencesService
     /// </summary>
     public void SetModelDefaults(string? model, EffortLevel effort)
     {
+        if (!Enum.IsDefined(effort)) throw new ArgumentOutOfRangeException(nameof(effort));
         _preferences = _preferences with { DefaultModel = string.IsNullOrWhiteSpace(model) ? null : model, DefaultEffort = effort.ToString() };
         Save();
     }
@@ -699,6 +706,7 @@ public sealed partial class UserPreferencesService
     /// </summary>
     public void SetAdvancedModelOptions(double temperature, int contextLimit, int actionLimit)
     {
+        if (!double.IsFinite(temperature)) throw new ArgumentOutOfRangeException(nameof(temperature));
         _preferences = _preferences with
         {
             Temperature = Math.Clamp(temperature, 0, 2),
@@ -781,6 +789,10 @@ public sealed partial class UserPreferencesService
     /// </summary>
     public void SetToolPermissions(PermissionMode file, PermissionMode command, PermissionMode browser, PermissionMode computer)
     {
+        if (!Enum.IsDefined(file)) throw new ArgumentOutOfRangeException(nameof(file));
+        if (!Enum.IsDefined(command)) throw new ArgumentOutOfRangeException(nameof(command));
+        if (!Enum.IsDefined(browser)) throw new ArgumentOutOfRangeException(nameof(browser));
+        if (!Enum.IsDefined(computer)) throw new ArgumentOutOfRangeException(nameof(computer));
         _preferences = _preferences with
         {
             FilePermission = file.ToString(),
@@ -826,21 +838,23 @@ public sealed partial class UserPreferencesService
 
     private void Save(bool writeAppearance = false, bool writeAccent = false)
     {
-        var proposed = JsonSerializer.SerializeToNode(_preferences, JsonOptions)!.AsObject();
-        // The native record can carry display and accent settings without legacy fields.
-        // Preserve them when a legacy save would otherwise serialize unset defaults.
-        if (_preferenceBaseline[HomeNativePreferenceFile.ThemeKey] is not null)
-        {
-            if (!writeAppearance && !_preferenceBaseline.ContainsKey("havenUiAppearance"))
-                proposed.Remove("havenUiAppearance");
-            if (!writeAccent && !_preferenceBaseline.ContainsKey("overrideAccentColour") && !_preferenceBaseline.ContainsKey("accentColourName"))
-            {
-                proposed.Remove("overrideAccentColour");
-                proposed.Remove("accentColourName");
-            }
-        }
         try
         {
+            if (RecoveryState != UserPreferenceRecoveryState.None)
+                throw new InvalidOperationException("Preferences could not be loaded. Recover the saved file and reopen Settings before making changes.");
+            var proposed = JsonSerializer.SerializeToNode(_preferences, JsonOptions)!.AsObject();
+            // The native record can carry display and accent settings without legacy fields.
+            // Preserve them when a legacy save would otherwise serialize unset defaults.
+            if (_preferenceBaseline[HomeNativePreferenceFile.ThemeKey] is not null)
+            {
+                if (!writeAppearance && !_preferenceBaseline.ContainsKey("havenUiAppearance"))
+                    proposed.Remove("havenUiAppearance");
+                if (!writeAccent && !_preferenceBaseline.ContainsKey("overrideAccentColour") && !_preferenceBaseline.ContainsKey("accentColourName"))
+                {
+                    proposed.Remove("overrideAccentColour");
+                    proposed.Remove("accentColourName");
+                }
+            }
             var committed = HomeNativePreferenceFile.MergeLegacy(_path, _preferenceBaseline, proposed, ProjectLegacyHomeTheme);
             _preferenceBaseline = committed;
             _preferences = committed.Deserialize<Preferences>(JsonOptions) ?? throw new InvalidDataException("Native preferences could not be observed after save.");
@@ -852,11 +866,13 @@ public sealed partial class UserPreferencesService
         }
     }
 
-    /// <summary>
-    /// Performs the parse permission step owned by this component.
-    /// </summary>
-    private static PermissionMode ParsePermission(string? value) =>
-        Enum.TryParse<PermissionMode>(value, true, out var mode) ? mode : PermissionMode.Ask;
+    // Enum.TryParse alone also accepts numbers and comma-separated values, even
+    // for non-flag enums. A malformed preference must never increase authority.
+    private static T NamedValue<T>(string? value, T fallback) where T : struct, Enum =>
+        Enum.TryParse<T>(value, true, out var parsed) && Enum.IsDefined(parsed) &&
+        string.Equals(value, parsed.ToString(), StringComparison.OrdinalIgnoreCase) ? parsed : fallback;
+
+    private static PermissionMode ParsePermission(string? value) => NamedValue(value, PermissionMode.Ask);
 
     /// <summary>
     /// Represents preferences and keeps its related state and behavior together.

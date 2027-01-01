@@ -503,8 +503,10 @@ public sealed partial class TrainPage : UserControl, ILocalWorkspaceContent
             _dirty = false;
             Label("dataset", _seed is null ? "No existing dataset selected. The mentor will prepare candidate text from your objective." :
                 Path.GetFileName(_seed.Path) + "\nSHA-256 " + _seed.Sha256 + "\nThe original file is preserved.");
-            Label("saved", _session.State.Setup is null ? "" :
-                "Saved " + setup.SavedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture));
+            Label("saved", _session.State.Setup?.Id != setup.Id ? "" :
+                _session.State.ConfirmedSetup is not null ? "Saved " + setup.SavedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) :
+                _session.State.Pending?.Route == "objectives" ? "Awaiting confirmation. Reconcile the saved request." :
+                "Local draft. Review and save this setup before starting.");
         }
         finally { _assigning = previous; }
     }

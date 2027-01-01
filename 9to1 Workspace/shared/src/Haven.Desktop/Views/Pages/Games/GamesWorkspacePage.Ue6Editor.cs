@@ -60,7 +60,7 @@ internal sealed partial class GamesWorkspacePage
     private string _ue6Notice = "";
     private string _ue6EngineVersion = "";
     private string _ue6Level = "";
-    private bool _ue6Busy, _ue6Playing, _ue6Paused, _ue6Polling;
+    private bool _ue6Busy, _ue6Playing, _ue6Paused, _ue6Polling, _ue6StatusConfirmed;
     private int _ue6Pid;
     private List<Ue6EntityRow> _ue6Entities = [];
     private List<Ue6ComponentRow> _ue6Components = [];
@@ -85,13 +85,30 @@ internal sealed partial class GamesWorkspacePage
     private void UpdateUe6StatusLine()
     {
         if (_ue6StatusText is null) return;
-        var connection = _ue6Bridge is { IsConnected: true } ? "Editor connected (pid " + _ue6Pid + ")" : _ue6Launch is { HasExited: false } ? "Starting editor (pid " + _ue6Pid + ")" : "Editor session closed";
-        var play = _ue6Playing ? (_ue6Paused ? "Paused" : "Playing") : "Editing";
+        var connection = HasLiveUe6Session ? "Editor connected (pid " + _ue6Pid + ")" : _ue6Launch is { HasExited: false } ? "Starting editor (pid " + _ue6Pid + ")" : "Editor session closed";
+        var play = !HasLiveUe6Session || !_ue6StatusConfirmed ? "Status unavailable" : _ue6Playing ? (_ue6Paused ? "Paused" : "Playing") : "Editing";
         _ue6StatusText.Text = "Unreal Engine " + (_ue6EngineVersion.Length > 0 ? _ue6EngineVersion : "6") + " · " + connection +
             (_ue6Level.Length > 0 ? " · " + _ue6Level : "") + " · " + play;
     }
 
-    private async Task OpenUe6EditorSessionAsync()
+    private bool _ue6Starting, _ue6Closing;
+    private Task? _ue6OpeningTask, _ue6CloseTask;
+
+    private Task OpenUe6EditorSessionAsync()
+    {
+        if (_ue6Starting || _ue6Closing || _loadingProject || _retiring || _disposed || _busy || _ue6EditorOpen ||
+            _canonicalProjectRoot is null || _canonicalProject is null || !CanLeaveResource()) return Task.CompletedTask;
+        _ue6Starting = true;
+        return _ue6OpeningTask = StartQualifiedEditorAsync();
+    }
+
+    private async Task StartQualifiedEditorAsync()
+    {
+        try { await StartEditorCoreAsync(); }
+        finally { _ue6Starting = false; }
+    }
+
+    private async Task StartEditorCoreAsync()
     {
         if (_canonicalProjectRoot is null || _canonicalProject is null || _busy || _retiring || _disposed || _ue6EditorOpen) return;
         if (_ue6Launch is not null || _ue6Bridge is not null)
@@ -104,7 +121,8 @@ internal sealed partial class GamesWorkspacePage
             _componentDirectoryHost.Content = null;
             _ue6EditorOpen = true;
             Present();
-            _ = ResumeUe6EditorEmbedAsync(_ue6SessionCts?.Token ?? CancellationToken.None);
+            if (_ue6SessionCts is not null)
+                await ResumeUe6EditorEmbedAsync(_ue6SessionCts.Token);
             return;
         }
         _creationGalleryOpen = false;
@@ -116,6 +134,7 @@ internal sealed partial class GamesWorkspacePage
         _ue6Notice = "Starting Unreal Engine 6 for " + _canonicalProject.Name + "…";
         _ue6EngineVersion = "";
         _ue6Level = "";
+        _ue6StatusConfirmed = false;
         _ue6Playing = false;
         _ue6Paused = false;
         _ue6Entities = [];
@@ -146,7 +165,20 @@ internal sealed partial class GamesWorkspacePage
         try
         {
             await _authorize(token);
-            var projectFile = Directory.EnumerateFiles(root, "*.uproject", SearchOption.TopDirectoryOnly).FirstOrDefault();
+            if (!_engineCatalog.Get(GameEngineKind.Unreal).CanAuthorProjects)
+                throw new Ue6EditorBridgeException("editor_unavailable", "A qualified UE6 checkout is required to start a session.");
+            var verified = Ue6EngineProbe.Discover().Qualify();
+            if (!verified.EditorAvailable)
+                throw new Ue6EditorBridgeException("editor_unavailable", verified.UnavailableReason ?? "Check the UE6 installation.");
+            var current = await _canonicalStore.OpenProjectAsync(root, token);
+            if (!GameEngineFoundation.IsQualifiedRevision(current.Engine.Revision))
+                throw new Ue6EditorBridgeException("engine_mismatch", "This project requires a different UE6 revision. No editor was started.");
+            if (current.Id != _canonicalProject.Id || _canonicalProjectRoot != root)
+                throw new Ue6EditorBridgeException("project_changed", "Reopen the game before starting the editor.");
+            var projectFiles = Directory.EnumerateFiles(root, "*.uproject", SearchOption.TopDirectoryOnly).Take(2).ToArray();
+            if (projectFiles.Length > 1 || projectFiles.Any(path => (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0))
+                throw new Ue6EditorBridgeException("project_ambiguous", "Use a single, unlinked UE6 project file in this game.");
+            var projectFile = projectFiles.FirstOrDefault();
             if (projectFile is null)
             {
                 SetUe6Notice("Creating the UE6 project skeleton for " + _canonicalProject.Name + "…");
@@ -154,9 +186,8 @@ internal sealed partial class GamesWorkspacePage
                 projectFile = layout.ProjectFile;
             }
             token.ThrowIfCancellationRequested();
-            var verified = Ue6EngineProbe.Discover().Qualify();
-            if (!verified.EditorAvailable)
-                throw new Ue6EditorBridgeException("editor_unavailable", "No compatible editor found. Check the installation in Games.");
+            await _authorize(token);
+            token.ThrowIfCancellationRequested();
             var launch = Ue6EditorProcess.Start(root, projectFile, verified.Root);
             _ue6Launch = launch;
             _ue6Pid = launch.Process.Id;
@@ -201,7 +232,7 @@ internal sealed partial class GamesWorkspacePage
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            if (_ue6EditorOpen) _ = CloseUe6EditorSessionAsync();
+            if (!_ue6Closing) await StopEditorCoreAsync();
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
@@ -215,6 +246,7 @@ internal sealed partial class GamesWorkspacePage
             _ue6NativeHost.IsVisible = false;
             _ue6Failure = error.Message;
             _ue6Pid = 0;
+            _ue6StatusConfirmed = false;
             _ue6Playing = false;
             _ue6Paused = false;
             try { _ue6SessionCts?.Dispose(); } catch (Exception) { }
@@ -348,7 +380,7 @@ internal sealed partial class GamesWorkspacePage
         {
             return "UE6 native asset: " + error.Message;
         }
-        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException)
+        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {
             _ue6NativeHost.HideSecondaryWindows();
             return "UE6 native asset was not created: " + error.Message;
@@ -393,7 +425,25 @@ internal sealed partial class GamesWorkspacePage
         await OpenUe6EditorSessionAsync();
     }
 
-    private async Task CloseUe6EditorSessionAsync()
+    internal Task CloseUe6EditorSessionAsync()
+    {
+        if (_ue6CloseTask is { IsCompleted: false }) return _ue6CloseTask;
+        return _ue6CloseTask = StopQualifiedEditorAsync();
+    }
+
+    private async Task StopQualifiedEditorAsync()
+    {
+        _ue6Closing = true;
+        try
+        {
+            _ue6SessionCts?.Cancel();
+            if (_ue6OpeningTask is { IsCompleted: false } opening) await opening;
+            await StopEditorCoreAsync();
+        }
+        finally { _ue6Closing = false; }
+    }
+
+    private async Task StopEditorCoreAsync()
     {
         if (!_ue6EditorOpen && _ue6Launch is null && _ue6Bridge is null) return;
         _ue6PollTimer?.Stop();
@@ -411,6 +461,7 @@ internal sealed partial class GamesWorkspacePage
         else if (bridge is not null) await bridge.DisposeAsync();
         try { _ue6NativeHost.Detach(); } catch (Exception) { }
         _ue6EditorOpen = false;
+        _ue6StatusConfirmed = false;
         _ue6Playing = false;
         _ue6Paused = false;
         _ue6Busy = false;
@@ -475,11 +526,13 @@ internal sealed partial class GamesWorkspacePage
     {
         if (_ue6Polling || _ue6Busy || _busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
         _ue6Polling = true;
+        var bridge = _ue6Bridge;
+        var token = _ue6SessionCts.Token;
         try
         {
-            var status = await _ue6Bridge.SendAsync("status", null, _ue6SessionCts.Token);
-            _ue6Playing = status.TryGetProperty("isPlaying", out var playing) && playing.ValueKind == JsonValueKind.True;
-            _ue6Paused = status.TryGetProperty("isPaused", out var paused) && paused.ValueKind == JsonValueKind.True;
+            var status = await bridge.SendAsync("status", null, token);
+            if (token.IsCancellationRequested || !ReferenceEquals(bridge, _ue6Bridge) || _ue6Busy || _disposed) return;
+            ApplyUe6Status(status);
             if (status.TryGetProperty("engineVersion", out var version) && version.ValueKind == JsonValueKind.String)
                 _ue6EngineVersion = version.GetString() ?? _ue6EngineVersion;
             if (_ue6EditorOpen && !_ue6NativeHost.HasAttachedEditor && _ue6Launch is { HasExited: false } && _ue6SessionCts is not null)
@@ -510,12 +563,19 @@ internal sealed partial class GamesWorkspacePage
         catch (Ue6EditorBridgeException error) when (error.Code is "editor_closed" or "connection_lost" or "not_connected" or "connection_failed")
         {
             _ue6Polling = false;
-            await HandleUe6ConnectionLostAsync(error.Message);
+            if (ReferenceEquals(bridge, _ue6Bridge)) await HandleUe6ConnectionLostAsync(error.Message);
         }
         catch (IOException error)
         {
             _ue6Polling = false;
-            await HandleUe6ConnectionLostAsync(error.Message);
+            if (ReferenceEquals(bridge, _ue6Bridge)) await HandleUe6ConnectionLostAsync(error.Message);
+        }
+        catch (Exception error) when (error is InvalidOperationException or Ue6EditorBridgeException)
+        {
+            if (!ReferenceEquals(bridge, _ue6Bridge) || token.IsCancellationRequested) return;
+            _ue6StatusConfirmed = false;
+            SetUe6Notice("Editor status unavailable. " + error.Message);
+            UpdateUe6StatusLine();
         }
         finally { _ue6Polling = false; }
     }
@@ -540,6 +600,7 @@ internal sealed partial class GamesWorkspacePage
         try { _ue6NativeHost.Detach(); } catch (Exception) { }
         _ue6Failure = reason;
         _ue6Pid = 0;
+        _ue6StatusConfirmed = false;
         _ue6Playing = false;
         _ue6Paused = false;
         if (_ue6ViewportPlaceholder is not null) _ue6ViewportPlaceholder.IsVisible = true;
@@ -771,9 +832,11 @@ internal sealed partial class GamesWorkspacePage
         try
         {
             token.ThrowIfCancellationRequested();
-            var status = await _ue6Bridge.SendAsync("status", null, token);
-            _ue6Playing = status.TryGetProperty("isPlaying", out var playing) && playing.ValueKind == JsonValueKind.True;
-            _ue6Paused = status.TryGetProperty("isPaused", out var paused) && paused.ValueKind == JsonValueKind.True;
+            var bridge = _ue6Bridge;
+            var status = await bridge.SendAsync("status", null, token);
+            token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(bridge, _ue6Bridge) || _disposed) return;
+            ApplyUe6Status(status);
             if (status.TryGetProperty("engineVersion", out var version) && version.ValueKind == JsonValueKind.String)
                 _ue6EngineVersion = version.GetString() ?? _ue6EngineVersion;
             var level = status.TryGetProperty("currentLevel", out var levelElement) && levelElement.ValueKind == JsonValueKind.String
@@ -823,8 +886,9 @@ internal sealed partial class GamesWorkspacePage
                     : _ue6Entities.Count + " entities in " + _ue6Level + ". Selecting one also selects it in the real editor.";
             UpdateUe6StatusLine();
         }
-        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException)
+        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {
+            UpdateUe6StatusLine();
             SetUe6Notice(error.Message.Contains("No level open for editing has a scene graph", StringComparison.Ordinal)
                 ? "Choose Materialize scene to load this project’s entities into the Unreal level."
                 : "Refresh failed. " + error.Message);
@@ -1020,7 +1084,7 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task RunUe6CommandAsync(string command, Dictionary<string, JsonElement>? arguments, string successMessage)
     {
-        if (_ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
+        if (_ue6Closing || _retiring || _ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
         _ue6Busy = true;
         try
         {
@@ -1028,38 +1092,65 @@ internal sealed partial class GamesWorkspacePage
             SetUe6Notice(successMessage);
             await RefreshUe6Async(_ue6SessionCts.Token);
         }
-        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException)
+        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {
             SetUe6Notice("Unreal Engine 6 refused " + command + ": " + error.Message);
         }
         finally { _ue6Busy = false; }
     }
 
+    private void ApplyUe6Status(JsonElement status)
+    {
+        _ue6StatusConfirmed = false;
+        (_ue6Playing, _ue6Paused) = ReadConfirmedUe6Status(status);
+        _ue6StatusConfirmed = true;
+    }
+
+    internal static (bool Playing, bool Paused) ReadConfirmedUe6Status(JsonElement status)
+    {
+        if (status.ValueKind != JsonValueKind.Object ||
+            !status.TryGetProperty("isPlaying", out var playing) || playing.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+            !status.TryGetProperty("isPaused", out var paused) || paused.ValueKind is not (JsonValueKind.True or JsonValueKind.False) ||
+            (paused.GetBoolean() && !playing.GetBoolean()))
+            throw new InvalidOperationException("The editor did not confirm a consistent Play state.");
+        return (playing.GetBoolean(), paused.GetBoolean());
+    }
+
     private async Task RunUe6PlayAsync(string command)
     {
-        if (_ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
+        if (_ue6Closing || _retiring || _ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
         _ue6Busy = true;
         try
         {
-            await _ue6Bridge.SendAsync(command, null, _ue6SessionCts.Token);
-            await Task.Delay(command is "play" ? 1200 : 350, _ue6SessionCts.Token);
-            var status = await _ue6Bridge.SendAsync("status", null, _ue6SessionCts.Token);
-            _ue6Playing = status.TryGetProperty("isPlaying", out var playing) && playing.ValueKind == JsonValueKind.True;
-            _ue6Paused = status.TryGetProperty("isPaused", out var paused) && paused.ValueKind == JsonValueKind.True;
+            if (command is not ("play" or "pause" or "resume" or "stop"))
+                throw new InvalidOperationException("Choose an available Play action.");
+            var bridge = _ue6Bridge;
+            var token = _ue6SessionCts.Token;
+            await _authorize(token);
+            _ue6StatusConfirmed = false;
+            UpdateUe6StatusLine();
+            await bridge.SendAsync(command, null, token);
+            await Task.Delay(command is "play" ? 1200 : 350, token);
+            var status = await bridge.SendAsync("status", null, token);
+            token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(bridge, _ue6Bridge) || !HasLiveUe6Session)
+                throw new InvalidOperationException("The UE6 session changed before the action was confirmed.");
+            ApplyUe6Status(status);
             SetUe6Notice(command switch
             {
-                "play" => _ue6Playing ? "Play-in-Editor started in the real Unreal Engine 6 editor." : "Play was requested; Unreal is still starting the PIE session.",
+                "play" => _ue6Playing ? "Play-in-Editor started in the real Unreal Engine 6 editor." : "Play was requested. The editor has not confirmed it yet.",
                 "pause" => _ue6Paused ? "Play-in-Editor paused." : "Pause was requested.",
                 "resume" => _ue6Playing && !_ue6Paused ? "Play-in-Editor resumed." : "Resume was requested.",
-                "stop" => !_ue6Playing ? "Play-in-Editor stopped; authored editor state is preserved." : "Stop was requested.",
+                "stop" => !_ue6Playing ? "Play-in-Editor stopped." : "Stop was requested.",
                 _ => "PIE command sent."
             });
-            if (command == "stop") await RefreshUe6Async(_ue6SessionCts.Token);
+            if (command == "stop") await RefreshUe6Async(token);
             UpdateUe6StatusLine();
         }
-        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException)
+        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {
-            SetUe6Notice("Play-in-Editor command " + command + " failed: " + error.Message);
+            UpdateUe6StatusLine();
+            SetUe6Notice("Play-in-Editor command " + command + " was not confirmed. " + error.Message);
         }
         finally { _ue6Busy = false; }
     }
@@ -1073,7 +1164,7 @@ internal sealed partial class GamesWorkspacePage
     /// and only adds components that are missing.</summary>
     private async Task MaterializeCanonicalSceneAsync()
     {
-        if (_ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed || _canonicalProject is null || _canonicalProjectRoot is null) return;
+        if (_ue6Closing || _retiring || _ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed || _canonicalProject is null || _canonicalProjectRoot is null) return;
         _ue6Busy = true;
         try
         {
@@ -1192,7 +1283,7 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task AddUe6EntityAsync()
     {
-        if (_ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
+        if (_ue6Closing || _retiring || _ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
         var name = (_ue6NewEntityName?.Text ?? "").Trim();
         if (name.Length == 0) name = "Entity " + (_ue6Entities.Count + 1);
         var previousIds = _ue6Entities.Select(entity => entity.Id).ToHashSet(StringComparer.Ordinal);
@@ -1223,7 +1314,7 @@ internal sealed partial class GamesWorkspacePage
             }
             else SetUe6Notice("Created Scene Graph entity " + name + " in Unreal Engine 6.");
         }
-        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException)
+        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {
             SetUe6Notice("Could not add entity: " + error.Message);
         }
@@ -1232,7 +1323,7 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task DeleteUe6EntityAsync()
     {
-        if (_ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
+        if (_ue6Closing || _retiring || _ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
         if (_ue6SelectedEntity is null) { SetUe6Notice("Select an entity to delete."); return; }
         _ue6Busy = true;
         try
@@ -1248,7 +1339,7 @@ internal sealed partial class GamesWorkspacePage
             await RefreshUe6Async(_ue6SessionCts.Token);
             SetUe6Notice("Deleted entity " + name + " in Unreal Engine 6 (transactional; Undo restores it).");
         }
-        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException)
+        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {
             SetUe6Notice("Could not delete entity: " + error.Message);
         }
@@ -1257,7 +1348,7 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task CreateUe6LevelAsync()
     {
-        if (_ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed || _canonicalProject is null) return;
+        if (_ue6Closing || _retiring || _ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed || _canonicalProject is null) return;
         _ue6Busy = true;
         try
         {
@@ -1273,7 +1364,7 @@ internal sealed partial class GamesWorkspacePage
             await RefreshUe6Async(_ue6SessionCts.Token);
             SetUe6Notice("Created and saved UE6 level " + levelPath + ". The canonical .scene remains the 9to1 authored source.");
         }
-        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException)
+        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {
             SetUe6Notice("Could not create a UE6 level: " + error.Message);
         }
@@ -1282,7 +1373,7 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task ApplyUe6TransformAsync()
     {
-        if (_ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
+        if (_ue6Closing || _retiring || _ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
         if (_ue6SelectedEntity is null) { SetUe6Notice("Select an entity to transform."); return; }
         double Read(string key, double fallback)
         {
@@ -1307,7 +1398,7 @@ internal sealed partial class GamesWorkspacePage
             await RefreshUe6Async(_ue6SessionCts.Token);
             SetUe6Notice("Applied transform to " + _ue6SelectedEntity.Name + " through the real UE6 transactional API.");
         }
-        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException)
+        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {
             SetUe6Notice("Transform failed: " + error.Message);
         }
@@ -1316,7 +1407,7 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task AddUe6ComponentAsync()
     {
-        if (_ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
+        if (_ue6Closing || _retiring || _ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
         if (_ue6SelectedEntity is null) { SetUe6Notice("Select an entity before adding a component."); return; }
         var className = _ue6ClassSelect?.SelectedItem as string;
         if (string.IsNullOrWhiteSpace(className)) { SetUe6Notice("Choose a native UE6 component class in the list."); return; }
@@ -1332,7 +1423,7 @@ internal sealed partial class GamesWorkspacePage
             }, _ue6SessionCts.Token);
             await RefreshUe6AfterChangeAsync("Added native UE6 component " + className + " to " + _ue6SelectedEntity.Name + ".");
         }
-        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException)
+        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {
             SetUe6Notice("Could not add component " + className + ": " + error.Message);
         }
@@ -1343,7 +1434,7 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task RemoveUe6ComponentAsync()
     {
-        if (_ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
+        if (_ue6Closing || _retiring || _ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
         if (_ue6SelectedEntity is null || _ue6SelectedComponent is null) { SetUe6Notice("Select a component on the entity to remove."); return; }
         _ue6Busy = true;
         try
@@ -1358,7 +1449,7 @@ internal sealed partial class GamesWorkspacePage
             _ue6SelectedProperty = null;
             await RefreshUe6AfterChangeAsync("Removed component " + _ue6Components.FirstOrDefault()?.Name + " in Unreal Engine 6.");
         }
-        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException)
+        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {
             SetUe6Notice("Could not remove component: " + error.Message);
         }
@@ -1367,7 +1458,7 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task SetUe6PropertyAsync()
     {
-        if (_ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
+        if (_ue6Closing || _retiring || _ue6Busy || _ue6Bridge is not { IsConnected: true } || _ue6SessionCts is null || _disposed) return;
         if (_ue6SelectedEntity is null || _ue6SelectedComponent is null || _ue6SelectedProperty is null)
         {
             SetUe6Notice("Select an entity, component and property before applying a value.");
@@ -1407,7 +1498,7 @@ internal sealed partial class GamesWorkspacePage
             var propertyName = _ue6SelectedProperty.Name;
             await RefreshUe6AfterChangeAsync("Set " + propertyName + " on " + _ue6SelectedComponent.Name + ". The real UE6 reflected property was updated.");
         }
-        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException)
+        catch (Exception error) when (error is Ue6EditorBridgeException or IOException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {
             SetUe6Notice("Property update failed: " + error.Message);
         }

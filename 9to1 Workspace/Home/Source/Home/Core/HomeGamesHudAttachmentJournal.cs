@@ -115,7 +115,7 @@ internal sealed class HomeGamesHudAttachmentJournal(FileHomeCoreStateStore store
         for (var index = 0; index < payload.Length; index++)
         {
             var text = payload[index];
-            if (text is null || text.Length is 0 or > GodotSceneDocument.MaximumSourceBytes || text.Contains('\0')
+            if (text is null || text.Length is 0 or > GamesCanonicalFormat.MaximumDocumentBytes || text.Contains('\0')
                 || Convert.ToHexStringLower(SHA256.HashData(new UTF8Encoding(false, true).GetBytes(text)))
                     != intent.Effects[index].AfterSha256)
                 throw new InvalidDataException("The supplied HUD replacement bytes differ from the individual review.");
@@ -260,7 +260,7 @@ internal sealed class HomeGamesHudAttachmentJournal(FileHomeCoreStateStore store
             || intent.ExpiresAtUtc == default || !AssetPath(intent.HudAsset)
             || (intent.RootActionScript is null) != (intent.RootActionScriptSha256 is null)
             || intent.RootActionScript is { } script && (script.Length > 200 || !script.EndsWith(".cs", StringComparison.Ordinal)
-                || GodotDiagnostics.SafeProjectRelativePath(script) != script || !IsSha(intent.RootActionScriptSha256))
+                || !GamesCanonicalFormat.IsProjectRelativePath(script) || !IsSha(intent.RootActionScriptSha256))
             || !new[] { intent.PhysicalRootBindingSha256, intent.HudSha256, intent.ManagedAssemblySha256,
                 intent.ManagedBuildReceiptSha256, intent.PackageSha256, intent.PackageSignerPublicKeySha256,
                 intent.PackageSignatureSha256 }.All(IsSha) || intent.Effects.IsDefault || intent.Effects.Length != 4)

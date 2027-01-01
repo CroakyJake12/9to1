@@ -393,11 +393,16 @@ class MeasuredNumberTests(unittest.TestCase):
         # old tokeniser swallowed `Matching_challenge_commits_site_bound_ownership` into one unfindable token).
         # Boards is excluded here because it now has a hand state pass, which replaces the probe tiers for that
         # app entirely; its measured state pin is in HandStateTests.test_a_hand_state_replaces_the_probe_tier...
+        # Phase B, 1 Jan 2027. Re-indexing 8e44ba32f and the branch (9,683
+        # and 9,573 files) changed five rows. Removing GamesUiPlacementSafetyTests
+        # moved Spaces G0:L4949 from test to code. The frequency guard changed
+        # G0:L4749 and SPUI-154:L5229, plus Haven G0:L1165 and G0:L1791.
+        # The last two are single terms and give no strong evidence.
         expected = {
-            "Spaces": {"must_rows": 218, "TEST-ASSERTED": 2, "CODE-PRESENT": 17, "WEAK-SINGLE-TERM": 120,
-                       "NO-EVIDENCE": 35},
-            "Haven": {"must_rows": 240, "TEST-ASSERTED": 3, "CODE-PRESENT": 10, "WEAK-SINGLE-TERM": 143,
-                      "NO-EVIDENCE": 27},
+            "Spaces": {"must_rows": 218, "TEST-ASSERTED": 2, "CODE-PRESENT": 15, "WEAK-SINGLE-TERM": 120,
+                       "NO-EVIDENCE": 29, "NO-PROBE-TERMS": 6, "NO-DISTINCTIVE-TERM": 46, "MIRROR-ONLY": 0},
+            "Haven": {"must_rows": 240, "TEST-ASSERTED": 3, "CODE-PRESENT": 11, "WEAK-SINGLE-TERM": 139,
+                      "NO-EVIDENCE": 24, "NO-PROBE-TERMS": 4, "NO-DISTINCTIVE-TERM": 59, "MIRROR-ONLY": 0},
         }
         for app, tiers in expected.items():
             for tier, value in tiers.items():

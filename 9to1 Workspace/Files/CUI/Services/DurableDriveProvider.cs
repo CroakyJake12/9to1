@@ -120,6 +120,12 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
         CommitNativeBrowserStructureAsync(operation, newName, originalStoreId, originalStoreRevision,
             originalParents, originalAuthority, cancellationToken, null);
 
+    // Every typed Files folder has ordinary contents. Use the same allow-list
+    // for the native device effect and the provider's folder preconditions.
+    internal static bool CreatesFolder(string operation) => operation is
+        "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or
+        "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet";
+
     internal Task<FilesResult<FilesOperation>> CommitNativeBrowserStructureAsync(FilesOperation operation,
         string? newName, Guid originalStoreId, string originalStoreRevision,
         IReadOnlyList<FilesItemRevisionPrecondition> originalParents, FilesCommitAuthorityGuard originalAuthority,
@@ -129,18 +135,19 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
         ArgumentNullException.ThrowIfNull(operation); ArgumentNullException.ThrowIfNull(originalParents);
         ArgumentNullException.ThrowIfNull(originalAuthority);
         var parents = originalParents.ToArray();
+        var create = CreatesFolder(operation.Operation);
         if (deviceMove is not null && (publishDeviceChange is null ||
                 operation.Operation is not ("Move" or "Rename" or "Delete" or "Restore" or "Copy")) ||
-            deviceMove is null && publishDeviceChange is not null && operation.Operation != "CreateFolder" ||
+            deviceMove is null && publishDeviceChange is not null && !create ||
             originalStoreId == Guid.Empty || string.IsNullOrWhiteSpace(originalStoreRevision)
             || operation.State != FilesOperationState.Pending || operation.Id.Value == Guid.Empty
             || operation.ItemId.Value == Guid.Empty || operation.ActorId != _owner || originalAuthority.ActorId != _owner
-            || operation.Operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Move" or "Delete" or "Restore" or "Copy" or "Purge") || parents.Length > 2
+            || !create && operation.Operation is not ("Rename" or "Move" or "Delete" or "Restore" or "Copy" or "Purge") || parents.Length > 2
             || parents.Any(parent => parent is null || parent.ItemId.Value == Guid.Empty || parent.ExpectedRevision is null)
             || parents.Select(parent => parent.ItemId).Distinct().Count() != parents.Length
-            || operation.Operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" && (operation.BaseRevisionId is not null
+            || create && (operation.BaseRevisionId is not null
                 || operation.DestinationParentId is not { } destination || parents.Length != 1 || parents[0].ItemId != destination)
-            || operation.Operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet") && operation.BaseRevisionId is null
+            || !create && operation.BaseRevisionId is null
             || operation.Operation is "Delete" or "Restore" or "Move" or "Purge" && newName is not null
             || operation.Operation == "Copy" && (operation.DestinationParentId is not { } copyDestination
                 || parents.Length != 1 || parents[0].ItemId != copyDestination)
@@ -210,7 +217,7 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
             if (sharedAccess is null && operation.ActorId != _owner)
             { result = Fail<FilesOperation>(FilesErrorCode.PermissionDenied, "Caller does not own this Drive.", operation.Operation, operation.ItemId); return state; }
             var existing = state.Items.FirstOrDefault(item => item.Metadata.Id == operation.ItemId);
-            bool create = operation.Operation is "CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet";
+            var create = CreatesFolder(operation.Operation);
             if ((!create && existing is null) || (create && existing is not null))
             { result = Fail<FilesOperation>(FilesErrorCode.ItemNotFound, "Invalid target identity.", operation.Operation, operation.ItemId); return state; }
             if (!create && !IsVisible(state, existing!) && operation.Operation is not ("Restore" or "Purge"))
@@ -261,7 +268,7 @@ public sealed partial class DurableDriveProvider : IFilesProvider, IFilesOwningA
                 if (permissionChanges && operation.PermissionInheritancePolicy is FilesPermissionInheritancePolicy.PreserveExplicitGrants)
                     inheritedSharesToPreserve = InheritedSharesToPreserve(state, operation.ItemId, parent, DateTimeOffset.UtcNow);
             }
-            if (operation.Operation is not ("CreateFolder" or "CreateProject" or "CreateTree" or "CreateSmart" or "CreateTimeline" or "CreatePipeline" or "CreateCatalogue" or "CreateStash" or "CreateMatrix" or "CreateSheet" or "Rename" or "Move" or "Delete" or "Restore" or "Copy" or "Purge"))
+            if (!create && operation.Operation is not ("Rename" or "Move" or "Delete" or "Restore" or "Copy" or "Purge"))
             { result = FilesProviderCapabilityExtensions.Unsupported<FilesOperation>(Location, operation.Operation); return state; }
             bool NameTaken(string candidate) => state.Items.Any(item => !item.Deleted && item.Metadata.Id != operation.ItemId && item.Metadata.ParentId == parent && item.Metadata.Name.Equals(candidate, StringComparison.OrdinalIgnoreCase));
             if (operation.Operation == "Copy")

@@ -60,12 +60,14 @@ public sealed class CuiHoverTintOptOutTests
             Hover(window, plain);
             Assert.True(plain.IsPointerOver);
             var plainFrame = Assert.Single(plain.GetVisualDescendants().OfType<CuiMaterialBorder>());
-            Assert.NotNull(plainFrame.HoverTint);          // default behaviour is unchanged
+            Assert.Null(plainFrame.HoverTint);
+            Assert.NotNull(plainFrame.HoverOutline);
 
             Hover(window, quiet);
             Assert.True(quiet.IsPointerOver);
             var quietFrame = Assert.Single(quiet.GetVisualDescendants().OfType<CuiMaterialBorder>());
-            Assert.Null(quietFrame.HoverTint);             // the authored opt-out is honoured
+            Assert.Null(quietFrame.HoverTint);
+            Assert.Null(quietFrame.HoverOutline);
             Assert.True(IsEffectivelyTransparent(quiet.Background));
 
             window.Close();

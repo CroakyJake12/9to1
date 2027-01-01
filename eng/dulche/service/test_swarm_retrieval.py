@@ -23,7 +23,7 @@ class SwarmRetrievalTests(unittest.TestCase):
         self.ctx, self.owner = self.fixture.ctx, self.fixture.s
         self.source = self.fixture.root / "spec.md"
         self.source.write_text("Agent recovery preserves the objective and verified checkpoint.\n"
-                               "Godot scene navigation preserves project identities.\n")
+                               "UE6 scene navigation preserves project identities.\n")
         self.index = rag.index(self.ctx.state.directory, "development", [self.source])
         self.fixture.cfg["retrieval"] = {"corpus": "development", "query": "agent objective checkpoint",
                                           "max_chars": 1800, "top_k": 3}
@@ -151,11 +151,11 @@ class SwarmRetrievalTests(unittest.TestCase):
 
     def test_worker_query_keeps_operator_selection_and_adds_immutable_task(self):
         doc = self.doc()
-        doc["tasks"]["game"] = {"instruction": "Godot scene navigation", "state": "pending"}
+        doc["tasks"]["game"] = {"instruction": "UE6 scene navigation", "state": "pending"}
         messages = [{"role": "system", "content": "Unchanged policy"},
                     {"role": "user", "content": json.dumps({"objective": doc["objective"]})}]
         _, receipt = rag.for_swarm(self.ctx.state.directory, doc, "worker", "game", messages)
-        expected_query = doc["config"]["retrieval"]["query"] + "\nGodot scene navigation"
+        expected_query = doc["config"]["retrieval"]["query"] + "\nUE6 scene navigation"
         self.assertEqual(rag.digest(expected_query.encode()), receipt["query_sha256"])
         self.assertEqual("development", receipt["corpus"])
 

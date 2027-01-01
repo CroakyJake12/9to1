@@ -63,13 +63,23 @@ public sealed class CuiThemeResourceInspectorTests
     }
 
     [Fact]
-    public void Catalogue_theme_missing_from_the_specification_built_in_list_is_reported()
+    public void Inspector_resolves_every_V10_builtin_without_a_catalogue_mismatch()
     {
-        var document = Parse("<Cui>\n    <DefaultTheme value=\"Retro\">\n        <Text id=\"a\">a</Text>\n    </DefaultTheme>\n</Cui>\n");
-        var finding = Assert.Single(Inspector.Inspect(document).Findings, item => item.Rule.Code == "CUIT002");
-
-        Assert.Contains("Retro", finding.Diagnostic.Message);
-        Assert.Equal("FW-017", finding.Rule.RequirementId);
+        // V10-REQ-00156–00165 include Retro and the display names Expressive and Comic.
+        string[] expected = ["Professional", "Glow", "Expressive", "Frosted Glass", "Bubble",
+            "Metallic", "Retro", "Western", "Comic"];
+        Assert.Equal(expected.Order(StringComparer.Ordinal),
+            CuiThemeCatalog.All.Select(theme => theme.DisplayName).Order(StringComparer.Ordinal));
+        Assert.Equal("FW-017", Assert.Single(Inspector.Rules, rule => rule.Code == "CUIT002").RequirementId);
+        foreach (var name in expected)
+        {
+            var document = Parse($"<Cui>\n    <DefaultTheme value=\"{name}\">\n        <Text id=\"a\">a</Text>\n    </DefaultTheme>\n</Cui>\n");
+            var inspection = Inspector.Inspect(document);
+            var scope = Assert.Single(inspection.Scopes);
+            Assert.Equal(name, scope.EffectiveTheme);
+            Assert.Equal("built-in", scope.ResolutionSource);
+            Assert.DoesNotContain(inspection.Findings, item => item.Rule.Code is "CUIT001" or "CUIT002");
+        }
     }
 
     [Fact]

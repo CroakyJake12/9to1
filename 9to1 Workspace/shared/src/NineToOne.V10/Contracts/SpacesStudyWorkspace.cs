@@ -4,8 +4,8 @@ namespace NineToOne.V10.Contracts;
 /// contracts (s4.B.a.ii.4–s4.B.a.ii.4.3).</summary>
 public sealed record SpacesStudyRequest(
     string Action = "OpenStudy",
-    string SubjectId = "subject-mathematics",
-    string SubjectName = "Mathematics",
+    string SubjectId = "",
+    string SubjectName = "",
     string View = "Overview",
     IReadOnlyList<string>? RetainedViews = null,
     bool SharedComposerBelowMainContent = true,

@@ -38,7 +38,7 @@ public sealed class CuiThemeTests
         var explicitGlow = CuiSurfacePaletteCatalog.For(surface, CuiAppearance.Dark, CuiTheme.Glow, "#E78D32", appId);
         Assert.Equal(Color.Parse("#E78D32"), explicitGlow.AccentSecondary);
         var professional = CuiSurfacePaletteCatalog.For(surface, CuiAppearance.Dark, CuiTheme.Professional, null, appId);
-        Assert.Equal(Color.Parse("#5585EF"), professional.Accent); // Existing #2563EB dark tint, unchanged.
+        Assert.Equal(Color.Parse("#2563EB"), professional.Accent); // The solid Professional anchor survives dark mode.
     }
 
     // === Original PersonalisationTests ported ===
@@ -194,7 +194,7 @@ public sealed class CuiThemeTests
         var retro = For(CuiTheme.Retro, "Chat", CuiAppearance.Dark);
         Assert.NotEqual(glow.ButtonHover, retro.ButtonHover);
         Assert.NotEqual(glow.Line, retro.Line);
-        Assert.Equal(Color.Parse("#FFDC94"), retro.Text); // V6 Amber Console reading ink.
+        Assert.Equal(Color.Parse("#ECECF0"), retro.Text); // V10.1 retires the amber console.
 
         var playful = For(CuiTheme.Playful, "Chat", CuiAppearance.Dark);
         Assert.NotEqual(retro.ButtonHover, playful.ButtonHover);
@@ -782,7 +782,9 @@ public sealed class CuiThemeTests
         Assert.Equal("Glow", CuiThemeCatalog.Name(CuiTheme.Glow));
         Assert.Equal("Bubble", CuiThemeCatalog.Name(CuiTheme.Bubble));
         Assert.Equal("Retro", CuiThemeCatalog.Name(CuiTheme.Retro));
-        Assert.Equal("Playful", CuiThemeCatalog.Name(CuiTheme.Playful));
+        Assert.Equal("Expressive", CuiThemeCatalog.Name(CuiTheme.Playful));
+        Assert.Equal(CuiTheme.Playful, CuiThemeCatalog.Parse("Playful"));
+        Assert.Equal(CuiTheme.Playful, CuiThemeCatalog.Parse("Expressive"));
         Assert.Equal("Comic", CuiThemeCatalog.Name(CuiTheme.Cinematic));
         Assert.Equal("Professional", CuiThemeCatalog.Name(CuiTheme.Professional));
     }
@@ -879,7 +881,7 @@ public sealed class CuiThemeTests
         Assert.Equal("IconAndLabel", Assert.IsType<string>(resources["CuiStateCommunication"]));
         Assert.StartsWith("Atkinson Hyperlegible, Montserrat,",
             Assert.IsType<string>(resources["CuiFontFamilyInterface"]));
-        Assert.StartsWith("JetBrains Mono, Cascadia Mono,",
+        Assert.StartsWith("JetBrains Mono, DejaVu Sans Mono, Cascadia Mono,",
             Assert.IsType<string>(resources["CuiFontFamilyCode"]));
     }
 
@@ -909,7 +911,7 @@ public sealed class CuiThemeTests
         Assert.Contains("Cascadia Mono", CuiTypography.CodeFontFamily);
         Assert.Contains("monospace", CuiTypography.CodeFontFamily);
         Assert.StartsWith("Atkinson Hyperlegible, Montserrat,", CuiTypography.ResolveInterfaceFontFamily("Atkinson Hyperlegible"));
-        Assert.StartsWith("JetBrains Mono, Cascadia Mono,", CuiTypography.ResolveCodeFontFamily("JetBrains Mono"));
+        Assert.StartsWith("JetBrains Mono, DejaVu Sans Mono, Cascadia Mono,", CuiTypography.ResolveCodeFontFamily("JetBrains Mono"));
         Assert.Throws<ArgumentException>(() => CuiTypography.ResolveInterfaceFontFamily("Font A, Font B"));
     }
 

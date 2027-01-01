@@ -47,9 +47,13 @@ public sealed partial class FilesNativeBrowserMutationTests
             await view.DispatchAsync("9to1.Files.Open", null, token);
             var selected = list.Items.Cast<HostedItemMetadata>().Single(row => row.Id == second);
             list.SelectedItem = selected;
-            var sort = Assert.Single(view.GetVisualDescendants().OfType<ComboBox>(), control =>
-                AutomationProperties.GetName(control) == "Sort names on this displayed page");
+            var sort = FilesPresentationControl<ComboBox>(view, "files-displayed-sort");
+            Assert.Equal("Sort this page", AutomationProperties.GetName(sort));
+            Assert.Equal("Name A–Z", sort.SelectedItem);
             sort.SelectedIndex = 1;
+            await AwaitNativeRoleStateAsync(window, () => Equals(sort.SelectedItem, "Name Z–A") &&
+                Equals(ReadNativeValue(view, "SortIndex"), 1), token);
+            Assert.Equal(new[] { second, first }, list.Items.Cast<HostedItemMetadata>().Select(row => row.Id));
             var originalSource = list.ItemsSource;
             var originalOrder = list.Items.Cast<HostedItemMetadata>().ToArray();
             var name = await ShowNativeNameEditorAsync(view, window, token);
@@ -118,21 +122,21 @@ public sealed partial class FilesNativeBrowserMutationTests
         Assert.Single(inner.Items, item => item.Name == "inner");
 
         // B-03: physical project FILES inside adopted folders are adopted too
-        // (Games/Build write project.godot etc. directly on disk; previously
+        // (Games/Build write project.9to1game etc. directly on disk; previously
         // only directories were registered, so project folders looked empty).
-        File.WriteAllText(Path.Combine(binding.Value.DirectoryPath, "QA Garden", "project.godot"), "config_version=5\n");
-        File.WriteAllText(Path.Combine(binding.Value.DirectoryPath, "QA Garden", "inner", "main.tscn"), "[gd_scene]\n");
+        File.WriteAllText(Path.Combine(binding.Value.DirectoryPath, "QA Garden", "project.9to1game"), "{\"schema\":\"9to1.game-project\"}\n");
+        File.WriteAllText(Path.Combine(binding.Value.DirectoryPath, "QA Garden", "inner", "main.scene"), "{\"name\":\"Main\"}\n");
         var gardenPage = await h.Browser.ListAsync(h.Workspace.Actor, adopted.Id.Value, token: token);
-        var projectFile = Assert.Single(gardenPage.Items, item => item.Name == "project.godot");
+        var projectFile = Assert.Single(gardenPage.Items, item => item.Name == "project.9to1game");
         Assert.Equal(HostedItemKind.File, projectFile.Kind);
-        Assert.Equal((long)"config_version=5\n".Length, projectFile.SizeBytes);
+        Assert.Equal((long)"{\"schema\":\"9to1.game-project\"}\n".Length, projectFile.SizeBytes);
         Assert.False(string.IsNullOrWhiteSpace(projectFile.ContentHash));
         var innerItem = Assert.Single(gardenPage.Items, item => item.Name == "inner");
         var innerPage = await h.Browser.ListAsync(h.Workspace.Actor, innerItem.Id.Value, token: token);
-        Assert.Single(innerPage.Items, item => item.Name == "main.tscn");
+        Assert.Single(innerPage.Items, item => item.Name == "main.scene");
         // Idempotent: relisting does not duplicate the adopted file.
         var gardenAgain = await h.Browser.ListAsync(h.Workspace.Actor, adopted.Id.Value, token: token);
-        Assert.Single(gardenAgain.Items, item => item.Name == "project.godot");
+        Assert.Single(gardenAgain.Items, item => item.Name == "project.9to1game");
 
         // Top-level workspace folders created on disk by other apps (Build's Projects)
         // are adopted at the root listing, and their children on listing too.
@@ -205,9 +209,11 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaTheory]
-    [InlineData("Glow")]
-    [InlineData("Professional")]
-    public async Task Atlas_Files_actual_list_grid_and_details_render_at_720_and_1440(string themeName)
+    [InlineData("Glow", CuiAppearance.Dark)]
+    [InlineData("Glow", CuiAppearance.Bright)]
+    [InlineData("Professional", CuiAppearance.Dark)]
+    [InlineData("Professional", CuiAppearance.Bright)]
+    public async Task Files_list_grid_and_details_render_at_720_and_1440(string themeName, CuiAppearance appearance)
     {
         // Original Files/Home component owners, real persisted disposable fixtures and real CUI.
         // These frames do not claim an installed app, production storage or connected cloud account.
@@ -216,7 +222,7 @@ public sealed partial class FilesNativeBrowserMutationTests
         await CreateReviewedFolder(h, h.Parent.Value, "Assets", token);
         await CreateReviewedFolder(h, h.Parent.Value, "Research", token);
         var file = await CreatePresentationFileAsync(h, "Reference data.bin", token);
-        using var theme = new CuiThemePreferenceContext(new FilesPresentationTheme(themeName));
+        using var theme = new CuiThemePreferenceContext(new FilesPresentationTheme(themeName, appearance));
         await using var view = new FilesNativeBrowserSurface(h.Browser, null, h.Workspace.Actor,
             new OriginalPreviewFixtureReadiness(h), CancellationToken.None, interfaceTheme: theme);
         var window = new Window { Content = view, Width = 1440, Height = 900 }; window.Show();
@@ -228,6 +234,11 @@ public sealed partial class FilesNativeBrowserMutationTests
             await view.DispatchAsync("9to1.Files.Open", null, token);
             var selected = list.Items.Cast<HostedItemMetadata>().Single(row => row.Id == file);
             list.SelectedItem = selected;
+            Assert.False(Assert.IsType<bool>(ReadNativeValue(view, "DetailsShown")));
+            var showDetails = FilesPresentationControl<Button>(view, "files-toggle-details");
+            Assert.True(showDetails.IsEffectivelyVisible && showDetails.IsEffectivelyEnabled);
+            showDetails.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await AwaitNativeRoleStateAsync(window, () => Equals(ReadNativeValue(view, "DetailsShown"), true), token);
             var before = await h.Workspace.Provider.GetStoreEvidenceAsync(h.Workspace.Configuration.StoreId, token);
             foreach (var size in new[] { new Size(1440, 900), new Size(720, 650) })
             {
@@ -239,14 +250,16 @@ public sealed partial class FilesNativeBrowserMutationTests
                     await AwaitNativeRoleStateAsync(window, () => Equals(ReadNativeValue(view, mode + "View"), true), token);
                     window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                     Assert.Same(selected, list.SelectedItem);
-                    Assert.True(Assert.IsType<bool>(ReadNativeValue(view, "DeviceSelected")));
+                    // A local subfolder keeps the local drive selected without selecting its root.
+                    Assert.Equal(0, ReadNativeValue(view, "SelectedRootIndex"));
+                    Assert.False(Assert.IsType<bool>(ReadNativeValue(view, "DeviceSelected")));
                     Assert.False(Assert.IsType<bool>(ReadNativeValue(view, "TrashSelected")));
                     Assert.False(Assert.IsType<bool>(ReadNativeValue(view, "DriveSelected")));
                     Assert.Equal("Reference data.bin", FilesPresentationControl<TextBlock>(view, "files-selected-name").Text);
                     Assert.True(FilesPresentationControl<Control>(view, "files-open-unavailable").IsEffectivelyVisible);
                     Assert.False(FilesPresentationControl<Button>(view, "files-details-open").IsEnabled);
                     var items = Assert.IsType<WrapPanel>(list.ItemsPanelRoot);
-                    Assert.Equal(mode == "Grid" ? 190 : double.NaN, items.ItemHeight);
+                    Assert.Equal(mode == "Grid" ? 154 : double.NaN, items.ItemHeight);
                     var container = Assert.IsType<ListBoxItem>(list.ContainerFromItem(selected));
                     Assert.True(container.IsSelected);
                     Assert.Equal(new Thickness(0), container.Padding);
@@ -254,9 +267,12 @@ public sealed partial class FilesNativeBrowserMutationTests
                     var point = row.TranslatePoint(default, container); Assert.NotNull(point);
                     Assert.InRange(point.Value.X, -1, 2);
                     Assert.True(row.Bounds.Width >= container.Bounds.Width - 3);
-                    var folderImage = FilesPresentationControl<Image>(list.ContainerFromItem(list.Items.Cast<HostedItemMetadata>().First(item => item.Kind == HostedItemKind.Folder))!, "files-row-folder-artwork");
-                    var folderDrawing = Assert.IsType<GeometryDrawing>(Assert.IsType<DrawingImage>(folderImage.Source).Drawing);
-                    Assert.Null(folderDrawing.Brush); Assert.Equal(1.75, Assert.IsType<Pen>(folderDrawing.Pen).Thickness);
+                    var folderImage = FilesPresentationControl<Image>(list.ContainerFromItem(list.Items.Cast<HostedItemMetadata>().First(item => item.Kind == HostedItemKind.Folder))!, "files-row-artwork");
+                    Assert.True(folderImage.IsEffectivelyVisible);
+                    Assert.NotNull(folderImage.Source);
+                    Assert.True(folderImage.Source.Size.Width > 0 && folderImage.Source.Size.Height > 0);
+                    Assert.Equal(mode == "Grid" ? 62d : 23d, folderImage.Bounds.Width);
+                    Assert.Equal(folderImage.Bounds.Width, folderImage.Bounds.Height);
                     var details = FilesPresentationControl<CuiContainerControl>(view, "files-details-pane");
                     var detailsPosition = details.TranslatePoint(default, view); Assert.NotNull(detailsPosition);
                     Assert.True(detailsPosition.Value.X >= -1 && detailsPosition.Value.X + details.Bounds.Width <= view.Bounds.Width + 1);
@@ -275,7 +291,8 @@ public sealed partial class FilesNativeBrowserMutationTests
                         FilesPresentationGeometry(view, summary));
                     var closeArtwork = FilesPresentationControl<Image>(view, "files-details-close-artwork");
                     var closeDrawing = Assert.IsType<GeometryDrawing>(Assert.IsType<DrawingImage>(closeArtwork.Source).Drawing);
-                    Assert.Null(closeDrawing.Brush); Assert.NotNull(closeDrawing.Pen);
+                    Assert.True(closeDrawing.Brush is null or ISolidColorBrush { Color.A: 0 });
+                    Assert.True(closeDrawing.Pen is { Thickness: > 0, Brush: ISolidColorBrush { Color.A: > 0 } });
                     Assert.InRange(closeArtwork.Bounds.Width, 15, 17); Assert.InRange(closeArtwork.Bounds.Height, 15, 17);
                     var closePoint = closeArtwork.TranslatePoint(default, details); Assert.NotNull(closePoint);
                     Assert.True(closePoint.Value.X >= expectedInset &&
@@ -284,7 +301,7 @@ public sealed partial class FilesNativeBrowserMutationTests
                     var openPoint = selectedOpen.TranslatePoint(default, view); Assert.NotNull(openPoint);
                     Assert.True(openPoint.Value.Y + selectedOpen.Bounds.Height <= view.Bounds.Height + 1);
                     if (size.Width == 720)
-                        await CaptureComponentSceneAsync(window, $"files-geometry-{mode.ToLowerInvariant()}-{themeName}-{size.Width:0}x{size.Height:0}");
+                        await CaptureComponentSceneAsync(window, $"files-geometry-{mode.ToLowerInvariant()}-{themeName}-{appearance}-{size.Width:0}x{size.Height:0}");
                     Assert.True(list.Bounds.Height > 150, FilesPresentationGeometry(view, list));
                     foreach (var key in new[] { "back", "forward", "up", "refresh" })
                     {
@@ -292,21 +309,24 @@ public sealed partial class FilesNativeBrowserMutationTests
                         var artwork = FilesPresentationControl<Image>(navigation, "files-" + key + "-artwork");
                         var drawing = Assert.IsType<GeometryDrawing>(Assert.IsType<DrawingImage>(artwork.Source).Drawing);
                         Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(navigation.Foreground).Color,
-                            Assert.IsAssignableFrom<ISolidColorBrush>(drawing.Brush).Color);
+                            Assert.IsAssignableFrom<ISolidColorBrush>(drawing.Pen?.Brush ?? drawing.Brush).Color);
                         Assert.InRange(artwork.Bounds.Width, 17, 19); Assert.InRange(artwork.Bounds.Height, 17, 19);
                         Assert.Equal(new Thickness(0), navigation.Padding);
                     }
                     var sort = FilesPresentationControl<ComboBox>(view, "files-displayed-sort");
                     Assert.Equal("Name A–Z", sort.SelectedItem);
-                    Assert.Equal("Sort names on this displayed page", AutomationProperties.GetName(sort));
-                    Assert.Equal("Sort names on this displayed page", ToolTip.GetTip(sort));
+                    Assert.Equal("Sort this page", AutomationProperties.GetName(sort));
+                    Assert.Equal("Sort this page", ToolTip.GetTip(sort));
                     if (size.Width == 720)
                     {
-                        Assert.Equal("PC", FilesPresentationControl<Button>(view, "files-home").Content);
-                        Assert.Equal("Bin", FilesPresentationControl<Button>(view, "files-trash").Content);
-                        Assert.Equal("Web", FilesPresentationControl<Button>(view, "files-drive").Content);
-                        var providers = FilesPresentationControl<CuiMenuItem>(view, "files-providers-menu");
-                        Assert.True(providers.IsTopLevel); Assert.Equal("More", providers.Header);
+                        Assert.False(Assert.IsType<bool>(ReadNativeValue(view, "WideSidebar")));
+                        foreach (var (id, label) in new[] { ("home", "9to1 (Local)"), ("trash", "Trash"), ("sidebar-toggle", "Expand sidebar") })
+                        {
+                            var navigation = FilesPresentationControl<Button>(view, "files-" + id);
+                            Assert.True(navigation.IsEffectivelyVisible);
+                            Assert.Equal(label, AutomationProperties.GetName(navigation));
+                            Assert.Equal(label, ToolTip.GetTip(navigation));
+                        }
                         // Only the detail body scrolls; the selected item and Open remain reachable.
                         var technical = FilesPresentationControl<Button>(view, "files-technical-details");
                         RequireOriginalDetailsScrollPresenter(view, technical);
@@ -318,7 +338,14 @@ public sealed partial class FilesNativeBrowserMutationTests
                         FilesPresentationControl<TextBlock>(view, "files-open-unavailable").BringIntoView();
                         window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
                     }
-                    await CaptureComponentSceneAsync(window, $"files-{mode.ToLowerInvariant()}-{themeName}-{size.Width:0}x{size.Height:0}");
+                    else
+                    {
+                        var drives = FilesPresentationControl<ComboBox>(view, "files-root-selector");
+                        Assert.True(drives.IsEffectivelyVisible);
+                        Assert.Equal("9to1 (Local)", drives.SelectedItem);
+                        Assert.Equal(new[] { "9to1 (Local)", "Google Drive", "Customise Drives…" }, drives.Items.Cast<string>());
+                    }
+                    await CaptureComponentSceneAsync(window, $"files-{mode.ToLowerInvariant()}-{themeName}-{appearance}-{size.Width:0}x{size.Height:0}");
                 }
             }
             Assert.Equal(before, await h.Workspace.Provider.GetStoreEvidenceAsync(h.Workspace.Configuration.StoreId, token));
@@ -329,8 +356,14 @@ public sealed partial class FilesNativeBrowserMutationTests
 
     private static async Task<TextBox> ShowNativeNameEditorAsync(FilesNativeBrowserSurface view, Window window, CancellationToken token)
     {
-        FilesPresentationControl<Button>(view, "files-new").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var create = FilesPresentationControl<Button>(view, "files-new");
+        create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await AwaitNativeRoleStateAsync(window, () => create.ContextMenu?.IsOpen == true, token);
+        var folder = Assert.Single(create.ContextMenu!.Items.OfType<MenuItem>(), item => Equals(item.Header, "Folder"));
+        Assert.True(folder.IsEffectivelyEnabled);
+        folder.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await AwaitNativeRoleStateAsync(window, () => Equals(ReadNativeValue(view, "NameEditorVisible"), true), token);
+        create.ContextMenu.Close();
         window.UpdateLayout();
         var name = FilesPresentationControl<TextBox>(view, "files-name-input");
         Assert.True(name.IsEffectivelyVisible);
@@ -362,10 +395,10 @@ public sealed partial class FilesNativeBrowserMutationTests
         Assert.True(scroll.Viewport.Width > 0 && scroll.Viewport.Height > 0, FilesPresentationGeometry(root, target));
     }
 
-    private sealed class FilesPresentationTheme(string name) : ICuiThemePreferenceSource
+    private sealed class FilesPresentationTheme(string name, CuiAppearance appearance) : ICuiThemePreferenceSource
     {
         public CuiThemePreferenceSnapshot Current { get; } = new(name, 1, "files-renderer-component", true,
-            CuiAccessibilitySettings.Default, CuiAppearance.Dark);
+            CuiAccessibilitySettings.Default, appearance);
         public event EventHandler? Changed { add { } remove { } }
     }
 
@@ -481,7 +514,7 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [Fact]
-    public async Task Duplicate_and_purge_require_Home_review_and_keep_both_or_remove_permanently()
+    public async Task Device_duplicate_and_restoration_require_Home_review_and_refuse_unsafe_folder_copy_or_purge()
     {
         var token = TestContext.Current.CancellationToken;
         await using var h = await Harness.CreateAsync(token);
@@ -502,20 +535,27 @@ public sealed partial class FilesNativeBrowserMutationTests
             Assert.True(result.Operation!.IsSuccess, result.Operation.Error?.Message); Assert.True(result.AuditRecorded);
         }
         var folder = await Create(h.Parent.Value, "Original");
-        var child = await Create(folder.Value, "Child");
         var page = await h.Browser.ListAsync(h.Workspace.Actor, h.Parent.Value, token: token);
         var row = Assert.Single(page.Items);
         Assert.True(h.Browser.CanCopyNativeSelection(page, row));
         var copy = await h.Browser.PrepareNativeMutationAsync(page, row, h.Workspace.Actor,
             "Copy", row.Name, () => true, "files-copy-control", token);
         await ReviewAndApply(copy);
+        var child = await Create(folder.Value, "Child");
         var afterCopy = await h.Browser.ListAsync(h.Workspace.Actor, h.Parent.Value, token: token);
         Assert.Equal(2, afterCopy.Items.Count);
         var duplicate = afterCopy.Items.Single(item => item.Name == "Original (copy)");
         Assert.NotEqual(folder, duplicate.Id);
-        var copiedChild = Assert.Single((await h.Browser.ListAsync(h.Workspace.Actor, duplicate.Id.Value, token: token)).Items);
-        Assert.Equal("Child", copiedChild.Name);
-        Assert.NotEqual(child, copiedChild.Id);
+        Assert.Empty((await h.Browser.ListAsync(h.Workspace.Actor, duplicate.Id.Value, token: token)).Items);
+
+        // The device adapter refuses a recursive copy before asking Home. A metadata-only
+        // duplicate would leave the new tree pointing at files that do not exist on disk.
+        var original = afterCopy.Items.Single(item => item.Id == folder);
+        var refusedCopy = await Assert.ThrowsAsync<FilesNameException>(() =>
+            h.Browser.PrepareNativeMutationAsync(afterCopy, original, h.Workspace.Actor,
+                "Copy", original.Name, () => true, "files-copy-control", token));
+        Assert.Contains("contains items", refusedCopy.Message);
+        Assert.Empty((await h.Permissions.GetSnapshotAsync(cancellationToken: token)).PendingRequests);
         Assert.True((await h.Workspace.Provider.GetAsync(child, token)).IsSuccess);
 
         var deletion = await h.Browser.PrepareNativeMutationAsync(afterCopy,
@@ -524,16 +564,21 @@ public sealed partial class FilesNativeBrowserMutationTests
         await ReviewAndApply(deletion);
         var trash = await h.Browser.ListAsync(h.Workspace.Actor, token: token, isTrash: true);
         var trashed = Assert.Single(trash.Items);
-        Assert.True(h.Browser.CanPurgeNativeSelection(trash, trashed));
-        var purge = await h.Browser.PrepareNativeMutationAsync(trash, trashed, h.Workspace.Actor,
-            "Purge", trashed.Name, () => true, "files-copy-control", token);
-        await ReviewAndApply(purge);
-        Assert.False((await h.Workspace.Provider.GetAsync(folder, token)).IsSuccess);
-        Assert.False((await h.Workspace.Provider.GetAsync(child, token)).IsSuccess);
-        Assert.False((await h.Workspace.Provider.GetTrashedAsync(folder, token)).IsSuccess);
+        Assert.Contains(folder, trash.RestoreOnly);
+        Assert.False(h.Browser.CanPurgeNativeSelection(trash, trashed));
+        var refusedPurge = await Assert.ThrowsAsync<FilesNameException>(() =>
+            h.Browser.PrepareNativeMutationAsync(trash, trashed, h.Workspace.Actor,
+                "Purge", trashed.Name, () => true, "files-copy-control", token));
+        Assert.Contains("Restore", refusedPurge.Message);
+        Assert.Empty((await h.Permissions.GetSnapshotAsync(cancellationToken: token)).PendingRequests);
+        Assert.True((await h.Workspace.Provider.GetTrashedAsync(folder, token)).IsSuccess);
+        var restore = await h.Browser.PrepareNativeMutationAsync(trash, trashed, h.Workspace.Actor,
+            "Restore", trashed.Name, () => true, "files-copy-control", token);
+        await ReviewAndApply(restore);
+        Assert.Equal(child, Assert.Single((await h.Browser.ListAsync(h.Workspace.Actor, folder.Value, token: token)).Items).Id);
         Assert.Empty((await h.Browser.ListAsync(h.Workspace.Actor, token: token, isTrash: true)).Items);
         Assert.True((await h.Workspace.Provider.GetAsync(duplicate.Id, token)).IsSuccess);
-        Assert.Contains((await h.Workspace.Provider.GetChangesAsync(null, 100, token)).Items, change => change.Kind == "Purge");
+        Assert.DoesNotContain((await h.Workspace.Provider.GetChangesAsync(null, 100, token)).Items, change => change.Kind == "Purge");
     }
 
     [Fact]
@@ -600,6 +645,7 @@ public sealed partial class FilesNativeBrowserMutationTests
         var child = await CreateReviewedFolder(h, folder.Value, "Child", token);
         var destination = await CreateReviewedFolder(h, h.Parent.Value, "Destination", token);
         var occupied = await CreateReviewedFolder(h, destination.Value, "Same name", token);
+        var alternate = await CreateReviewedFolder(h, h.Parent.Value, "Alternate", token);
         var source = await h.Browser.ListAsync(h.Workspace.Actor, h.Parent.Value, token: token);
         var row = source.Items.Single(item => item.Id == folder);
         var self = await h.Browser.ListAsync(h.Workspace.Actor, folder.Value, token: token);
@@ -610,18 +656,18 @@ public sealed partial class FilesNativeBrowserMutationTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => h.Browser.PrepareNativeMoveAsync(source, row,
             descendant, h.Workspace.Actor, () => true, "files-move-control", token));
         Assert.Empty((await h.Permissions.GetSnapshotAsync(cancellationToken: token)).PendingRequests);
-        var move = await h.Browser.PrepareNativeMoveAsync(source, row, target, h.Workspace.Actor,
-            () => true, "files-move-control", token);
-        Assert.True((await h.Permissions.DecideAsync(move.Approval.RequestId, HomeApprovalChoice.Accept, cancellationToken: token)).Succeeded);
-        var refused = await h.Browser.ApplyNativeMutationAsync(move, token);
-        Assert.Equal(FilesErrorCode.NameConflict, refused.Operation!.Error!.Code); Assert.True(refused.AuditRecorded);
+        var conflict = await Assert.ThrowsAsync<FilesNameException>(() =>
+            h.Browser.PrepareNativeMoveAsync(source, row, target, h.Workspace.Actor, () => true, "files-move-control", token));
+        Assert.Contains("already in the destination", conflict.Message);
+        Assert.Empty((await h.Permissions.GetSnapshotAsync(cancellationToken: token)).PendingRequests);
         Assert.Equal(h.Parent, (await h.Workspace.Provider.GetAsync(folder, token)).Value!.ParentId);
         Assert.Equal(occupied, Assert.Single((await h.Browser.ListAsync(h.Workspace.Actor, destination.Value, token: token)).Items).Id);
         Assert.Equal(changesBeforeRefusal, (await h.Workspace.Provider.GetChangesAsync(null, 100, token)).Items.Count);
-        var stale = await h.Browser.PrepareNativeMoveAsync(source, row, target, h.Workspace.Actor,
+        var free = await h.Browser.ListAsync(h.Workspace.Actor, alternate.Value, token: token);
+        var stale = await h.Browser.PrepareNativeMoveAsync(source, row, free, h.Workspace.Actor,
             () => true, "files-move-control", token);
         Assert.True((await h.Permissions.DecideAsync(stale.Approval.RequestId, HomeApprovalChoice.Accept, cancellationToken: token)).Succeeded);
-        await CreateReviewedFolder(h, destination.Value, "Concurrent destination change", token);
+        await CreateReviewedFolder(h, alternate.Value, "Concurrent destination change", token);
         await Assert.ThrowsAsync<InvalidOperationException>(() => h.Browser.ApplyNativeMutationAsync(stale, token));
         Assert.Equal(h.Parent, (await h.Workspace.Provider.GetAsync(folder, token)).Value!.ParentId);
     }
@@ -1171,10 +1217,15 @@ public sealed partial class FilesNativeBrowserMutationTests
             var texts = view.GetVisualDescendants().OfType<TextBlock>()
                 .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
             Assert.Contains(texts, text => text is not null && text.StartsWith("Date source: Deadline · Local time (", StringComparison.Ordinal));
-            Assert.Contains("Undated · 1", texts);
-            Assert.Contains("No deadline date", texts);
-            Assert.DoesNotContain(texts, text => text is { Length: > 0 } value && char.IsDigit(value[0]));
-            Assert.Contains(view.GetVisualDescendants().OfType<Button>(),
+            // Check the actual timeline for invented dates. The Files sidebar also has
+            // visible numeric labels, including the 9to1 (Local) device root.
+            var timelineHost = FilesPresentationControl<Control>(view, "files-organisation-host");
+            var timelineTexts = timelineHost.GetVisualDescendants().OfType<TextBlock>()
+                .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToArray();
+            Assert.Contains("Undated · 1", timelineTexts);
+            Assert.Contains("No deadline date", timelineTexts);
+            Assert.DoesNotContain(timelineTexts, text => text is { Length: > 0 } value && char.IsDigit(value[0]));
+            Assert.Contains(timelineHost.GetVisualDescendants().OfType<Button>(),
                 button => button.Name == "files-organisation-item" && Equals(button.Content, "Undated timeline child") && button.IsEffectivelyVisible);
 
             await view.DispatchAsync("9to1.Files.OrganisationTab.Contents", null, token);
@@ -3008,10 +3059,14 @@ public sealed partial class FilesNativeBrowserMutationTests
             await view.InitializeAsync(token); window.UpdateLayout();
             var list = Assert.Single(view.GetVisualDescendants().OfType<ListBox>());
             list.SelectedItem = list.Items.Cast<HostedItemMetadata>().Single(item => item.Id == h.Parent);
-            var name = await ShowNativeNameEditorAsync(view, window, token);
-            name.Text = "Protected root";
+            Assert.False(view.IsActionAvailable("9to1.Files.New"));
+            Assert.False(view.IsActionAvailable("9to1.Files.Name.Rename"));
             Assert.False(view.IsActionAvailable("9to1.Files.Rename"));
+            Assert.False(view.IsActionAvailable("9to1.Files.Delete"));
+            Assert.False(view.IsActionAvailable("9to1.Files.ChooseMove"));
+            Assert.True(view.IsActionAvailable("9to1.Files.Open"));
             await view.DispatchAsync("9to1.Files.Open", null, token);
+            var name = await ShowNativeNameEditorAsync(view, window, token);
             name.Text = "Native folder";
             Assert.True(view.IsActionAvailable("9to1.Files.CreateFolder"));
             await view.DispatchAsync("9to1.Files.CreateFolder", null, token);
@@ -3253,7 +3308,10 @@ public sealed partial class FilesNativeBrowserMutationTests
             await view.DispatchAsync("9to1.Files.ChooseMove", null, token);
             Select(occupiedFolder);
             await view.DispatchAsync("9to1.Files.Open", null, token);
-            await ApplyReviewedPasteAsync();
+            Assert.True(view.IsActionAvailable("9to1.Files.Move"));
+            await view.DispatchAsync("9to1.Files.Move", null, token);
+            Assert.Contains("already in the destination", Assert.IsType<string>(ReadNativeValue(view, "Status")));
+            Assert.Empty((await h.Permissions.GetSnapshotAsync(cancellationToken: token)).PendingRequests);
 
             Assert.True(view.TryGetValue("MoveSelection", out var clipboard));
             Assert.Contains("Same name", Assert.IsType<string>(clipboard));
@@ -3694,7 +3752,7 @@ public sealed partial class FilesNativeBrowserMutationTests
             Assert.True(Assert.IsType<bool>(ReadNativeValue(view, "TextPreviewVisible")));
             Assert.Equal("local-source.cs", Assert.IsType<string>(ReadNativeValue(view, "TextPreviewTitle")));
             Assert.Equal("", Assert.IsType<string>(ReadNativeValue(view, "TextPreviewContent")));
-            const string notice = "This file has no supported existing local content materialisation.";
+            const string notice = "No local copy is available to preview.";
             Assert.Equal(notice, Assert.IsType<string>(ReadNativeValue(view, "TextPreviewMessage")));
             Assert.Equal(notice, Assert.Single(view.GetVisualDescendants().OfType<TextBlock>(),
                 control => control.Name == "files-preview-message").Text);
@@ -3709,7 +3767,7 @@ public sealed partial class FilesNativeBrowserMutationTests
     }
 
     [AvaloniaFact]
-    public async Task Restored_uploaded_preview_preserves_actual_missing_file_failure_in_original_close()
+    public async Task Restored_uploaded_preview_preserves_missing_file_notice_folder_and_clean_close()
     {
         var token = TestContext.Current.CancellationToken;
         await using var h = await Harness.CreateAsync(token);
@@ -3732,30 +3790,35 @@ public sealed partial class FilesNativeBrowserMutationTests
         {
             var opening = view.OpenOriginalTextPreviewLocationAsync(h.Workspace.Configuration.StoreId, h.Parent.Value,
                 file.Value, row.CurrentRevisionId!.Value.Value, token);
-            var failure = await Record.ExceptionAsync(() => opening); Assert.NotNull(failure);
-            // The native action retains its original IO failure and withdraws the page. The restore
-            // then refuses its missing owner; close joins BOTH originals without replacing either.
-            var ownerRefusal = Assert.IsType<UnauthorizedAccessException>(
-                Assert.Single(new AggregateException(failure).Flatten().InnerExceptions.Distinct()));
-            Assert.Equal("The original Files page is unavailable.", ownerRefusal.Message); Assert.True(opening.IsFaulted);
-            Assert.False(view.OriginalPublicationIsAlive); Assert.False(view.TryGetOriginalTextPreviewLocation(out _, out _, out _));
-            var close = view.CloseAndDrainAsync(); Assert.Same(close, view.CloseAndDrainAsync());
-            var closeFailure = await Record.ExceptionAsync(() => close); Assert.NotNull(closeFailure);
-            Assert.True(close.IsFaulted);
-            var retained = new AggregateException(closeFailure).Flatten().InnerExceptions.Distinct().ToArray();
-            var original = Assert.Single(retained.OfType<FileNotFoundException>());
-            Assert.Equal(path, original.FileName);
-            Assert.Contains(retained, cause => ReferenceEquals(cause, ownerRefusal));
-            Assert.All(retained, cause => Assert.True(ReferenceEquals(cause, original) || ReferenceEquals(cause, ownerRefusal), cause.ToString()));
-            var repeatedFailure = await Record.ExceptionAsync(() => view.CloseAndDrainAsync());
-            Assert.Same(closeFailure, repeatedFailure);
-            Assert.Same(original, Assert.Single(new AggregateException(repeatedFailure!).Flatten().InnerExceptions
-                .OfType<FileNotFoundException>().Distinct()));
+            await opening;
+            window.UpdateLayout();
+            // The issued provider returns RevisionChanged with no content when the original
+            // upload is missing. The same folder survives without a successful preview grant.
+            Assert.True(opening.IsCompletedSuccessfully);
+            Assert.True(view.OriginalPublicationIsAlive);
+            Assert.True(view.TryGetOriginalLocation(out var store, out var parentId, out _));
+            Assert.Equal(h.Workspace.Configuration.StoreId, store);
+            Assert.Equal(h.Parent.Value, parentId);
+            Assert.False(view.TryGetOriginalTextPreviewLocation(out _, out _, out _));
+            Assert.True(Assert.IsType<bool>(ReadNativeValue(view, "TextPreviewVisible")));
+            Assert.Equal(row.Name, Assert.IsType<string>(ReadNativeValue(view, "TextPreviewTitle")));
+            Assert.Equal("", Assert.IsType<string>(ReadNativeValue(view, "TextPreviewContent")));
+            const string notice = "The file is missing or has changed since this copy was recorded.";
+            Assert.Equal(notice, Assert.IsType<string>(ReadNativeValue(view, "TextPreviewMessage")));
+            Assert.Equal(notice, Assert.Single(view.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.Name == "files-preview-message").Text);
+            Assert.True(view.CanPrepareOriginalClose());
+            var close = view.CloseAndDrainAsync();
+            Assert.Same(close, view.CloseAndDrainAsync());
+            await close;
+            Assert.True(close.IsCompletedSuccessfully);
+            Assert.False(view.OriginalPublicationIsAlive);
+            Assert.Same(close, view.CloseAndDrainAsync());
             Assert.Equal(originalDrive, await File.ReadAllBytesAsync(drivePath, token));
             Assert.Equal(originalHome, await File.ReadAllBytesAsync(Path.Combine(h.Root, "home.json"), token));
             Assert.False(File.Exists(path));
         }
-        finally { _ = await Record.ExceptionAsync(() => view.CloseAndDrainAsync()); window.Close(); }
+        finally { await view.CloseAndDrainAsync(); window.Close(); }
     }
 
     // Real component dependencies; this is not an installed-peer, full Home-runtime or platform

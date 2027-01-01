@@ -11,7 +11,7 @@ import donor_fork_equivalence as eq
 
 class EquivalenceFixtureTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="fork-equiv-", dir="/tmp/opencode")
+        self.temp = tempfile.TemporaryDirectory(prefix="fork-equiv-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.up = self.root / "up"

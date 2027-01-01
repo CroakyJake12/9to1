@@ -66,6 +66,10 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
     private Task? _close;
     public CuiThemePreferenceSnapshot Current { get; private set; } =
         new("Professional", 0, "presentation-only", false, new());
+    internal bool CanEdit
+    {
+        get { lock (_operationsGate) return !_closing && _preference is not null; }
+    }
     internal HomeThemeAccessibility? SavedAccessibility
     {
         get { lock (_operationsGate) return _preference?.Accessibility; }
@@ -700,7 +704,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
                 .Select(mode => Option(mode == HomeDisplayMode.FollowSystem ? "Follow system" : mode.ToString(),
                     "mode", mode.ToString(), mode == display.Mode)).ToArray() : Array.Empty<Dictionary<string, object?>>(),
             ["HomeAppearanceScope"] = "Applies to this device profile.",
-            ["HomeAppearanceStatus"] = Diagnostic ?? (value is null ? "Appearance has not been loaded." : "Saved theme: " + (selectedPreset?.DisplayName ?? requestedName)),
+            ["HomeAppearanceStatus"] = Diagnostic ?? (value is null ? "Appearance has not been loaded." : "Current theme · " + (selectedPreset?.DisplayName ?? requestedName)),
             ["HomeThemeChoices"] = themeChoices,
             ["HomeAppearanceChoices"] = available ? new[] { "SuperBright", "Bright", "Dark", "SuperDark" }
                 .Select(name => Option(name is "SuperBright" ? "Super bright" : name is "SuperDark" ? "Super dark" : name, "appearance", name, name == value!.Appearance)).ToArray() : Array.Empty<Dictionary<string, object?>>(),
@@ -908,18 +912,9 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             if (!await _backend.CanAccessAsync(_scope, false, token).ConfigureAwait(false)) return;
             var resolved = result.Value;
             var value = resolved.Preference;
-            lock (_operationsGate)
-            {
-                if (_preference is { } known && value.Revision < known.Revision && !resolved.UsedFallback) return;
-                if (_preference is null || value.Revision >= _preference.Revision)
-                {
-                    if (_preference != value) _targets.Clear();
-                    _preference = value;
-                }
-            }
             var access = value.Accessibility;
             var next = new CuiThemePreferenceSnapshot(resolved.UsedFallback ? resolved.EffectiveThemeName : value.ThemeName,
-                resolved.UsedFallback ? Math.Max(value.Revision, Current.Revision) : value.Revision,
+                resolved.CanEdit ? value.Revision : Math.Max(value.Revision, Current.Revision),
                 "device:" + value.Scope.OwnerId, resolved.FromCache,
                 new() { ReduceMotion = access.ReduceMotion, HighContrast = access.HighContrast,
                     BackgroundTint = value.EffectiveDisplay().BackgroundTint,
@@ -932,14 +927,22 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             {
                 SavedMigration = value.ThemeMigration is { } migration ? new(migration.OriginalName, migration.CanonicalId) : null
             };
-            if (next.Revision < Current.Revision && next.ScopeId == Current.ScopeId) return;
-            Diagnostic = resolved.Diagnostic;
-            if (next == Current) return;
             lock (_operationsGate)
             {
+                if (_closing || next.Revision < Current.Revision && next.ScopeId == Current.ScopeId) return;
+                if (_preference is { } known && value.Revision < known.Revision && resolved.CanEdit) return;
+
+                // A cached or synthetic presentation has no writable revision. Retire
+                // outstanding gestures even if the fallback looks identical on screen.
+                var editable = resolved.CanEdit ? value : null;
+                var changed = _preference != editable;
+                if (next == Current && !changed && Diagnostic == resolved.Diagnostic) return;
+                if (changed) _targets.Clear();
+                _preference = editable;
+                Diagnostic = resolved.Diagnostic;
                 Current = next;
-                if (_scalePreview is { } preview && preview.Target.Revision != next.Revision) _scalePreview = null;
-                if (_displayPreview is { } display && display.Target.Revision != next.Revision) _displayPreview = null;
+                if (changed || _scalePreview is { } preview && preview.Target.Revision != next.Revision) _scalePreview = null;
+                if (changed || _displayPreview is { } display && display.Target.Revision != next.Revision) _displayPreview = null;
             }
             _presentation.Notify();
             Changed?.Invoke(this, EventArgs.Empty);
@@ -1103,6 +1106,7 @@ internal sealed class NativeHomeThemePreferences : ICuiThemePreferenceSource, IA
             if (!await CanAccessAsync(scope, false, cancellationToken)) return new(HomeThemeReadState.PermissionDenied);
             try { return new(HomeThemeReadState.Available, HomeNativePreferenceFile.Resolve(HomeNativePreferenceFile.Read(_path), scope, _projectLegacy)); }
             catch (UnauthorizedAccessException) { return new(HomeThemeReadState.PermissionDenied); }
+            catch (IOException) { return new(HomeThemeReadState.Offline, Diagnostic: "The settings file is unavailable. Refresh to retry."); }
             catch (Exception error) when (error is ArgumentException or System.Text.Json.JsonException or InvalidDataException or InvalidOperationException)
             { return new(HomeThemeReadState.InvalidData, Diagnostic: "Native Home preferences are incompatible; the file was preserved."); }
         }

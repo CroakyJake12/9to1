@@ -10,6 +10,7 @@ using Haven.Application;
 using Haven.Application.Games;
 using Haven.Browser;
 using Haven.Core;
+using Haven.Infrastructure.Games;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Games;
 using HavenOS.Apps.Browse;
@@ -31,8 +32,8 @@ namespace Haven.Desktop.Tests;
 /// </summary>
 internal static class GamesNativeProjectTaskProbe
 {
-    private const string SourceName = "main.gd";
-    private const string FixtureTitle = "Disposable native Games project-agent fixture";
+    private const string SourceName = "scripts/Logic.cs";
+    private const string FixtureTitle = "GamesAgentFixture";
     private static readonly BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
 
     internal sealed record Options(bool Productive, string? ProviderId, string? Endpoint, string? ModelKey,
@@ -64,16 +65,13 @@ internal static class GamesNativeProjectTaskProbe
     }
 
     internal static async Task RunAsync(string captureDirectory, bool productive, CancellationToken cancellationToken,
-        bool reviewedEdit = false, string? godotExecutable = null)
+        bool reviewedEdit = false)
     {
         Dispatcher.UIThread.VerifyAccess(); GamesNativeWorkflowProbe.VerifyPrivateDisplay();
         Require(OperatingSystem.IsLinux() && Path.IsPathFullyQualified(captureDirectory),
             "Use the actual private Linux X11 display and an absolute evidence directory.");
         var options = Options.Read(productive);
         Require(!reviewedEdit || productive, "Reviewed editing requires the actual productive model route.");
-        if (reviewedEdit)
-            Require(!string.IsNullOrWhiteSpace(godotExecutable) && Path.IsPathFullyQualified(godotExecutable)
-                && File.Exists(godotExecutable), "The explicit edit/runtime scenario requires the installed absolute Godot executable.");
         var started = DateTimeOffset.UtcNow;
         var root = Path.Combine(captureDirectory, "games-native-agent-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -85,7 +83,6 @@ internal static class GamesNativeProjectTaskProbe
         using var hostLifetime = new CancellationTokenSource();
         var actions = new List<object>(); var captures = new List<object>(); var reviews = new List<object>();
         var cleanup = new List<string>(); var input = new GamesNativeProjectTaskInput(root, actions, captures);
-        var previousEngineEnvironment = new Dictionary<string, string?>();
         var reviewed = new HashSet<string>(StringComparer.Ordinal);
         var fixtureHashes = new Dictionary<string, string>(StringComparer.Ordinal);
         string[]? admittedProjectFileSet = null;
@@ -101,7 +98,6 @@ internal static class GamesNativeProjectTaskProbe
         TaskExecutionSnapshot? editTerminal = null;
         string? reviewedEditSourceSha256 = null;
         var editedSourceAccepted = false;
-        var engineValidationEntered = false;
         GamesWorkspacePage? page = null; Window? window = null;
         string? project = null;
         Exception? failure = null;
@@ -123,7 +119,7 @@ internal static class GamesNativeProjectTaskProbe
         IGamesProjectTaskSession Tasks() => typeof(GamesWorkspacePage).GetField("_projectTasks", PrivateInstance)?.GetValue(page)
             as IGamesProjectTaskSession ?? throw new InvalidOperationException("The real Games project-task borrower is unavailable.");
         Task? PageAction() => page is null ? null : typeof(GamesWorkspacePage).GetField("_action", PrivateInstance)?.GetValue(page) as Task;
-        GodotSourceSnapshot? Source() => page is null ? null : typeof(GamesWorkspacePage).GetField("_source", PrivateInstance)?.GetValue(page) as GodotSourceSnapshot;
+        GamesSourceSnapshot? Source() => page is null ? null : typeof(GamesWorkspacePage).GetField("_source", PrivateInstance)?.GetValue(page) as GamesSourceSnapshot;
         void VerifyFixtureSource()
         {
             Require(project is not null, "The fixture source has not been created.");
@@ -133,23 +129,6 @@ internal static class GamesNativeProjectTaskProbe
             foreach (var file in fixtureHashes)
                 Require(HashFile(Path.Combine(project!, file.Key)) == file.Value, "The project task changed fixture source: " + file.Key);
             Require(page is null || !page.HasDirtySource, "The agent introduced an unreviewed Games source draft.");
-        }
-        void AdmitEngineMetadata()
-        {
-            Require(reviewedEdit && editedSourceAccepted && engineValidationEntered && project is not null,
-                "Engine output admission requires the reviewed source transition and actual validation phase.");
-            var current = GamesNativeProjectTaskEditValidation.ProjectFileHashes(project!);
-            foreach (var original in fixtureHashes)
-                Require(current.TryGetValue(original.Key, out var hash) && hash == original.Value,
-                    "The reviewed task or engine changed an unrelated admitted source: " + original.Key);
-            foreach (var entry in current.Where(item => !fixtureHashes.ContainsKey(item.Key)))
-            {
-                Require(entry.Key.StartsWith(".godot/", StringComparison.Ordinal)
-                    || entry.Key.EndsWith(".gd.uid", StringComparison.Ordinal) && fixtureHashes.ContainsKey(entry.Key[..^4]),
-                    "An unexpected authored file appeared during engine validation: " + entry.Key);
-                fixtureHashes.Add(entry.Key, entry.Value);
-            }
-            admittedProjectFileSet = current.Keys.Order(StringComparer.Ordinal).ToArray();
         }
         string[] ProjectFileSet()
         {
@@ -280,18 +259,6 @@ internal static class GamesNativeProjectTaskProbe
 
         try
         {
-            if (reviewedEdit)
-            {
-                // This is an isolated qualification process. Keep its engine caches
-                // private; neither the owner's profile nor provider configuration is changed.
-                foreach (var key in new[] { "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME" })
-                {
-                    previousEngineEnvironment[key] = Environment.GetEnvironmentVariable(key);
-                    Environment.SetEnvironmentVariable(key, Directory.CreateDirectory(Path.Combine(root, key.ToLowerInvariant())).FullName);
-                }
-                previousEngineEnvironment["LIBGL_ALWAYS_SOFTWARE"] = Environment.GetEnvironmentVariable("LIBGL_ALWAYS_SOFTWARE");
-                Environment.SetEnvironmentVariable("LIBGL_ALWAYS_SOFTWARE", "1");
-            }
             composition = new(Path.Combine(root, "profile"));
             await composition.StartAsync(token);
             await composition.ConfigureNewFilesAsync(Path.Combine(root, "files"), token);
@@ -299,28 +266,18 @@ internal static class GamesNativeProjectTaskProbe
                 .ResolveAppDirectoryAsync("write", token) ?? throw new InvalidOperationException("The actual Files write destination is unavailable.");
             Require(Path.GetFullPath(directory).StartsWith(Path.Combine(root, "files") + Path.DirectorySeparatorChar, StringComparison.Ordinal),
                 "The actual Files destination escaped the disposable store.");
-            project = Path.Combine(directory, "GamesAgentFixture");
-            Directory.CreateDirectory(project);
+            var created = await new GamesCanonicalProjectStore().CreateAsync(directory, FixtureTitle, "3d",
+                GameEngineFoundation.PinnedUe6Revision, token);
+            project = Path.Combine(directory, FixtureTitle);
+            var address = GamesCodeDocumentRoute.For(project, SourceName);
             var seeds = new Dictionary<string, string>
             {
-                ["project.godot"] = "config_version=5\n\n[application]\nconfig/name=\"" + FixtureTitle + "\"\n",
-                [SourceName] = "extends Node2D\n\n# Disposable qualification source, never assessed coursework.\n" +
-                    "const QUALIFICATION_TOKEN: String = \"" + literal + "\"\n\nfunc greeting() -> String:\n    return QUALIFICATION_TOKEN\n",
-                ["untouched.gd"] = "extends Node\n# This unrelated source must retain its exact bytes.\n"
+                [SourceName] = "public class Logic\n{\n" +
+                    "    public const string QUALIFICATION_TOKEN = \"" + literal + "\";\n" +
+                    (reviewedEdit ? "    public const string EDIT_TARGET = \"" + editBefore + "\";\n" : "") +
+                    "    public string Greeting() => QUALIFICATION_TOKEN;\n}\n",
+                ["scripts/Untouched.cs"] = "// This unrelated source must retain its exact bytes.\n"
             };
-            if (reviewedEdit)
-            {
-                seeds["project.godot"] += "\n[display]\nwindow/size/viewport_width=640\nwindow/size/viewport_height=360\n\n[rendering]\nrenderer/rendering_method=\"gl_compatibility\"\n";
-                seeds[SourceName] = "extends Node2D\n\n# Disposable qualification source, never assessed coursework.\n" +
-                    "const QUALIFICATION_TOKEN: String = \"" + literal + "\"\n" +
-                    "const EDIT_TARGET: String = \"" + editBefore + "\"\n\n" +
-                    "func _ready() -> void:\n    print(\"GAMES_REVIEWED_AGENT_EDIT:\" + EDIT_TARGET)\n\n" +
-                    "func greeting() -> String:\n    return QUALIFICATION_TOKEN\n";
-                seeds["level.tscn"] = "[gd_scene load_steps=2 format=3]\n\n[ext_resource type=\"Script\" path=\"res://main.gd\" id=\"1_main\"]\n\n" +
-                    "[node name=\"World\" type=\"Node2D\"]\nscript = ExtResource(\"1_main\")\n\n" +
-                    "[node name=\"Blue\" type=\"ColorRect\" parent=\".\"]\noffset_right = 640.0\noffset_bottom = 360.0\ncolor = Color(0.14, 0.35, 0.57, 1)\n\n" +
-                    "[node name=\"Warm\" type=\"ColorRect\" parent=\".\"]\noffset_left = 40.0\noffset_top = 40.0\noffset_right = 280.0\noffset_bottom = 200.0\ncolor = Color(0.9, 0.65, 0.16, 1)\n";
-            }
             foreach (var item in seeds)
             {
                 var path = Path.Combine(project, item.Key);
@@ -330,21 +287,20 @@ internal static class GamesNativeProjectTaskProbe
             }
             if (options.ProviderId is not null && options.Endpoint is not null)
                 await composition.ConfigureLocalMetadataAsync(options.ProviderId, options.Endpoint, token);
-            if (reviewedEdit)
+            // Admit only the newly created project to this disposable profile.
+            var preferenceDirectory = Directory.CreateDirectory(Path.Combine(composition.AppPaths.DataDirectory, "Games")).FullName;
+            var profileHash = HashText(composition.Actor!.ProfileId);
+            await using (var preferences = new FileStream(Path.Combine(preferenceDirectory, "workspace-" + profileHash + ".json"),
+                FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                // Configure only the fresh fixture's existing Games preference file,
-                // before the production page reads it. No source or permission is seeded.
-                var preferenceDirectory = Directory.CreateDirectory(Path.Combine(composition.AppPaths.DataDirectory, "Games")).FullName;
-                var profileHash = HashText(composition.Actor!.ProfileId);
-                await using var preferences = new FileStream(Path.Combine(preferenceDirectory, "workspace-" + profileHash + ".json"),
-                    FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                await preferences.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(new { Schema = 1, Executable = godotExecutable }), token);
+                await JsonSerializer.SerializeAsync(preferences, new { Schema = 1, CanonicalProjects = new[] { project } },
+                    cancellationToken: token);
                 await preferences.FlushAsync(token);
-                editProbe = new(composition, input, root, appLifetime.Token, hostLifetime.Token);
             }
+            if (reviewedEdit) editProbe = new(composition, input, root, appLifetime.Token, hostLifetime.Token);
             var factory = GamesBrowseAppContentFactory.BindOriginalSameProcess(composition.Provider, composition.Home,
                 appLifetime.Token, hostLifetime.Token, navigate: editProbe is null ? null : editProbe.QueueNavigation);
-            session = factory.CreateSession(new(Guid.NewGuid(), AppContentAddress.Parse("9to1://games"),
+            session = factory.CreateSession(new(Guid.NewGuid(), address,
                 composition.Actor!.ProfileId, BrowserTabPrivacy.Standard)) as GamesBrowseAppContentSession
                 ?? throw new InvalidOperationException("The production Games factory did not retain its native session.");
             await session.InitializeAsync(token);
@@ -352,17 +308,10 @@ internal static class GamesNativeProjectTaskProbe
                 ?? throw new InvalidOperationException("The actual admitted Games page was not published.");
             window = new() { Title = "9to1 Games — isolated project-agent qualification", Content = page, Width = 1180, Height = 900 };
             window.Show(); await SettleAsync(window, token); await input.VerifyWindowAsync(window, token);
-            // Fixture selection only; no fake page authorizer, source snapshot or task
-            // session is injected. All agent controls below use the actual native UI.
-            await page.OpenProjectAsync(project, token);
-            await ClickAsync("development", () => page.GetVisualDescendants().Any(control => control is ListBox { Name: "games-files" }));
-            var fileList = Control<ListBox>("files");
-            var sourceRow = fileList.Items.Cast<object>().Single(item => item.ToString()?.Contains(SourceName, StringComparison.Ordinal) == true);
-            await input.ChooseAsync(window, fileList, sourceRow, token);
-            await ClickAsync("open-file", () => Source()?.RelativePath == SourceName);
             Require(Source()?.Sha256 == fixtureHashes[SourceName] && Control<TextBox>("source").Text == seeds[SourceName],
                 "Games did not open the exact saved disposable script.");
             Require(Tasks() is GamesOriginalProjectTaskSession, "The page is not bound to the original production task borrower.");
+            await ClickAsync("source-task", () => Control<Button>("agent-bind").IsEffectivelyVisible);
             await ClickAsync("agent-bind", () => Tasks().State.BoundRoot == project && Tasks().State.CanSubmit, binding: true);
             bound = true;
             admittedProjectFileSet = ProjectFileSet();
@@ -406,8 +355,8 @@ internal static class GamesNativeProjectTaskProbe
                             && attempt.Candidate.ModelId == chosenModel.Name && !attempt.Candidate.UsesCloud
                             && attempt.State == TaskRunAttemptState.Completed),
                         "The reviewed edit did not complete on the exact selected local model.");
-                    var expectedSource = seeds[SourceName].Replace("const EDIT_TARGET: String = \"" + editBefore + "\"",
-                        "const EDIT_TARGET: String = \"" + editAfter + "\"", StringComparison.Ordinal);
+                    var expectedSource = seeds[SourceName].Replace("const string EDIT_TARGET = \"" + editBefore + "\"",
+                        "const string EDIT_TARGET = \"" + editAfter + "\"", StringComparison.Ordinal);
                     reviewedEditSourceSha256 = HashText(expectedSource);
                     Require(File.ReadAllText(Path.Combine(project, SourceName)) == expectedSource
                         && HashFile(Path.Combine(project, SourceName)) == reviewedEditSourceSha256,
@@ -420,17 +369,16 @@ internal static class GamesNativeProjectTaskProbe
                     fixtureHashes[SourceName] = reviewedEditSourceSha256; // Only this explicit baseline transition is admitted.
                     editedSourceAccepted = true;
                     await editProbe.CloseAsync();
-                    Require(editProbe.CanRetireOriginalViews, "The original Task review views did not settle before runtime validation.");
-                    engineValidationEntered = true;
+                    Require(editProbe.CanRetireOriginalViews, "The original Task review views did not settle before checking the saved project.");
                     editValidation = await GamesNativeProjectTaskEditValidation.RunAsync(new(page, window, input, project,
-                        expectedSource, "GAMES_REVIEWED_AGENT_EDIT:" + editAfter, godotExecutable!, root, originalFiles,
+                        created.Id, SourceName, expectedSource, originalFiles,
                         async operationToken =>
                         {
                             Require(!page.HasDirtySource && !page.HasActiveWork, "The actual Games page must settle before reopen.");
                             await session.CloseAndDrainAsync();
                             Require(session.CanRetireOriginalView, "The original Games route did not authorize its native retirement.");
                             window.Content = null; window.Close(); window = null; page = null;
-                            session = factory.CreateSession(new(Guid.NewGuid(), AppContentAddress.Parse("9to1://games"),
+                            session = factory.CreateSession(new(Guid.NewGuid(), address,
                                 composition.Actor!.ProfileId, BrowserTabPrivacy.Standard)) as GamesBrowseAppContentSession
                                 ?? throw new InvalidOperationException("The original factory did not recreate the Games session.");
                             await session.InitializeAsync(operationToken);
@@ -439,13 +387,13 @@ internal static class GamesNativeProjectTaskProbe
                             window = new() { Title = "9to1 Games — reopened reviewed agent edit", Content = page, Width = 1180, Height = 900 };
                             window.Show(); return (page, window);
                         }, token));
-                    AdmitEngineMetadata(); VerifyFixtureSource(); sourcePreserved = true;
+                    VerifyFixtureSource(); sourcePreserved = true;
                 }
                 else
                 {
-                const string instruction = "Review the exact saved main.gd in this disposable qualification project. " +
+                const string instruction = "Review the exact saved scripts/Logic.cs in this disposable qualification project. " +
                     "Read it through the canonical project source tools and report the exact value of QUALIFICATION_TOKEN first. " +
-                    "Then explain its GDScript types and return value in two short paragraphs. " +
+                    "Then explain its C# types and return value in two short paragraphs. " +
                     "Do not change, create or delete files, run commands, browse the web, or alter project settings. " +
                     "Stop when the user requests Stop. This is a source-review qualification, not assessed coursework.";
                 Require(!instruction.Contains(literal, StringComparison.Ordinal), "The source proof must not be present in the user instruction.");
@@ -489,7 +437,7 @@ internal static class GamesNativeProjectTaskProbe
 
                 // A second explicit native request supplies a live cancellation test.
                 // Its Task/Run is distinct from the successfully completed readback.
-                const string stopInstruction = "Explain GDScript static typing and game-state testing in a detailed tutorial of about 3000 words. " +
+                const string stopInstruction = "Explain C# static typing and game-state testing in a detailed tutorial of about 3000 words. " +
                     "Keep replying until the user requests Stop or the tutorial is complete. Do not read additional files, modify source, run commands, " +
                     "browse the web or change project settings. This disposable request tests the exact Stop control.";
                 await WaitAsync(() => Tasks().State.CanSubmit && !page.HasActiveWork,
@@ -613,23 +561,18 @@ internal static class GamesNativeProjectTaskProbe
             if (project is not null)
                 try
                 {
-                    if (engineValidationEntered) AdmitEngineMetadata();
                     if (admittedProjectFileSet is not null)
                         Require(ProjectFileSet().SequenceEqual(admittedProjectFileSet, StringComparer.Ordinal), "The project file set changed during retirement.");
                     foreach (var file in fixtureHashes)
                         Require(HashFile(Path.Combine(project, file.Key)) == file.Value, "A fixture file changed during retirement: " + file.Key);
                 }
                 catch (Exception error) { sourcePreserved = false; cleanup.Add("Final source check: " + error); }
-            if (routeRetired && taskViewsRetired && compositionRetired)
-                foreach (var previous in previousEngineEnvironment)
-                    try { Environment.SetEnvironmentVariable(previous.Key, previous.Value); }
-                    catch (Exception error) { cleanup.Add("Private engine environment restore: " + error); }
             var passed = failure is null && cleanup.Count == 0 && preflight && bound && sourcePreserved
                 && (!productive || catalogue && acknowledged is not null
                     && (reviewedEdit ? editedSourceAccepted && editValidation is { NativePageReopen: true } : productiveRead && stopped));
             var receipt = new
             {
-                Schema = 1, Scenario = reviewedEdit ? "project-agent-edit" : productive ? "project-agent" : "project-agent-preflight", Passed = passed,
+                Schema = 2, RuntimeVerified = false, Scenario = reviewedEdit ? "project-agent-edit" : productive ? "project-agent" : "project-agent-preflight", Passed = passed,
                 StartedAt = started, FinishedAt = DateTimeOffset.UtcNow, ProcessId = Environment.ProcessId,
                 EvidenceRoot = root, ProfileRoot = composition?.AppPaths.DataDirectory, ProjectRoot = project,
                 NativeOriginalHome = composition?.Actor is not null, InstalledApplicationStartup = false,

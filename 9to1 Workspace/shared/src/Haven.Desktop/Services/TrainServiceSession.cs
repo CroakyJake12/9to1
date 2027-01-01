@@ -38,6 +38,13 @@ internal sealed record TrainSetup
 
     public JsonObject ObjectiveRequest()
     {
+        if (!TrainPendingCommand.ValidId(Id))
+            throw new InvalidDataException("Use a valid setup revision.");
+        if (WorkflowId != "" || WorkflowSha256 != "")
+        {
+            if (!TrainPendingCommand.ValidId(WorkflowId) || !IsDigest(WorkflowSha256))
+                throw new InvalidDataException("Choose the exact registered workflow and its revision, or clear both.");
+        }
         Need(Objective, "Describe the training objective.", 8192);
         Need(MentorModel, "Select a mentor model.", 256);
         Need(TargetModel, "Select a training target.", 256);
@@ -50,7 +57,8 @@ internal sealed record TrainSetup
             throw new InvalidDataException("Provide training instructions of at most 8,192 UTF-8 bytes.");
         if (string.Equals(MentorModel, ReviewerModel, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Choose an independent review model distinct from the mentor.");
-        if (DeviceIds.Length is < 1 or > 2 || DeviceIds.Any(string.IsNullOrWhiteSpace) ||
+        if (DeviceIds is not { Length: 1 or 2 } || DeviceIds.Any(id => string.IsNullOrWhiteSpace(id) ||
+            id.Length > 256 || id.Any(char.IsControl) || id != id.Trim()) ||
             DeviceIds.Distinct(StringComparer.Ordinal).Count() != DeviceIds.Length)
             throw new InvalidDataException("Select one or two distinct, discovered devices.");
         if (RamMib is < 256 or > 1048576 || VramMib is < 0 or > 1048576 ||
@@ -64,6 +72,9 @@ internal sealed record TrainSetup
             (StartingKind != "base" && !IsDigest(StartingSha256)) ||
             (StartingKind == "base" && StartingSha256 is not null))
             throw new InvalidDataException("A continuation must name the exact adapter or checkpoint SHA-256.");
+        if (SavedAt.DateTime > DateTime.MaxValue.AddSeconds(-MaxWallSeconds) ||
+            SavedAt.UtcDateTime > DateTime.MaxValue.AddSeconds(-MaxWallSeconds))
+            throw new InvalidDataException("The training deadline is outside the supported range.");
         var deadline = SavedAt.AddSeconds(MaxWallSeconds);
         if (deadline <= DateTimeOffset.UtcNow)
             throw new InvalidDataException("This saved configuration has expired. Save a new revision to extend its deadline.");
@@ -88,7 +99,7 @@ internal sealed record TrainSetup
         };
         if (SeedDataset is { } seed)
         {
-            if (!Path.IsPathFullyQualified(seed.Path) || !IsDigest(seed.Sha256))
+            if (string.IsNullOrWhiteSpace(seed.Path) || !Path.IsPathFullyQualified(seed.Path) || !IsDigest(seed.Sha256))
                 throw new InvalidDataException("Choose an existing dataset and verify its exact bytes.");
             result["seed_dataset"] = seed.ToJson();
         }
@@ -152,6 +163,51 @@ internal sealed record TrainFileReference(string Path, string Sha256)
 
 internal sealed record TrainPendingCommand(string Route, string Body, string Key)
 {
+    // A missing receipt can cause this command to be retried after a restart.
+    // Only rehydrate the operations for which this client has a review flow.
+    internal static bool ValidId(string? value) => value is { Length: > 0 and <= 128 } &&
+        value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
+    internal static bool ValidKey(string? value) => value is { Length: > 0 and <= 128 } &&
+        char.IsAsciiLetterOrDigit(value[0]) && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.' or ':');
+
+    internal void Validate()
+    {
+        if (!ValidKey(Key) || string.IsNullOrWhiteSpace(Route) || string.IsNullOrWhiteSpace(Body))
+            throw new InvalidDataException("Train cannot recover this request identity. Its journal was preserved.");
+        using var document = JsonDocument.Parse(Body, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        var body = document.RootElement;
+        if (body.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("The saved Train request has no valid body.");
+        string? Text(string key) => body.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() : null;
+        var fields = body.GetPropertyCount();
+        // Standalone jobs may also carry the wall-clock deadline reviewed by
+        // Home. Legacy requests have no deadline. Never drop or replay extra fields.
+        bool WithDeadline(int required) => body.TryGetProperty("deadline", out var deadline)
+            ? fields == required + 1 && deadline.ValueKind == JsonValueKind.String && deadline.TryGetDateTimeOffset(out _)
+            : fields == required;
+        var supported = Route.Split('/') switch
+        {
+            ["objectives"] => ValidId(Text("id")) && body.TryGetProperty("training_setup", out var setup) &&
+                setup.ValueKind == JsonValueKind.Object,
+            ["workflows", "register"] => fields == 1 && body.TryGetProperty("manifest", out var manifest) &&
+                manifest.ValueKind == JsonValueKind.Object,
+            ["jobs"] => WithDeadline(2) && ValidId(Text("workflow_id")) && TrainSetup.IsDigest(Text("workflow_sha256")),
+            ["objectives", var id, "start"] => ValidId(id) && fields == 2 &&
+                ValidId(Text("workflow_id")) && TrainSetup.IsDigest(Text("workflow_sha256")),
+            ["objectives", var id, "admit"] => ValidId(id) && fields == 2 &&
+                ValidId(Text("ticket_id")) && TrainSetup.IsDigest(Text("ticket_sha256")),
+            ["jobs", var id, "resume"] => WithDeadline(1) && ValidId(id) && TrainSetup.IsDigest(Text("checkpoint_sha256")),
+            ["cycles", var id, "start" or "pause" or "resume" or "retry-gate" or "cancel"] => ValidId(id) && fields == 0,
+            ["jobs", var id, "pause" or "cancel"] => ValidId(id) && fields == 0,
+            ["objectives", var id, "cancel"] => ValidId(id) && fields == 0,
+            _ => false
+        };
+        if (!supported)
+            throw new InvalidDataException("The saved Train command is unsupported or incomplete. Its journal was preserved.");
+    }
+
     internal bool IsWorkflowAction => Route is "workflows/register" or "jobs" ||
         Route.StartsWith("jobs/", StringComparison.Ordinal) && Route.EndsWith("/resume", StringComparison.Ordinal);
 }
@@ -165,9 +221,10 @@ internal sealed record TrainPendingCancellation(TrainPendingCommand Command,
 {
     internal void Validate()
     {
+        Command?.Validate();
         if (SelectedKind is not ("objectives" or "jobs" or "cycles") ||
             OwnerKind is not ("objectives" or "jobs" or "cycles") ||
-            !ValidId(SelectedId) || !ValidId(OwnerId) || Command is null ||
+            !TrainPendingCommand.ValidId(SelectedId) || !TrainPendingCommand.ValidId(OwnerId) || Command is null ||
             Command.Route != OwnerKind + "/" + OwnerId + "/cancel" || Command.Body != "{}" ||
             string.IsNullOrWhiteSpace(Command.Key) || Command.Key.Length > 128 ||
             (SelectedKind != "jobs" && (SelectedKind != OwnerKind || SelectedId != OwnerId)) ||
@@ -176,8 +233,6 @@ internal sealed record TrainPendingCancellation(TrainPendingCommand Command,
             throw new InvalidDataException("Saved cancellation does not bind an exact supported owner. Its journal was preserved.");
     }
 
-    private static bool ValidId(string? value) => value is { Length: > 0 and <= 128 } &&
-        value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 }
 
 internal sealed record TrainStopFence(string PendingKey, string CancellationKey);
@@ -186,6 +241,11 @@ internal sealed record TrainWorkspaceState
     public int Schema { get; init; } = 2;
     public long Revision { get; init; }
     public TrainSetup? Setup { get; init; }
+    // Keep rejected/uncertain inputs for repair. Only a completed owner receipt
+    // can promote that local draft to an acknowledged setup, even after restart.
+    public string? ConfirmedSetupId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public TrainSetup? ConfirmedSetup => ConfirmedSetupId is not null && Setup?.Id == ConfirmedSetupId ? Setup : null;
     public string SelectedKind { get; init; } = "objectives";
     public string SelectedId { get; init; } = "";
     public TrainPendingCommand? Pending { get; init; }
@@ -202,26 +262,56 @@ internal sealed class TrainWorkspaceStore(IAppPaths paths)
     // know only schema 1 must refuse instead of dropping the cancellation fence.
     private readonly string _path = Path.Combine(paths.DataDirectory, "Train", "workspace-v1.json");
 
+    private const int MaximumJournalBytes = 2 * 1024 * 1024;
+    private static readonly JsonSerializerOptions JournalOptions = new()
+    {
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+    };
+
+    private static void Validate(TrainWorkspaceState state)
+    {
+        if (state.Schema is not (1 or 2) || state.Revision < 0 ||
+            state.SelectedKind is not ("objectives" or "jobs" or "cycles") ||
+            state.SelectedId != "" && !TrainPendingCommand.ValidId(state.SelectedId))
+            throw new InvalidDataException("Saved Train state uses an unsupported schema or selection. Its original file was preserved.");
+        if (state.Schema == 1 && (state.PendingCancellation is not null ||
+            state.LastCancellationReceipt is not null || state.StopFence is not null))
+            throw new InvalidDataException("Schema 1 cannot carry cancellation intervention metadata. Its original file was preserved.");
+        if (state.ConfirmedSetupId is { } confirmed &&
+            (!TrainPendingCommand.ValidId(confirmed) || state.Setup?.Id != confirmed || state.Pending?.Route == "objectives"))
+            throw new InvalidDataException("Saved Train confirmation does not match the setup. Its original file was preserved.");
+        state.Pending?.Validate();
+        state.PendingCancellation?.Validate();
+        if (state.PendingCancellation is not null && state.Pending is not null && state.StopFence is null)
+            throw new InvalidDataException("The uncertain command is missing its cancellation fence. Its journal was preserved.");
+        if (state.StopFence is { } fence &&
+            (state.Pending is null || state.Pending.Key != fence.PendingKey ||
+             !TrainPendingCommand.ValidKey(fence.CancellationKey) || fence.CancellationKey == fence.PendingKey ||
+             state.PendingCancellation is { } cancellation && cancellation.Command.Key != fence.CancellationKey))
+            throw new InvalidDataException("The retained cancellation fence does not match its commands. The original file was preserved.");
+    }
+
     internal async Task<TrainWorkspaceState> ReadAsync(CancellationToken token)
     {
-        if (!File.Exists(_path)) return new();
         return await Task.Run(async () =>
         {
             RejectLinks();
-            var info = new FileInfo(_path);
-            if (info.Length > 2097152) throw new InvalidDataException("Saved Train state exceeds its supported size. The original file was preserved.");
-            var text = await File.ReadAllTextAsync(_path, token).ConfigureAwait(false);
-            var state = JsonSerializer.Deserialize<TrainWorkspaceState>(text)
+            if (!File.Exists(_path)) return new TrainWorkspaceState();
+            await using var stream = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                16384, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (stream.Length > MaximumJournalBytes)
+                throw new InvalidDataException("Saved Train state exceeds its supported size. The original file was preserved.");
+            var bytes = new byte[(int)stream.Length];
+            await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
+            if (stream.ReadByte() >= 0) throw new IOException("The Train journal changed during reading.");
+            using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("Schema", out _) || !document.RootElement.TryGetProperty("Revision", out _))
+                throw new InvalidDataException("The Train journal has no saved schema or revision. Its original file was preserved.");
+            var state = document.Deserialize<TrainWorkspaceState>(JournalOptions)
                 ?? throw new InvalidDataException("Saved Train state is empty. The original file was preserved.");
-            if (state.Schema is not (1 or 2) || state.Revision < 0 || state.SelectedKind is not ("objectives" or "jobs" or "cycles"))
-                throw new InvalidDataException("Saved Train state uses an unsupported schema. The original file was preserved.");
-            if (state.Schema == 1 && (state.PendingCancellation is not null ||
-                state.LastCancellationReceipt is not null || state.StopFence is not null))
-                throw new InvalidDataException("Schema 1 cannot carry cancellation intervention metadata. Its original file was preserved.");
-            state.PendingCancellation?.Validate();
-            if (state.StopFence is { } fence &&
-                (state.Pending?.Key != fence.PendingKey || string.IsNullOrWhiteSpace(fence.CancellationKey)))
-                throw new InvalidDataException("The retained cancellation fence does not match its uncertain command. The original file was preserved.");
+            Validate(state);
             return state;
         }, token).ConfigureAwait(false);
     }
@@ -231,6 +321,7 @@ internal sealed class TrainWorkspaceStore(IAppPaths paths)
         return await Task.Run(async () =>
         {
             RejectLinks();
+            Validate(state);
             var directory = Path.GetDirectoryName(_path)!;
             var existed = Directory.Exists(directory);
             Directory.CreateDirectory(directory);
@@ -255,7 +346,9 @@ internal sealed class TrainWorkspaceStore(IAppPaths paths)
             // Legacy schema-1 state is upgraded in the same atomic publication;
             // its original pending body/key, selection and revision are retained.
             var next = state with { Schema = 2, Revision = checked(state.Revision + 1) };
-            var text = JsonSerializer.Serialize(next);
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(next, JournalOptions);
+            if (bytes.Length > MaximumJournalBytes)
+                throw new InvalidDataException("This change would exceed the Train journal limit. The saved state is intact.");
             var temporary = Path.Combine(directory, ".workspace-" + Guid.NewGuid().ToString("N") + ".tmp");
             try
             {
@@ -264,7 +357,6 @@ internal sealed class TrainWorkspaceStore(IAppPaths paths)
                 {
                     if (!OperatingSystem.IsWindows())
                         File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                    var bytes = Encoding.UTF8.GetBytes(text);
                     await stream.WriteAsync(bytes, token).ConfigureAwait(false);
                     await stream.FlushAsync(token).ConfigureAwait(false);
                     stream.Flush(flushToDisk: true);
@@ -334,7 +426,7 @@ internal sealed class TrainServiceSession(DulcheLocalClient client, TrainWorkspa
             var command = new TrainPendingCommand("objectives", body, "train-" + Guid.NewGuid().ToString("N"));
             await PublishAsync(_state with
             {
-                Setup = setup, SelectedKind = "objectives", SelectedId = setup.Id, Pending = command
+                Setup = setup, ConfirmedSetupId = null, SelectedKind = "objectives", SelectedId = setup.Id, Pending = command
             }, token).ConfigureAwait(false);
             return await DispatchAsync(command, token).ConfigureAwait(false);
         }
@@ -482,15 +574,20 @@ internal sealed class TrainServiceSession(DulcheLocalClient client, TrainWorkspa
 
     private async Task<JsonNode> AcceptAsync(JsonNode response, CancellationToken token, bool cancellation = false)
     {
-        var receipt = response["request"] ?? response;
+        if (response is not JsonObject envelope || (envelope["request"] ?? response) is not JsonObject receipt)
+            throw new IOException("The training receipt is incomplete. The request remains pending.");
         var pending = (cancellation ? _state.PendingCancellation?.Command : _state.Pending)
             ?? throw new IOException("No matching pending Train command is retained.");
         var expectedId = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(pending.Key)));
-        if (TrainJson.Text(receipt, "id") != expectedId || receipt["route"] is not JsonArray route ||
-            !route.Select(x => x?.ToString()).SequenceEqual(pending.Route.Split('/')))
+        if (receipt["id"] is not JsonValue id || !id.TryGetValue<string>(out var receiptId) || receiptId != expectedId ||
+            receipt["route"] is not JsonArray route ||
+            !route.Select(x => x is JsonValue item && item.TryGetValue<string>(out var name) ? name : null)
+                .SequenceEqual(pending.Route.Split('/')))
             throw new IOException("The training receipt does not match the saved command identity and route. Its pending request was preserved.");
         var phase = TrainJson.Text(receipt, "state");
-        if (phase is not ("completed" or "failed") || TrainJson.True(receipt, "outcome_unknown"))
+        if (phase is not ("completed" or "failed") ||
+            receipt["outcome_unknown"] is not JsonValue outcome || !outcome.TryGetValue<bool>(out var unknown) ||
+            unknown || phase == "completed" && receipt["result"] is not JsonObject)
             throw new IOException("The training owner has not confirmed the command outcome. The saved command remains pending.");
         var result = receipt["result"];
         // The owner retains full events/artifacts. Keep only the command receipt's
@@ -506,10 +603,20 @@ internal sealed class TrainServiceSession(DulcheLocalClient client, TrainWorkspa
         var next = cancellation
             ? _state with { PendingCancellation = null, LastCancellationReceipt = retained.ToJsonString() }
             : _state with { Pending = null, LastReceipt = retained.ToJsonString(), StopFence = null };
+        if (!cancellation && phase == "completed" && pending.Route == "objectives")
+        {
+            var objective = _state.Setup?.Id;
+            if (!TrainPendingCommand.ValidId(objective) || TrainJson.Text(JsonNode.Parse(pending.Body), "id") != objective ||
+                result?["id"] is not JsonValue owner || !owner.TryGetValue<string>(out var savedId) || savedId != objective ||
+                result["state"] is not JsonValue status || !status.TryGetValue<string>(out var savedState) ||
+                string.IsNullOrWhiteSpace(savedState))
+                throw new IOException("The training owner did not confirm this setup revision. Its command remains pending.");
+            next = next with { ConfirmedSetupId = savedId };
+        }
         if (!cancellation && phase == "completed" && pending.IsWorkflowAction && pending.Route != "workflows/register")
         {
-            var issued = TrainJson.Text(result, "id");
-            if (issued.Length != 32 || !issued.All(char.IsAsciiHexDigit))
+            if (result?["id"] is not JsonValue child || !child.TryGetValue<string>(out var issued) ||
+                issued.Length != 32 || !issued.All(char.IsAsciiHexDigitLower))
                 throw new IOException("The training attempt has no valid identity. Its command remains pending.");
             // Clear the acknowledgement and adopt the issued child in ONE durable
             // publication, including when reconciliation follows a page/process crash.

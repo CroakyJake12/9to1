@@ -14,37 +14,63 @@ public static class DataSqlSafety
 
     public static DataSqlSafetyResult Analyze(string? sql)
     {
-        var cleaned = StripComments(sql ?? string.Empty).Trim();
-        if (cleaned.Length == 0) return new(DataSqlRisk.Unknown, false, "Enter a SQL query to analyse it.");
-        var statements = cleaned.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-        if (statements.Length > 1) return new(DataSqlRisk.MultipleStatements, false, "Multiple SQL statements require separate review before execution.");
-        var first = FirstToken(statements[0]);
-        if (first is "SELECT" or "EXPLAIN") return new(DataSqlRisk.ReadOnly, true, "Read-only query.");
-        if (first == "WITH") return new(DataSqlRisk.Unknown, false, "Common-table expressions are not executed by the first Data slice because WITH can prefix mutating statements.");
+        if (string.IsNullOrWhiteSpace(sql))
+            return new(DataSqlRisk.Unknown, false, "Enter a SQL query to analyse it.");
+        if (sql.Contains('\0'))
+            return new(DataSqlRisk.Unknown, false, "Remove the null character before running this query.");
+        // SQLite treats quoted identifiers, literals and comments as distinct
+        // tokens. Punctuation inside a quoted token is never a statement break.
+        var prefix = new List<string>(4);
+        var ended = false;
+        for (var i = 0; i < sql.Length;)
+        {
+            var c = sql[i];
+            if (char.IsWhiteSpace(c)) { i++; continue; }
+            if (i + 1 < sql.Length && c == '-' && sql[i + 1] == '-')
+            {
+                var next = sql.IndexOf('\n', i + 2);
+                if (next < 0) break;
+                i = next + 1;
+                continue;
+            }
+            if (i + 1 < sql.Length && c == '/' && sql[i + 1] == '*')
+            {
+                var next = sql.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                if (next < 0) return new(DataSqlRisk.Unknown, false, "Close the SQL comment before running this query.");
+                i = next + 2;
+                continue;
+            }
+            if (c == ';') { ended |= prefix.Count != 0; i++; continue; }
+            if (ended) return new(DataSqlRisk.MultipleStatements, false, "Run one read-only SQL statement at a time.");
+            if (c is '\'' or '"' or '`' or '[')
+            {
+                var terminator = c == '[' ? ']' : c;
+                var closed = false;
+                while (++i < sql.Length)
+                {
+                    if (sql[i] != terminator) continue;
+                    if (c != '[' && i + 1 < sql.Length && sql[i + 1] == terminator) { i++; continue; }
+                    closed = true;
+                    i++;
+                    break;
+                }
+                if (!closed) return new(DataSqlRisk.Unknown, false, "Close the quoted SQL text or name before running this query.");
+                if (prefix.Count < 4) prefix.Add(string.Empty);
+                continue;
+            }
+            var start = i++;
+            if (char.IsLetter(c))
+                while (i < sql.Length && (char.IsLetterOrDigit(sql[i]) || sql[i] is '_' or '$')) i++;
+            if (prefix.Count < 4) prefix.Add(sql[start..i].ToUpperInvariant());
+        }
+
+        var first = prefix.FirstOrDefault() ?? string.Empty;
+        if (first == "SELECT" || prefix is ["EXPLAIN", "SELECT", ..] or ["EXPLAIN", "QUERY", "PLAN", "SELECT"])
+            return new(DataSqlRisk.ReadOnly, true, "Read-only query.");
+        if (first == "WITH") return new(DataSqlRisk.Unknown, false, "Use a single SELECT for a read-only preview.");
         if (DestructiveTokens.Contains(first, StringComparer.OrdinalIgnoreCase)) return new(DataSqlRisk.Destructive, false, $"{first} can remove or materially alter data. Review it before any future execution.");
         if (MutatingTokens.Contains(first, StringComparer.OrdinalIgnoreCase)) return new(DataSqlRisk.Mutating, false, $"{first} changes database state. Review it before any future execution.");
         return new(DataSqlRisk.Unknown, false, "9to1 could not classify this query as read-only. Treat it as potentially mutating.");
-    }
-
-    private static string FirstToken(string sql)
-    {
-        var index = 0; while (index < sql.Length && !char.IsLetter(sql[index])) index++; var start = index; while (index < sql.Length && (char.IsLetter(sql[index]) || sql[index] == '_')) index++;
-        return start == index ? string.Empty : sql[start..index].ToUpperInvariant();
-    }
-
-    private static string StripComments(string sql)
-    {
-        var builder = new StringBuilder(sql.Length); var inBlock = false; var inLine = false;
-        for (var i = 0; i < sql.Length; i++)
-        {
-            if (!inBlock && !inLine && i + 1 < sql.Length && sql[i] == '/' && sql[i + 1] == '*') { inBlock = true; i++; continue; }
-            if (inBlock && i + 1 < sql.Length && sql[i] == '*' && sql[i + 1] == '/') { inBlock = false; i++; builder.Append(' '); continue; }
-            if (!inBlock && !inLine && i + 1 < sql.Length && sql[i] == '-' && sql[i + 1] == '-') { inLine = true; i++; continue; }
-            if (!inBlock && !inLine && sql[i] == '#') { inLine = true; continue; }
-            if (inLine && (sql[i] == '\r' || sql[i] == '\n')) { inLine = false; builder.Append(' '); continue; }
-            if (!inBlock && !inLine) builder.Append(sql[i]);
-        }
-        return builder.ToString();
     }
 }
 
