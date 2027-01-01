@@ -9806,20 +9806,15 @@ public sealed class VerificationRunner
         Expect(created.PanelsLayout == "beside" && created.ActivePanelPosition == "left" &&
                created.RetainedPanelPosition == "right" &&
                created.ActivePanelTitle == "Active context & candidate" &&
-               created.ActiveContextRows.Count == 6 &&
+               created.ActiveContextRows.Count == 7 &&
                created.ActiveContextRows.Select(row => row.Label).SequenceEqual(
-                   ["Current cycle strategy", "Active context revision", "Candidate revision",
+                   ["Next response", "Current cycle strategy", "Active context revision", "Candidate revision",
                     "Candidate state", "Source cut", "Audit receipt"], StringComparer.Ordinal) &&
-               created.ActiveContextRows[0].Value == "Cumulative" &&
-               created.ActiveContextRows[1].Value == "ctx-r5" &&
-               created.ActiveContextRows[2].Value == "candidate-r7" &&
-               created.ActiveContextRows[3].Value == "ready" &&
-               created.ActiveContextRows[4].Value == "cut-9" &&
-               created.ActiveContextRows[5].Value == "Missing" &&
+               created.ActiveContextRows.Select(row => row.Value).SequenceEqual(
+                   ["Cumulative", "Cumulative", "ctx-r5", "candidate-r7", "ready", "cut-9", "Missing"], StringComparer.Ordinal) &&
                created.AuditReceipt is null && !created.AuditStale &&
                !created.BoundarySwitchCompleted && !created.FutureContextInvalidated &&
-               created.CandidateStatusExplanation.Contains("missing", StringComparison.OrdinalIgnoreCase) &&
-               created.CandidateStatusExplanation.Contains("boundary switch", StringComparison.OrdinalIgnoreCase) &&
+               created.CandidateStatusExplanation == "No audit receipt was recorded. The original context is still in use." &&
                created.CurrentCycleStrategy == "Cumulative" &&
                created.FuturePolicyStrategy == "Cumulative" &&
                created.DraftStrategy == "Cumulative" &&
@@ -9872,9 +9867,10 @@ public sealed class VerificationRunner
                !saved.PendingStrategyChange && !saved.SaveAvailable &&
                !saved.Strategy.SaveForNextResponse.Enabled &&
                saved.AuditReceipt is null && !saved.BoundarySwitchCompleted &&
-               saved.CandidateStatusExplanation.Contains("missing", StringComparison.OrdinalIgnoreCase) &&
-               (saved.Message ?? string.Empty).Contains("future policy changes", StringComparison.OrdinalIgnoreCase) &&
-               (saved.Message ?? string.Empty).Contains("current cycle retains", StringComparison.OrdinalIgnoreCase),
+               saved.ActiveContextRows[0].Value == "Summary" && saved.ActiveContextRows[1].Value == "Cumulative" &&
+               saved.ActiveContextRows[6].Value == "Missing" &&
+               saved.CandidateStatusExplanation == "No audit receipt was recorded. The original context is still in use." &&
+               saved.Message == "Saved Summary for the next response. Any response in progress keeps its original strategy.",
             "saving future policy did not retain the current cycle strategy, update the policy revision or keep an absent audit from completing the boundary switch");
 
         var reopened = await rt.ContextCompactions.OpenAsync("conv-compaction", owner).ConfigureAwait(false);
@@ -9888,7 +9884,7 @@ public sealed class VerificationRunner
         var staleAudit = await rt.ContextCompactions.RecordAuditAsync("conv-compaction", "audit-500", true, owner).ConfigureAwait(false);
         Expect(staleAudit.AuditReceipt == "audit-500" && staleAudit.AuditStale &&
                !staleAudit.BoundarySwitchCompleted &&
-               staleAudit.ActiveContextRows[5].Value == "audit-500" &&
+               staleAudit.ActiveContextRows[6].Value == "audit-500" &&
                staleAudit.CandidateStatusExplanation.Contains("stale", StringComparison.OrdinalIgnoreCase) &&
                staleAudit.CandidateStatusExplanation.Contains("not completed", StringComparison.OrdinalIgnoreCase),
             "a stale audit receipt was presented as a completed boundary switch");
@@ -13823,7 +13819,7 @@ public sealed class VerificationRunner
                frame.ProjectRevision == "project-r7" &&
                frame.InspectedCandidateId is null && frame.CurrentCandidateId is null &&
                frame.Candidates.Count == 0 &&
-               frame.Message.Contains("beside the selected asset", StringComparison.OrdinalIgnoreCase),
+               frame.Message == "Frame saved the brief with its source assets, output type and constraints.",
             "Frame Create brief did not place the conversation beside the selected asset or retain source assets/output type/constraints");
 
         foreach (var entry in new[]
@@ -19330,31 +19326,39 @@ public sealed class VerificationRunner
         var defaultsPage = await rt.PermissionsTrust.OpenPermissionsPageAsync(new PermissionsPageRequest(
             null, "Approval defaults"), owner).ConfigureAwait(false);
         Expect(defaultsPage.ActiveTab == "Approval defaults" && defaultsPage.ApprovalDefaultsTabSelected &&
-               defaultsPage.ApprovalDefaults.Count == 3 &&
+               defaultsPage.ApprovalDefaults.Count == 6 &&
                defaultsPage.ApprovalDefaults.Select(item => item.Label).SequenceEqual(
-                   ["Ask for approval", "Approve for me", "Run automatically"], StringComparer.Ordinal) &&
+                   ["Block All Actions", "Always Ask", "Allow Basic Commands", "Auto-Review", "Trusted Access", "Allow All Actions"],
+                   StringComparer.Ordinal) &&
                defaultsPage.ApprovalDefaults.All(item => item.HasCheckMark == item.Selected &&
                    item.CannotWidenFileAppInternetDeviceOrSandboxAuthority &&
                    item.ConversationNarrowingAndProtectedActionReviewRemainGovernedByS4 &&
                    !string.IsNullOrWhiteSpace(item.Explanation) && !string.IsNullOrWhiteSpace(item.Scope)) &&
-               defaultsPage.ApprovalDefaults.Single(item => item.Selected).Label == "Ask for approval" &&
-               defaultsPage.ApprovalDefaults.Single(item => item.Label == "Ask for approval").RequiresExplicitApproval,
-            "Approval defaults did not expose Ask for approval/Approve for me/Run automatically with selected check mark, explanation, scope and no authority widening");
+               defaultsPage.ApprovalDefaults.Single(item => item.Selected).Label == "Always Ask" &&
+               defaultsPage.ApprovalDefaults.Single(item => item.Label == "Always Ask").RequiresExplicitApproval,
+            "Guardian must show all six choices with Always Ask selected, an explanation, scope and protected-action limits");
+        var beforeDefault = await rt.Permissions.ListGrantsAsync(caller.Principal.PrincipalId, null, owner)
+            .ConfigureAwait(false);
         var selectedDefault = await rt.PermissionsTrust.SelectApprovalDefaultAsync(
-            new PermissionsApprovalDefaultSelectRequest("Approve for me"), owner).ConfigureAwait(false);
+            new PermissionsApprovalDefaultSelectRequest("Allow Basic Commands"), owner).ConfigureAwait(false);
+        var afterDefault = await rt.Permissions.ListGrantsAsync(caller.Principal.PrincipalId, null, owner)
+            .ConfigureAwait(false);
         Expect(selectedDefault.ActiveTab == "Approval defaults" &&
                selectedDefault.ApprovalDefaults.Single(item => item.Selected) is
                {
-                   Label: "Approve for me",
+                   Label: "Allow Basic Commands",
                    HasCheckMark: true,
-                   RequiresExplicitApproval: false
+                   RequiresExplicitApproval: false,
+                   CannotWidenFileAppInternetDeviceOrSandboxAuthority: true,
+                   ConversationNarrowingAndProtectedActionReviewRemainGovernedByS4: true
                } &&
-               selectedDefault.ApprovalDefaults.Single(item => item.Label == "Ask for approval").Selected == false &&
-               selectedDefault.ApprovalDefaults.Single(item => item.Label == "Approve for me")
-                   .Explanation.Contains("low-risk", StringComparison.OrdinalIgnoreCase) &&
-               selectedDefault.Message.Contains("cannot widen file, app, internet, device or sandbox authority", StringComparison.Ordinal) &&
-               selectedDefault.Message.Contains("conversation narrowing plus protected-action review", StringComparison.Ordinal),
-            "Selecting Approve for me did not move the check mark, explanation and scope or preserve conversation/protected-action review limits");
+               selectedDefault.ApprovalDefaults.Single(item => item.Label == "Always Ask").Selected == false &&
+               selectedDefault.ApprovalDefaults.Single(item => item.Label == "Allow Basic Commands")
+                   .Explanation == "Allow reads and isolated work. Ask before changes and device commands." &&
+               selectedDefault.Message.Contains("Existing chat choices and protected actions keep their own restrictions.",
+                   StringComparison.Ordinal) &&
+               System.Text.Json.JsonSerializer.Serialize(beforeDefault) == System.Text.Json.JsonSerializer.Serialize(afterDefault),
+            "Selecting Allow Basic Commands must preserve existing grants, conversation restrictions and protected-action review");
         await ExpectV10Async(
             () => rt.PermissionsTrust.SelectApprovalDefaultAsync(
                 new PermissionsApprovalDefaultSelectRequest("Always allow everything"), owner),
@@ -47682,6 +47686,10 @@ public sealed class VerificationRunner
             await rt.DecksRating.ApplyAsync(request, owner).ConfigureAwait(false);
 
         var all = await RatingAsync(new DecksRatingRequest("Rate",
+            TopicId: "topic-cells",
+            TopicMapping: "Cells",
+            StatusCardName: "Mitochondrial function",
+            StudyTopicLink: "topic-cells",
             ExportReviewedFrom: new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero),
             ExportReviewedTo: new DateTimeOffset(2026, 12, 23, 23, 59, 59, TimeSpan.Zero)))
             .ConfigureAwait(false);
@@ -47876,7 +47884,17 @@ public sealed class VerificationRunner
         async Task<DecksEditorView> EditorAsync(DecksEditorRequest request) =>
             await rt.DecksEditor.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await EditorAsync(new DecksEditorRequest("OpenEditor")).ConfigureAwait(false);
+        var all = await EditorAsync(new DecksEditorRequest("OpenEditor",
+            SetTitle: "Cell Biology",
+            CardLabel: "Mitochondria",
+            FrontDraft: "Mitochondria are the powerhouse of the cell.",
+            BackDraft: "They produce ATP through respiration.",
+            ActiveDraft: "Mitochondria are the powerhouse of the cell.",
+            ToolbarSelectionText: "mitochondria",
+            PendingInsertionAnchor: "after:organelle",
+            CurrentInsertionAnchor: "after:organelle",
+            DuplicatedFrontDraft: "Mitochondria are the powerhouse of the cell.",
+            DuplicatedBackDraft: "They produce ATP through respiration.")).ConfigureAwait(false);
         Expect(all.SectionHeading == "Rich card editing" && all.Action == "OpenEditor" &&
                all.SetId == "deck-set-1" && all.SetTitle == "Cell Biology" &&
                all.SaveStatus == "All changes saved" && all.AppIdentity == "Decks" &&
@@ -48100,7 +48118,19 @@ public sealed class VerificationRunner
         async Task<DecksPropertiesView> PropsAsync(DecksPropertiesRequest request) =>
             await rt.DecksProperties.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await PropsAsync(new DecksPropertiesRequest("OpenProperties")).ConfigureAwait(false);
+        var all = await PropsAsync(new DecksPropertiesRequest("OpenProperties",
+            CardLabel: "Mitochondria",
+            SetDefaultTopicId: "topic-cells",
+            CardTopicOverrideId: "topic-mitochondria",
+            ChooserSubject: "Biology",
+            ChooserTopic: "Cell structures",
+            ChooserSourceIdentity: "Study / Biology / Cells",
+            ImageAltText: "Diagram of mitochondrion",
+            RetainedAnchor: "after:organelle",
+            InsertedAnchor: "after:organelle",
+            SourceTitle: "Study: Mitochondria",
+            RemainingFrontContent: "mitochondria front",
+            RemainingBackContent: "ATP back")).ConfigureAwait(false);
         Expect(all.SectionHeading == "Card properties and embedded content" &&
                all.Action == "OpenProperties" && all.SetId == "deck-set-1" &&
                all.CardId == "card-3" && all.Side == "Front" &&
@@ -48298,7 +48328,14 @@ public sealed class VerificationRunner
         async Task<DecksBulkView> BulkAsync(DecksBulkRequest request) =>
             await rt.DecksBulk.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await BulkAsync(new DecksBulkRequest("OpenBulkOperations")).ConfigureAwait(false);
+        var sample = new DecksBulkRequest("OpenBulkOperations",
+            SetTitle: "Cell Biology", BulkDialogHeading: "Bulk edit 3 cards in Cell Biology",
+            ImmutableTargetIds: ["card-1", "card-2", "card-3"],
+            FindValue: "mitochondria", OperationValue: "powerhouse",
+            PreviewResults: ["card-1: mitochondria -> powerhouse", "card-2: mitochondria -> powerhouse",
+                             "card-3: mitochondria -> powerhouse"],
+            PreviewRevisions: [4, 4, 3], CurrentRevisions: [4, 4, 3]);
+        var all = await BulkAsync(sample).ConfigureAwait(false);
         Expect(all.SectionHeading == "Bulk operations, import and recovery" &&
                all.Action == "OpenBulkOperations" && all.SetId == "deck-set-1" &&
                all.SetTitle == "Cell Biology" && all.DestinationSetId == "deck-set-2" &&
@@ -48430,10 +48467,60 @@ public sealed class VerificationRunner
                noProhibited(all),
             "Bulk operations/import/recovery did not satisfy wide count/set Bulk edit heading, immutable target list/inclusion, right operation/side/value fields with all operations/sides, per-card revision-checked preview and cancel preservation, shared import flow/formats/mapping/headings/delimiters/native retention and simplified loss notices, valid-count/destination label, invalid inspection and explicit valid-only per-row outcomes, export scopes/formats and Native JSON/CSV-TSV loss acceptance/Flatten PNG ZIP ordering/manifest/excluded review evidence, retry operation/reconciliation/no duplicates, separate Trash Cards/Sets rows/restore destination, content-only save leaving review state, failed-save draft/revision preservation or exact-card interruption recovery/rail-row isolation");
 
-        var simplified = await BulkAsync(new DecksBulkRequest("OpenBulkOperations",
-            ImportFormat: "CSV", ImportMode: "Simplified",
-            SimplifiedLossNotices: ["Unsupported rich formatting", "Unsupported asset"]))
-            .ConfigureAwait(false);
+        var replacement = sample with
+        {
+            SetTitle = "Stage directions", BulkDialogHeading = "Bulk edit 2 cards in Stage directions",
+            SelectedCount = 2, IncludedTargetCount = 2, ImmutableTargetIds = ["scene-4", "scene-8"],
+            FindValue = "west", OperationValue = "east",
+            PreviewResults = ["scene-4: exit west -> exit east", "scene-8: west -> east"],
+            PreviewRevisions = [9, 15], CurrentRevisions = [9, 15]
+        };
+        var other = await BulkAsync(replacement).ConfigureAwait(false);
+        Expect(other.ApplyEnabled && other.ApplyReviewedChangesEnabledOnlyForPreviewAndChecksCurrentRevisions &&
+               other.PreviewResults.SequenceEqual(replacement.PreviewResults!, StringComparer.Ordinal),
+            "A different set, topic, match text or number of targets must keep its reviewed changes.");
+        var oneCard = replacement with
+        {
+            SelectedCount = 1, IncludedTargetCount = 1, ImmutableTargetIds = ["scene-4"],
+            BulkDialogHeading = "Bulk edit 1 card in Stage directions",
+            CurrentRevisions = [9], PreviewRevisions = [9], FindValue = "",
+            OperationValue = "finale", PreviewResults = ["scene-4: opening -> finale"]
+        };
+        foreach (var field in new[] { "Set topic", "Set background", "Set formatting", "Change membership" })
+        {
+            var edit = oneCard with { BulkOperation = field };
+            var reviewed = await BulkAsync(edit).ConfigureAwait(false);
+            var changed = await BulkAsync(edit with { OperationValue = "interval" }).ConfigureAwait(false);
+            Expect(reviewed.ApplyEnabled && !changed.ApplyEnabled,
+                $"A change to {field} must invalidate the reviewed value.");
+        }
+        var appended = await BulkAsync(oneCard with
+        {
+            BulkOperation = "Append text", PreviewResults = ["scene-4: pre- -> pre-finale"]
+        }).ConfigureAwait(false);
+        Expect(appended.ApplyEnabled, "A reviewed suffix must append to the same card.");
+        foreach (var invalid in new[]
+                 {
+                     replacement with { SetId = " " },
+                     replacement with { PreviewResults = null },
+                     replacement with { PreviewResults = ["scene-4: exit west -> exit east", null!] },
+                     replacement with { ImmutableTargetIds = ["scene-8", "scene-4"] },
+                     replacement with { ImmutableTargetIds = ["scene-4", "scene-4"] },
+                     replacement with { OperationValue = "north" },
+                     replacement with { CurrentRevisions = [9, 16] },
+                     replacement with { PreviewRevisions = null, CurrentRevisions = null }
+                 })
+        {
+            var refused = await BulkAsync(invalid).ConfigureAwait(false);
+            Expect(!refused.ApplyEnabled && !refused.ApplyReviewedChangesEnabledOnlyForPreviewAndChecksCurrentRevisions,
+                "Bulk editing must have a current, ordered preview of every selected card.");
+        }
+
+        var simplified = await BulkAsync(sample with
+        {
+            ImportFormat = "CSV", ImportMode = "Simplified",
+            SimplifiedLossNotices = ["Unsupported rich formatting", "Unsupported asset"]
+        }).ConfigureAwait(false);
         Expect(simplified.SimplifiedImportsIdentifyUnsupportedFormattingOrAssets &&
                !simplified.NativeImportRetainsStructuredEditableObjectsAndUnknownCompatibleFields &&
                noProhibited(simplified),
@@ -52688,7 +52775,10 @@ public sealed class VerificationRunner
         async Task<PlayMatchView> MatchAsync(PlayMatchRequest request) =>
             await rt.PlayMatch.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await MatchAsync(new PlayMatchRequest("OpenMatchQuestion")).ConfigureAwait(false);
+        var all = await MatchAsync(new PlayMatchRequest("OpenMatchQuestion",
+            Prompt: "Solve x + 2 = 5", QuestionContentType: "Mathematical",
+            SingleChoiceAnswers: ["A. 3", "B. 4", "C. 7", "D. 9"],
+            InputUnitsAndFormat: "degrees, two decimal places")).ConfigureAwait(false);
         Expect(all.SectionHeading == "Play match interface" && all.Action == "OpenMatchQuestion" &&
                all.MatchId == "match-1" && all.RoundNumber == "2" && all.QuestionNumber == "3" &&
                all.AvailablePoints == "5" && all.Prompt == "Solve x + 2 = 5" &&
@@ -52744,6 +52834,38 @@ public sealed class VerificationRunner
                playAll(all) && playNone(all),
             "Play match interface did not satisfy question number/points/prompt/instructions/proper renderers or recoverable blocked round, generously sized labelled single-choice rows/cards with leading letter/selected fill/keyboard focus separate/local draft, Submit below choices disabled until valid with distinct selected/submitting/submitted states and single answer on double activation plus failure draft retention and deadline eligibility, leaderboard rank/avatar/name/AI/score/subtitle/current recognition/unresolved draft score, compact rules panel with scoring/timing/assistance/answer-reveal/winner and no-tools beside question returning same draft/clock, or narrow question-primary labelled disclosures preserving hidden answers/draft/timer/submitted state");
 
+        var authored = new PlayMatchRequest(Prompt: "Which material can be composted?",
+            SingleChoiceAnswers: ["A. Leaf litter", "B. Glass"]);
+        var alternative = await MatchAsync(authored).ConfigureAwait(false);
+        Expect(playAll(alternative) && playNone(alternative) && alternative.Prompt == authored.Prompt &&
+               alternative.QuestionContentType == "Text" &&
+               alternative.SingleChoiceAnswers.SequenceEqual(authored.SingleChoiceAnswers!, StringComparer.Ordinal),
+            "The match must keep a different topic and the author's number and order of choices.");
+        var limit = Enumerable.Range(0, 8).Select(i => $"{(char)('A' + i)}. {new string((char)('a' + i), 512)}").ToArray();
+        var eight = await MatchAsync(authored with { SingleChoiceAnswers = limit }).ConfigureAwait(false);
+        Expect(playAll(eight) && playNone(eight), "Eight labelled choices must be supported.");
+        foreach (IReadOnlyList<string>? rows in new IReadOnlyList<string>?[]
+                 {
+                     null, [], ["A. Only"], ["A. One", "B.  One "], ["B. Two", "A. One"],
+                     ["A. One", null!, "B. Two"], ["A. One", " ", "B. Two"],
+                     ["A. One", "B. Two\nlines"], ["A. One", "B. " + new string('x', 513)],
+                     [.. limit, "I. Extra"]
+                 })
+        {
+            var invalid = await MatchAsync(authored with { SingleChoiceAnswers = rows }).ConfigureAwait(false);
+            Expect(!playAll(invalid) && invalid.AnswerChoiceLacksSizeLetterOrSelectionState &&
+                   !invalid.KeyboardFocusEqualsSelectionOrChoosingSubmitsEarly &&
+                   invalid.SingleChoiceAnswers.Count == (rows?.Count ?? 0),
+                "An invalid choice list must block the match without deleting or replacing any rows.");
+        }
+        foreach (var missing in new[] { "", "\0", new string('x', 2049) })
+        {
+            var blocked = await MatchAsync(authored with { Prompt = missing }).ConfigureAwait(false);
+            Expect(!playAll(blocked) && blocked.Message == blocked.BlockedRoundError &&
+                   !blocked.QuestionSubstitutesDifferentContent && !blocked.SilentlySubstitutesDifferentQuestion,
+                "An unavailable question must report the recoverable error without a sample replacement.");
+        }
+
         var wrong = await MatchAsync(new PlayMatchRequest("",
             MatchId: "", RoundNumber: "", QuestionNumber: "", AvailablePoints: "", Prompt: "",
             ResponseInstructions: "", QuestionContentType: "", ProperRenderers: [],
@@ -52774,7 +52896,17 @@ public sealed class VerificationRunner
             OpeningDisclosuresDoesNotResetDraft: false,
             TimerVisibleAcrossPanelSwitches: false, SubmittedStateVisibleAcrossPanelSwitches: false))
             .ConfigureAwait(false);
-        Expect(wrong.MatchId.Length == 0 && !playAll(wrong) && playNone(wrong),
+        Expect(wrong.MatchId.Length == 0 && !playAll(wrong) &&
+               wrong.QuestionContentMissingOrUnsupportedWithoutRecoverableBlock &&
+               wrong.QuestionSubstitutesDifferentContent &&
+               wrong.AnswerChoiceLacksSizeLetterOrSelectionState &&
+               wrong.KeyboardFocusEqualsSelectionOrChoosingSubmitsEarly &&
+               wrong.SubmissionControlMissingOrEnabledWithoutValidDraftOrStatusIndistinct &&
+               wrong.DoubleActivationCreatesDuplicateOrFailureLosesDraftOrDeadlineEligibility &&
+               wrong.LeaderboardOmitsRankIdentityAiScoreSubtitleOrObscuresRankings &&
+               wrong.DraftSelectionChangesDisplayedScoreForUnresolvedRound &&
+               wrong.RulesPanelOmitsPoliciesOrNoToolsBesideQuestionOrChangesDraftClock &&
+               wrong.NarrowScreenDemotesQuestionOrDisclosuresUnsafeOrLosesDraftTimerSubmittedState,
             "Blank/partial match/question/points/prompt/instructions/renderers, missing answer choices/units/submit states/leaderboard/rules/disclosures, invalid draft/clock/score flags or prohibited substitution/hover-only/double activation were treated as valid");
 
         return "Play match interface: the question shows round/question number, available points, prompt and response instructions with proper mathematical/media renderers; unsupported or missing content blocks the round with a recoverable error instead of substituting another question. Single-choice answers appear as generously sized labelled rows or cards with a leading letter and response text, clicking/tapping shows selected fill/outline, keyboard focus stays separate from selection and choosing keeps a local draft until Submit answer. Submit sits below choices and is disabled until a valid draft exists; text distinguishes selected-not-submitted, submitting and submitted; double activation creates no duplicate answer; failed submission retains the draft and explains whether deadline resubmission is possible. The leaderboard shows rank, avatar/name, AI identification and score with a last-completed-round subtitle, keeps the current contestant recognisable without obscuring rankings and does not change displayed score for an unresolved draft. Match rules open a compact panel naming scoring, timing, permitted assistance, answer/reveal policy and winner rules for the pinned match; the no-tools example displays its restriction beside the question too; closing returns to the same draft and clock policy. On narrow screens question and answers remain primary with labelled Leaderboard/Rules disclosures that do not expose hidden answers or reset the draft, while timer and submitted state stay visible across panel switches. Validation certified";
@@ -59194,7 +59326,9 @@ public sealed class VerificationRunner
         async Task<SpacesStudyView> StudyAsync(SpacesStudyRequest request) =>
             await rt.SpacesStudy.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await StudyAsync(new SpacesStudyRequest("OpenStudy")).ConfigureAwait(false);
+        var all = await StudyAsync(new SpacesStudyRequest("OpenStudy",
+            SubjectId: "subject-mathematics",
+            SubjectName: "Mathematics")).ConfigureAwait(false);
         Expect(all.SectionHeading == "Study overview, subject catalogue, topic import and topic management" &&
                all.Action == "OpenStudy" && all.SubjectId == "subject-mathematics" &&
                all.SubjectName == "Mathematics" && all.View == "Overview" &&
@@ -59319,7 +59453,11 @@ public sealed class VerificationRunner
         async Task<SpacesStudyAssessmentView> AssessAsync(SpacesStudyAssessmentRequest request) =>
             await rt.SpacesStudyAssessment.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await AssessAsync(new SpacesStudyAssessmentRequest("OpenStudyAssessment")).ConfigureAwait(false);
+        var all = await AssessAsync(new SpacesStudyAssessmentRequest("OpenStudyAssessment",
+            SubjectId: "subject-mathematics",
+            SubjectName: "Mathematics",
+            AssessmentTitle: "Algebra check",
+            QuestionScope: "Linear equations and expressions")).ConfigureAwait(false);
         Expect(all.SectionHeading == "Study assessment, attempt, evaluation recovery, practice, progress, source policy and Revision Bank" &&
                all.Action == "OpenStudyAssessment" && all.SubjectId == "subject-mathematics" &&
                all.SubjectName == "Mathematics" && all.AssessmentTitle == "Algebra check" &&

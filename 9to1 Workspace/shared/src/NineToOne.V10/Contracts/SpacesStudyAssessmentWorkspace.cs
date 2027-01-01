@@ -4,10 +4,10 @@ namespace NineToOne.V10.Contracts;
 /// topic tracker/progress, source policy and Revision Bank contracts (s4.B.a.ii.4.4–s4.B.a.ii.4.10).</summary>
 public sealed record SpacesStudyAssessmentRequest(
     string Action = "OpenStudyAssessment",
-    string SubjectId = "subject-mathematics",
-    string SubjectName = "Mathematics",
-    string AssessmentTitle = "Algebra check",
-    string QuestionScope = "Linear equations and expressions",
+    string SubjectId = "",
+    string SubjectName = "",
+    string AssessmentTitle = "",
+    string QuestionScope = "",
     string PermittedAidSummary = "Calculator permitted; notes closed",
     bool TimedAttemptLabelledRowCheckboxRight = true,
     bool EnablingTimedRevealsTimeLimitDirectlyBelow = true,

@@ -44,7 +44,7 @@ public sealed record DecksCollectionRequest(
     bool FixtureOrSampleDataShownAsLive = false,
     string NameInput = "New deck",
     string DestinationInput = "Files / Decks",
-    string SubjectInput = "Biology", string DefaultTopicInput = "Cells",
+    string SubjectInput = "", string DefaultTopicInput = "",
     string InvalidFieldExplanation = "Name is required",
     string OperationState = "Creating set…",
     bool CreateSetOpensCentredDialogWithStackedRequiredAndOptionalFields = true,

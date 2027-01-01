@@ -7,8 +7,6 @@ public sealed class PlayMatchService : IPlayMatchService
 {
     private static readonly string[] CanonicalRenderers =
         ["Mathematical notation renderer", "Media renderer"];
-    private static readonly string[] CanonicalAnswers =
-        ["A. 3", "B. 4", "C. 7", "D. 9"];
     private static readonly string[] CanonicalLeaderboardRows =
         ["1. avatar:ada Ada Lovelace (human) - 12 points",
          "2. avatar:ai-1 Assistant Alpha (AI) - 10 points",
@@ -34,7 +32,7 @@ public sealed class PlayMatchService : IPlayMatchService
         var contentType = request.QuestionContentType?.Trim() ?? string.Empty;
         var renderers = Normalise(request.ProperRenderers, CanonicalRenderers);
         var blockedError = request.BlockedRoundError?.Trim() ?? string.Empty;
-        var singleChoiceAnswers = Normalise(request.SingleChoiceAnswers, CanonicalAnswers);
+        var singleChoiceAnswers = Normalise(request.SingleChoiceAnswers, []);
         var unitsFormat = request.InputUnitsAndFormat?.Trim() ?? string.Empty;
         var submitLabel = request.SubmitLabel?.Trim() ?? string.Empty;
         var submitPlacement = request.SubmitPlacement?.Trim() ?? string.Empty;
@@ -57,34 +55,39 @@ public sealed class PlayMatchService : IPlayMatchService
 
         var section = matchId.Length > 0 && roundNumber.Length > 0 && questionNumber.Length > 0 &&
             points.Length > 0;
-        var content = matchId.Length > 0 && roundNumber.Length > 0 && questionNumber.Length > 0 &&
-            points.Length > 0 && prompt.Length > 0 && instructions.Length > 0 && contentType.Length > 0 &&
-            request.UnsupportedOrMissingContentBlocksRoundWithRecoverableError &&
-            !request.SilentlySubstitutesDifferentQuestion && blockedError.Length > 0 &&
+        var recoverable = request.UnsupportedOrMissingContentBlocksRoundWithRecoverableError &&
+            blockedError.Length > 0;
+        var question = section && prompt.Length is > 0 and <= 2048 &&
+            !prompt.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')) &&
+            instructions.Length > 0 && contentType.Length > 0 &&
             renderers.SequenceEqual(CanonicalRenderers, StringComparer.Ordinal);
-        var answers = request.SingleChoiceAnswersAreGenerouslySizedLabelledRowsOrCards &&
+        var content = question && recoverable && !request.SilentlySubstitutesDifferentQuestion;
+        var localDraft = request.KeyboardFocusSeparateFromSelection &&
+            request.ChoosingAnswerKeepsLocalDraftUntilSubmit;
+        var choices = request.SingleChoiceAnswersAreGenerouslySizedLabelledRowsOrCards &&
             request.SingleChoiceAnswersHaveLeadingLetterAndResponseText &&
             request.ClickingOrTappingShowsSelectedFillOrOutline &&
-            request.KeyboardFocusSeparateFromSelection &&
-            request.ChoosingAnswerKeepsLocalDraftUntilSubmit &&
             request.MultipleChoiceHasDistinctSelectionAffordance &&
             request.InputsShowUnitsAndFormat && unitsFormat.Length > 0 &&
             request.AnswersSelectableByKeyboardAndTouch && !request.HoverOnlyLabels &&
-            singleChoiceAnswers.SequenceEqual(CanonicalAnswers, StringComparer.Ordinal);
-        var submit = request.SubmitLabel == "Submit answer" && request.SubmitPlacement == "Below choices" &&
+            HasDistinctChoices(singleChoiceAnswers);
+        var answers = choices && localDraft;
+        var control = submitLabel == "Submit answer" && submitPlacement == "Below choices" &&
             request.SubmitDisabledUntilValidDraft &&
             request.StatusTextDistinguishesSelectedSubmittingAndSubmitted &&
             draftText == "Answer selected but not submitted" &&
-            submittingText == "Submitting answer" && submittedText == "Answer submitted" &&
-            !request.DoubleActivationCreatesMultipleAnswers &&
+            submittingText == "Submitting answer" && submittedText == "Answer submitted";
+        var safeRetry = !request.DoubleActivationCreatesMultipleAnswers &&
             request.FailedSubmissionRetainsSelectedDraft &&
             request.FailedSubmissionExplainsDeadlineEligibility && failureMessage.Length > 0;
-        var leaderboard = request.LeaderboardShowsRankAvatarNameAiIdentificationAndScore &&
+        var submit = control && safeRetry;
+        var rankings = request.LeaderboardShowsRankAvatarNameAiIdentificationAndScore &&
             request.CurrentContestantRecognisableWithoutObscuringRankings &&
             leaderboardSubtitle == "Last completed round included: Round 1" &&
-            leaderboardRows.SequenceEqual(CanonicalLeaderboardRows, StringComparer.Ordinal) &&
-            scoreBefore == scoreAfter && scoreBefore.Length > 0 &&
+            leaderboardRows.SequenceEqual(CanonicalLeaderboardRows, StringComparer.Ordinal);
+        var stableScore = scoreBefore == scoreAfter && scoreBefore.Length > 0 &&
             unresolvedState == "Unresolved";
+        var leaderboard = rankings && stableScore;
         var rules = request.RulesPanelOpensCompact &&
             rulesEntries.SequenceEqual(CanonicalRulesEntries, StringComparer.Ordinal) &&
             request.NoToolsRestrictionBesideQuestion &&
@@ -179,20 +182,41 @@ public sealed class PlayMatchService : IPlayMatchService
             LeaderboardRankIdentityAiScoreSubtitleRecognitionUnresolvedScoreSatisfied: leaderboard,
             RulesCompactPanelNamesPoliciesNoToolsBesideQuestionCloseReturnsSameDraftSatisfied: rules,
             NarrowQuestionPrimaryLabelledDisclosuresPreserveDraftTimerSubmittedStateSatisfied: narrow,
-            QuestionContentMissingOrUnsupportedWithoutRecoverableBlock: false,
-            QuestionSubstitutesDifferentContent: false,
-            AnswerChoiceLacksSizeLetterOrSelectionState: false,
-            KeyboardFocusEqualsSelectionOrChoosingSubmitsEarly: false,
-            SubmissionControlMissingOrEnabledWithoutValidDraftOrStatusIndistinct: false,
-            DoubleActivationCreatesDuplicateOrFailureLosesDraftOrDeadlineEligibility: false,
-            LeaderboardOmitsRankIdentityAiScoreSubtitleOrObscuresRankings: false,
-            DraftSelectionChangesDisplayedScoreForUnresolvedRound: false,
-            RulesPanelOmitsPoliciesOrNoToolsBesideQuestionOrChangesDraftClock: false,
-            NarrowScreenDemotesQuestionOrDisclosuresUnsafeOrLosesDraftTimerSubmittedState: false,
-            Message: $"Play match interface ({matchId} round {roundNumber} question {questionNumber}, {points} points): prompt '{prompt}' instructions '{instructions}' content '{contentType}' renderers [{string.Join(", ", renderers)}] unsupported/missing blocks round={request.UnsupportedOrMissingContentBlocksRoundWithRecoverableError} substitutes={request.SilentlySubstitutesDifferentQuestion} blockedError '{blockedError}'. Answers [{string.Join(", ", singleChoiceAnswers)}] rows/cards={request.SingleChoiceAnswersAreGenerouslySizedLabelledRowsOrCards} leading letter/text={request.SingleChoiceAnswersHaveLeadingLetterAndResponseText} selected fill/outline={request.ClickingOrTappingShowsSelectedFillOrOutline} focus separate={request.KeyboardFocusSeparateFromSelection} local draft until submit={request.ChoosingAnswerKeepsLocalDraftUntilSubmit} multiple-choice affordance={request.MultipleChoiceHasDistinctSelectionAffordance} units/format '{unitsFormat}'={request.InputsShowUnitsAndFormat} keyboard/touch={request.AnswersSelectableByKeyboardAndTouch} hover-only={request.HoverOnlyLabels}. Submit '{submitLabel}' at '{submitPlacement}' disabled until valid={request.SubmitDisabledUntilValidDraft}; states '{draftText}' / '{submittingText}' / '{submittedText}' distinct={request.StatusTextDistinguishesSelectedSubmittingAndSubmitted}; double activation duplicates={request.DoubleActivationCreatesMultipleAnswers}; failure retains draft={request.FailedSubmissionRetainsSelectedDraft} explains deadline eligibility={request.FailedSubmissionExplainsDeadlineEligibility} message '{failureMessage}'. Leaderboard [{string.Join(" | ", leaderboardRows)}] subtitle '{leaderboardSubtitle}' fields shown={request.LeaderboardShowsRankAvatarNameAiIdentificationAndScore} current recognisable without obscuring rankings={request.CurrentContestantRecognisableWithoutObscuringRankings} score '{scoreBefore}'/'{scoreAfter}' unresolved '{unresolvedState}'. Rules compact={request.RulesPanelOpensCompact} entries [{string.Join(" | ", rulesEntries)}] no-tools beside question={request.NoToolsRestrictionBesideQuestion} '{noTools}' draft '{draftBefore}'/'{draftAfter}' clock '{clockBefore}'/'{clockAfter}'. Narrow question primary={request.QuestionAndAnswersPrimaryOnNarrowScreens} disclosures [{string.Join(", ", narrowDisclosures)}] hidden answers safe={request.OpeningDisclosuresDoesNotExposeHiddenAnswers} draft preserved={request.OpeningDisclosuresDoesNotResetDraft} timer visible={request.TimerVisibleAcrossPanelSwitches} submitted visible={request.SubmittedStateVisibleAcrossPanelSwitches}. Validation certified; missing safeguards remain false.",
+            QuestionContentMissingOrUnsupportedWithoutRecoverableBlock: !recoverable,
+            QuestionSubstitutesDifferentContent: request.SilentlySubstitutesDifferentQuestion,
+            AnswerChoiceLacksSizeLetterOrSelectionState: !choices,
+            KeyboardFocusEqualsSelectionOrChoosingSubmitsEarly: !localDraft,
+            SubmissionControlMissingOrEnabledWithoutValidDraftOrStatusIndistinct: !control,
+            DoubleActivationCreatesDuplicateOrFailureLosesDraftOrDeadlineEligibility: !safeRetry,
+            LeaderboardOmitsRankIdentityAiScoreSubtitleOrObscuresRankings: !rankings,
+            DraftSelectionChangesDisplayedScoreForUnresolvedRound: scoreBefore != scoreAfter,
+            RulesPanelOmitsPoliciesOrNoToolsBesideQuestionOrChangesDraftClock: !rules,
+            NarrowScreenDemotesQuestionOrDisclosuresUnsafeOrLosesDraftTimerSubmittedState: !narrow,
+            Message: !question && recoverable ? blockedError :
+                content && answers && submit && leaderboard && rules && narrow
+                    ? "The question and answer controls passed the match checks."
+                    : "The round is blocked. Check the question, choices and match controls.",
             DateTimeOffset.UtcNow));
     }
 
+    // Keep positions even for malformed input. Dropping an empty row would
+    // associate the next response with a different answer letter.
     private static List<string> Normalise(IReadOnlyList<string>? values, string[] fallback) =>
-        (values ?? fallback).Select(value => value.Trim()).Where(value => value.Length > 0).ToList();
+        (values ?? fallback).Select(value => value?.Trim() ?? string.Empty).ToList();
+
+    private static bool HasDistinctChoices(IReadOnlyList<string> rows)
+    {
+        if (rows.Count is < 2 or > 8) return false;
+        var choices = new HashSet<string>(StringComparer.Ordinal);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            if (row.Length < 4 || row[0] != 'A' + i || row[1] != '.' || row[2] != ' ' ||
+                row.Any(char.IsControl))
+                return false;
+            var text = row[3..].Trim();
+            if (text.Length is < 1 or > 512 || !choices.Add(text)) return false;
+        }
+        return true;
+    }
 }
