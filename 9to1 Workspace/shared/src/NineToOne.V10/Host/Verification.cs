@@ -4965,8 +4965,8 @@ public sealed class VerificationRunner
         var owner = rt.OwnerContext;
         var unpromoted = await rt.Training.AdmitAsync(
             new TrainingAdmissionRequest("verify-tb-base-unpromoted", "sha256:tb-base-unpromoted", "ALORA",
-                "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["router", "shared-experts"],
-                "{\"rank\":8}", "dulche-verify"), owner).ConfigureAwait(false);
+                "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["base", "router", "shared-experts"],
+                "{\"rank\":8}", "dulche-verify", VerificationTrainingPlan("baseline")), owner).ConfigureAwait(false);
         _ = await rt.Training.RunAsync(unpromoted.TrainingRunId, owner).ConfigureAwait(false);
         _ = await rt.Training.CheckpointAsync(unpromoted.TrainingRunId, "artifact:tb-unpromoted-step-1",
             "optimizer+sampler+state", owner).ConfigureAwait(false);
@@ -4979,8 +4979,8 @@ public sealed class VerificationRunner
 
         var admitted = await rt.Training.AdmitAsync(
             new TrainingAdmissionRequest("verify-tb-base-promoted", "sha256:tb-base-promoted", "ALORA",
-                "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["router", "shared-experts"],
-                "{\"rank\":8}", "dulche-verify"), owner).ConfigureAwait(false);
+                "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["base", "router", "shared-experts"],
+                "{\"rank\":8}", "dulche-verify", VerificationTrainingPlan("baseline")), owner).ConfigureAwait(false);
         _ = await rt.Training.RunAsync(admitted.TrainingRunId, owner).ConfigureAwait(false);
         _ = await rt.Training.CheckpointAsync(admitted.TrainingRunId, "artifact:tb-promoted-step-1",
             "optimizer+sampler+state", owner).ConfigureAwait(false);
@@ -14978,8 +14978,8 @@ public sealed class VerificationRunner
 
         var trainingRun = await rt.Training.AdmitAsync(new TrainingAdmissionRequest(
             "verify-experiment-base", "sha256:experiment-base", "ALORA", "licence:apache-2.0", true,
-            "dataset:experiment-owned", ["gate", "up", "down"], ["router", "shared-experts"],
-            "{\"rank\":8}", "dulche-verify"), owner).ConfigureAwait(false);
+            "dataset:experiment-owned", ["gate", "up", "down"], ["base", "router", "shared-experts"],
+            "{\"rank\":8}", "dulche-verify", VerificationTrainingPlan("baseline-experiment")), owner).ConfigureAwait(false);
         _ = await rt.Training.RunAsync(trainingRun.TrainingRunId, owner).ConfigureAwait(false);
         _ = await rt.Training.CheckpointAsync(trainingRun.TrainingRunId, "artifact:experiment-step-1",
             "optimizer+sampler+state", owner).ConfigureAwait(false);
@@ -54606,6 +54606,10 @@ public sealed class VerificationRunner
         !v.DeviceAllocationFieldsUnlabelledUnavailableUnsavedValidationHiddenCancelStartsRunGpuUnprovenUnifiedMemoryOrBypassesLimits &&
         !v.DreamingLifecycleMissingStatesCardsActionsPauseRetainsNothingResumeNotIdleDisabledPauseAllowedOrUnknownIdle;
 
+    private static TrainingRunPlan VerificationTrainingPlan(string baseline) =>
+        new("setup-rev-4", "independent-reviewer", "default reward", "held-out plan",
+            "Manual review", baseline, "adapter:alpha rev-2", BackendEnvironmentRef: "verified-environment");
+
     private async Task<string> TrainRunRecoveryBackgroundAsync()
     {
         var rt = _runtime;
@@ -54613,29 +54617,77 @@ public sealed class VerificationRunner
         async Task<TrainRunView> RunAsync(TrainRunRequest request) =>
             await rt.TrainRun.ApplyAsync(request, owner).ConfigureAwait(false);
 
-        var all = await RunAsync(new TrainRunRequest("OpenRun")).ConfigureAwait(false);
+        var empty = await RunAsync(new TrainRunRequest("OpenRun", CurrentState: "Active",
+            CurrentRunState: "Running", RecordedStages: ["Active"], RunHistoryEvents: ["invented"],
+            CapturedConfigurationFields: ["invented"], BackgroundLearningEnabledAndAdmitted: true)).ConfigureAwait(false);
+        Expect(empty.CurrentState == "No run started" && empty.RunHistoryEvents.Count == 0 &&
+               empty.RecordedStages.Count == 0 && empty.PendingStages.SequenceEqual(empty.OrderedStages) &&
+               empty.CapturedConfigurationFields.Count == 0 && empty.Episodes.Count == 0 &&
+               !empty.BackgroundLearningEnabledAndAdmitted && !empty.CanRequestStart && !empty.CanPromote,
+            "An unstarted run displayed captured work, background admission or serving state");
+
+        var plan = VerificationTrainingPlan("checkpoint-3") with { BackgroundAdmissionRef = "admission-1" };
+        var setup = new TrainingAdmissionRequest("Test model", "hash-1", "ALORA", "licence", true,
+            "dataset-7 rev-1", ["gate", "up", "down"], ["base", "router", "shared-experts"], "{}",
+            "verification backend", plan);
+        var admitted = await rt.Training.AdmitAsync(setup, owner).ConfigureAwait(false);
+        var runId = admitted.TrainingRunId;
+        if (admitted.TrainableModules is string[] returned) returned[0] = "router";
+        Expect((await rt.Training.GetAsync(runId, owner).ConfigureAwait(false)).TrainableModules.Contains("gate"),
+            "Mutating returned metadata changed the retained admission");
+        var readRun = new TrainRunRequest("OpenRun", RunId: runId, AdmittedSetupRevision: "future-setup",
+            RecordedStages: ["Active"], RunHistoryEvents: ["invented"]);
+        var beforeStart = await RunAsync(readRun).ConfigureAwait(false);
+        Expect(beforeStart.CanRequestStart && !beforeStart.CanEvaluate && beforeStart.CurrentState == "Preparing" &&
+               beforeStart.RecordedStages.SequenceEqual(["Preparing"]) && beforeStart.AdmittedSetupRevision == plan.SetupRevision,
+            "Inspecting the run started work or changed the frozen admission");
+        await rt.Training.RunAsync(runId, owner).ConfigureAwait(false);
+        var pending = await RunAsync(readRun).ConfigureAwait(false);
+        Expect(pending.CurrentState == "Start requested" && !pending.CanRequestStart && !pending.CanEvaluate &&
+               !pending.RecordedStages.Contains("Training"), "Start manufactured a completed stage or an evaluable checkpoint");
+        var checkpointed = await rt.Training.CheckpointAsync(runId, "artifact-1", "retained optimizer", owner)
+            .ConfigureAwait(false);
+        var checkpoint = checkpointed.Checkpoints.Single().CheckpointId;
+        var details = readRun with
+        {
+            AloraReusesVerifiedEnvironmentInterpreterDependenciesKernelsCompatibilityConfigAdapters = true,
+            RecoveryBoundaryExplanation = "Pause at supported safe boundary; incomplete update discarded",
+            SelectedEpisodeId = "episode-12", EpisodeTitle = "Course notes scenario A", EpisodeState = "Completed",
+            Episodes = ["Course notes scenario A | episode-12 | Completed", "Validation scenario | episode-13 | Pending",
+                "Held-out scenario | episode-14 | Held-out"],
+            EpisodeDetailRows = ["Episode: episode-12", "Scenario source: Course notes rev-4 | Partition: Train",
+                "Permitted input: course scope", "Result: completed", "Reward / verification: verified", $"Checkpoint: {checkpoint}"],
+            OpenCheckpointTarget = checkpoint,
+            ProvenanceFields = ["Episode episode-12", "Source/revision Course notes rev-4", "Permitted input course scope",
+                "Captured partition Train", "Dataset snapshot dataset-7 rev-1", $"Checkpoint {checkpoint}"],
+            BackgroundLearningEnabledAndAdmitted = true,
+            BackgroundEvidenceFields = ["Model Test model", "Adapter adapter:alpha rev-2", "Workload dataset generation",
+                "Settings rev-3", "Hardware profile local GPU"],
+            ThroughputPresentation = "Validated examples per hour reported separately from raw generation"
+        };
+        var all = await RunAsync(details).ConfigureAwait(false);
         Expect(all.SectionHeading == "Train run, recovery and background learning" &&
-               all.Action == "OpenRun" && all.RunId == "run-5" && all.Workflow == "Fine-tuning" &&
+               all.Action == "OpenRun" && all.RunId == runId && all.Workflow == "Fine-tuning" &&
                all.OrderedStages.SequenceEqual(
                    ["Preparing", "Generating", "Reviewing", "Training", "Checkpointing",
                     "Evaluating", "Candidate ready", "Promoting", "Active"], StringComparer.Ordinal) &&
                all.CurrentState == "Training" && all.AdmittedSetupRevision == "setup-rev-4" &&
                all.RecordedStages.SequenceEqual(
-                   ["Preparing", "Generating", "Reviewing", "Training"], StringComparer.Ordinal) &&
+                   ["Preparing", "Training", "Checkpointing"], StringComparer.Ordinal) &&
                all.PendingStages.SequenceEqual(
-                   ["Checkpointing", "Evaluating", "Candidate ready", "Promoting", "Active"],
+                   ["Evaluating", "Candidate ready", "Promoting", "Active"],
                    StringComparer.Ordinal) &&
                all.CapturedConfigurationFields.SequenceEqual(
-                   ["Setup revision setup-rev-4", "Target/base Qwen3.8 base", "Adapter adapter:alpha rev-2",
-                    "Reviewer Jacob", "Dataset snapshot dataset-7 rev-1", "Reward definition default reward",
+                   ["Setup revision setup-rev-4", "Target/base Test model (hash-1)", "Method ALORA",
+                    "Adapter adapter:alpha rev-2", "Backend verification backend", "Reviewer independent-reviewer", "Dataset snapshot dataset-7 rev-1", "Reward definition default reward",
                     "Evaluation plan held-out plan", "Promotion policy Manual review",
                     "Prior serving baseline checkpoint-3"], StringComparer.Ordinal) &&
                all.RunActions.SequenceEqual(
                    ["Run & recovery", "Update lineage", "Pause", "Cancel run", "Inspect episodes"],
                    StringComparer.Ordinal) &&
-               all.RunHistoryEvents.SequenceEqual(
-                   ["10:00 admitted setup-rev-4", "10:05 stage Training started",
-                    "10:20 pause at safe boundary requested"], StringComparer.Ordinal) &&
+               all.RunHistoryEvents.SequenceEqual(checkpointed.History.Select(item =>
+                   $"{item.At:O} {item.State} {item.Reference}".TrimEnd())) &&
+               checkpointed.History.Select(item => item.State).SequenceEqual(["admitted", "starting", "running"]) &&
                all.StartRequiresValidSavedTargetDataMethodRewardEvaluation &&
                all.AdmissionCreatesOneRunFrozenSetupRevisionTargetBaseAdapterReviewerDatasetRewardEvaluationPromotionBaseline &&
                all.CapturedConfigurationUnchangedByFutureSetupEdits &&
@@ -54658,14 +54710,15 @@ public sealed class VerificationRunner
                all.RecoveryLeftActions.SequenceEqual(
                    ["Pause at boundary", "Resume retained run", "Cancel run"], StringComparer.Ordinal) &&
                all.RecoveryRightFields.SequenceEqual(
-                   ["Frozen run/model/data/reward/evaluation", "Retained checkpoint checkpoint-12",
-                    "Continuation capability exact continuation",
-                    "Current future-setup revision setup-rev-5", "Controller state Paused"], StringComparer.Ordinal) &&
+                   ["Frozen setup setup-rev-4", $"Retained checkpoint {checkpoint}",
+                    "Continuation capability unverified", "Backend verification backend",
+                    "Controller state Running"], StringComparer.Ordinal) &&
                all.RecoveryRightActions.SequenceEqual(
                    ["Inspect policy update", "Checkpoint browser"], StringComparer.Ordinal) &&
                all.RunStates.SequenceEqual(
-                   ["Paused", "Blocked", "Failed", "Cancelled", "Running"], StringComparer.Ordinal) &&
-               all.CurrentRunState == "Paused" &&
+                   ["Admitted", "Starting", "Running", "Paused", "Blocked", "Failed", "Cancelled",
+                    "Evaluated", "Qualified", "Promoted", "Rolled back"], StringComparer.Ordinal) &&
+               all.CurrentRunState == "Running" && all.CanEvaluate && !all.CanPromote &&
                all.ForegroundWorkStopsNewAdmissionReachesSafeBoundaryReleasesResourcesKeepingInference &&
                all.RecoveryDistinguishesExactContinuationVerifiedCheckpointRestart &&
                all.InterruptedIncompleteUpdateDiscardedNotDescribedAsSuccessfulCheckpoint &&
@@ -54684,20 +54737,20 @@ public sealed class VerificationRunner
                all.EpisodeDetailRows.SequenceEqual(
                    ["Episode: episode-12", "Scenario source: Course notes rev-4 | Partition: Train",
                     "Permitted input: course scope", "Result: completed",
-                    "Reward / verification: verified", "Checkpoint: checkpoint-episode-12"],
+                    "Reward / verification: verified", $"Checkpoint: {checkpoint}"],
                    StringComparer.Ordinal) &&
                all.EpisodeListLeftDetailRightStackedNarrowWithAccentSelectedRow &&
                all.EpisodeDetailShowsTitleAndLabelValueRows && all.TrainingAndHeldOutDistinguishable &&
                !all.AdvancingTrainingMarksHeldOutAsTrainingOrIndependentSuccess &&
                all.EpisodeActions.SequenceEqual(
                    ["Compare candidate", "Open checkpoint", "Inspect provenance"], StringComparer.Ordinal) &&
-               all.OpenCheckpointTarget == "checkpoint-episode-12" &&
+               all.OpenCheckpointTarget == checkpoint && all.CanOpenCheckpoint &&
                all.OpenCheckpointSelectsExactReferenceOrShowsUnavailableNoSubstitute &&
                all.ProvenanceDrawer == "Episode input provenance drawer with X close" &&
                all.ProvenanceFields.SequenceEqual(
                    ["Episode episode-12", "Source/revision Course notes rev-4", "Permitted input course scope",
                     "Captured partition Train", "Dataset snapshot dataset-7 rev-1",
-                    "Checkpoint checkpoint-episode-12"], StringComparer.Ordinal) &&
+                    $"Checkpoint {checkpoint}"], StringComparer.Ordinal) &&
                all.SelectingAnotherEpisodeDoesNotRewriteRunOrSourceScope &&
                all.BackgroundLearningEnabledAndAdmitted &&
                all.BackgroundUsesSharedComputeIdleCapacityQualifiedBackendPolicyPermissions &&
@@ -54716,7 +54769,7 @@ public sealed class VerificationRunner
                all.FailedHandoverRemainsBlockedRecoverableWithConcreteReason &&
                !all.ResourceGuardsBypassed &&
                all.BackgroundEvidenceFields.SequenceEqual(
-                   ["Model Qwen3.8 base", "Adapter adapter:alpha rev-2", "Workload dataset generation",
+                   ["Model Test model", "Adapter adapter:alpha rev-2", "Workload dataset generation",
                     "Settings rev-3", "Hardware profile local GPU"], StringComparer.Ordinal) &&
                all.ThroughputPresentation == "Validated examples per hour reported separately from raw generation" &&
                all.ThroughputRetainsModelAdapterWorkloadSettingsHardware &&
@@ -54782,7 +54835,123 @@ public sealed class VerificationRunner
         Expect(wrong.RunId.Length == 0 && !runAll(wrong) && runNone(wrong),
             "Blank/partial ALORA/run/recovery/episode/background/evidence fields or prohibited ALORA alteration, candidate serving claim, state conflation, held-out marking, checkpoint substitution, utilisation-only admission, controller GPU ownership, missing fencing/seal, mutable serving, unvalidated generated data, guard bypass or foreground blocking were treated as valid");
 
-        return "Train run, recovery and background learning: ALORA retains the verbatim selected-expert definition, reuses the exact previously verified environment/interpreter/dependencies/kernels/compatibility/config/adapters identified by retained evidence, and uses a modular backend capability contract. Training run identifies run/workflow, ordered stages with recorded vs pending evidence, frozen captured setup revision/target/base/adapter/reviewer/dataset snapshot/reward/evaluation/promotion/baseline unchanged by future Setup edits, Run & recovery/Update lineage/Pause/Cancel/Inspect episodes actions, timestamped history; Start requires valid saved target/data/method/reward/evaluation and training completion yields only a verified candidate checkpoint, not independent evaluation or serving; terminal runs offer Start a new run and Review future setup retaining prior record; the single coherent mentor workflow handles objective/instructions/data/evaluation/submission/assessment/iterations without manual terminal administration. Run & recovery has Run stages with highlighted Recovery boundary and Pause/Resume/Cancel, frozen admission/checkpoint/continuation/future-setup/controller fields with Inspect policy update and Checkpoint browser; Paused/Blocked/Failed/Cancelled remain distinct; foreground work reaches safe boundary releasing resources while retaining inference; exact continuation, verified checkpoint restart and unfinished-phase restart are distinguished, incomplete updates discarded rather than called checkpoints, Resume revalidates data/backend compatibility, revoked scope blocks with recoverable checkpoint rather than replacing frozen configuration, Dreaming resumes via idle eligibility and Disable retains stopping without deletion, supervisor checkpoints/unloads/monitors/logs/detects/restores respecting suspension, and evaluation/promotion remain independently gated. Training episodes uses list-left/detail-right stacked narrow with accented selection, bold title/state and label/value detail rows, distinguishes Train/Validation/Held-out, keeps held-out out of training/independent success, actions Compare candidate/Open checkpoint/Inspect provenance, exact checkpoint selection or visible unavailable reason with no substitute, provenance drawer fields, and selection never rewrites run/source scope. Background learning submits candidates via Shared Compute idle capacity qualified backend under selected policy/permissions; foreground demand/reservations rather than GPU utilisation determine eligibility; shared controller coordinates Train/Dulche while Shared Compute atomically fences capacity; generation yields at safe sample boundary; training seals optimizer/RNG/sampler checkpoint where supported and releases resources before foreground, never claiming suspended process frees VRAM; foreground serves latest qualified sealed inference checkpoint pinned per live request and never mutable weights/unevaluated promotion; after drain retained run resumes revalidating admission/safety/Stop/holds; windows/deadlines enforced locally with sealing time; generated data passes objective/semantic/provenance/dedup/held-out validation; history records real counts/updates/checkpoints/interrupts/latency/recovery/evaluation; failed handover stays blocked recoverable with concrete reason and no resource guard bypass. Evidence keeps exact model/adapter/workload/settings/hardware, reports validated examples/hour separately from raw generation, assesses quality on matched held-out tasks vs retained baseline rather than loss alone, lets users stop without losing accepted checkpoints, and never blocks interactive foreground use or qualification. Validation certified";
+        var absent = await RunAsync(details with { Action = "OpenCheckpoint", OpenCheckpointTarget = "unavailable" })
+            .ConfigureAwait(false);
+        Expect(!absent.CanOpenCheckpoint && absent.OpenCheckpointTarget.Length == 0 &&
+               absent.SelectedEpisodeId == details.SelectedEpisodeId && absent.Message.Contains("unavailable"),
+            "An unavailable checkpoint silently substituted another revision or cleared the episode");
+        await ExpectV10Async(() => rt.Training.AdmitAsync(setup with { Plan = null }, owner),
+            "intel.training_plan", "missing admission plan").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.AdmitAsync(setup with { TrainableModules = ["gate", "up", "down", "extra"] }, owner),
+            "intel.training_alora_modules", "unapproved ALORA module").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.AdmitAsync(setup with { FrozenModules = ["router", "shared-experts"] }, owner),
+            "intel.training_alora_frozen", "unfrozen base").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.AdmitAsync(setup with
+            { Plan = plan with { BackendEnvironmentRef = null } }, owner),
+            "intel.training_environment", "guessing an ALORA environment").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.AdmitAsync(setup with { Method = "ALORA-other" }, owner),
+            "intel.training_alora_variant", "unsupported ALORA variant").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.AdmitAsync(setup with { Method = "aLoRA" }, owner),
+            "intel.training_alora_variant", "invocation-token method is separate").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.AdmitAsync(setup with { HyperparametersJson = "{" }, owner),
+            "intel.training_parameters", "malformed parameters").ConfigureAwait(false);
+
+        var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-training-stranger",
+            PrincipalKind.User, "Training Stranger", "training-stranger-pass").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.GetAsync(runId, stranger),
+            "intel.training_scope", "another principal reading a retained run").ConfigureAwait(false);
+        var other = owner with { Scope = owner.Scope with { WorkspaceId = "another-workspace" } };
+        await ExpectV10Async(() => rt.TrainRun.ApplyAsync(readRun, other),
+            "intel.training_scope", "cross-workspace run inspection").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.CheckpointAsync(runId, "other", "state", other),
+            "intel.training_scope", "cross-workspace checkpoint").ConfigureAwait(false);
+        Expect(!(await rt.Training.ListRecentRunsAsync(other).ConfigureAwait(false)).Any(item => item.TrainingRunId == runId),
+            "A training run leaked into another workspace's history");
+
+        var evaluation = new EvaluationRequest(runId, ["held-out"], plan.ServingBaseline, 0.7, 0.8, "evidence", false);
+        var pausedReport = new TrainingControllerReport(runId, plan.SetupRevision, checkpointed.History.Count,
+            TrainingControllerState.Paused, "Foreground work requested", checkpoint);
+        await ExpectV10Async(() => rt.Training.RecordControllerStateAsync(pausedReport, stranger),
+            "intel.training_scope", "another principal injecting a controller report").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.RecordControllerStateAsync(pausedReport with
+            { RetainedCheckpointId = "different" }, owner), "intel.training_stale_report", "stale checkpoint").ConfigureAwait(false);
+        var pausedRun = await rt.Training.RecordControllerStateAsync(pausedReport, owner).ConfigureAwait(false);
+        var paused = await RunAsync(details).ConfigureAwait(false);
+        Expect(paused.CurrentState == "Paused" && paused.CanRequestResume && !paused.CanRequestPause &&
+               paused.CanRequestCancel && !paused.CanEvaluate && !paused.BackgroundLearningEnabledAndAdmitted &&
+               paused.RecoveryBoundaryExplanation == pausedReport.Reason && paused.OpenCheckpointTarget == checkpoint,
+            "A pause discarded the recovery boundary or enabled more work");
+        await ExpectV10Async(() => rt.Training.RecordControllerStateAsync(pausedReport, owner),
+            "intel.training_stale_report", "replaying a controller event").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.EvaluateAsync(evaluation, owner),
+            "intel.evaluation_checkpoint", "evaluating a paused run").ConfigureAwait(false);
+        var blockedRun = await rt.Training.RecordControllerStateAsync(pausedReport with
+        {
+            State = TrainingControllerState.Blocked, Reason = "Awaiting data access",
+            ExpectedEventCount = pausedRun.History.Count
+        }, owner).ConfigureAwait(false);
+        var blocked = await RunAsync(details).ConfigureAwait(false);
+        Expect(blocked.CurrentState == "Blocked" && blocked.RecoveryBoundaryExplanation == "Awaiting data access" &&
+               blocked.CanOpenCheckpoint && blocked.OpenCheckpointTarget == checkpoint,
+            "A blocked run lost its reason or the retained checkpoint");
+        var resume = pausedReport with
+        {
+            State = TrainingControllerState.Resumed, Reason = "Admission revalidated",
+            ExpectedEventCount = blockedRun.History.Count
+        };
+        await ExpectV10Async(() => rt.Training.RecordControllerStateAsync(resume, owner),
+            "intel.training_revalidation", "resuming without scope and backend revalidation").ConfigureAwait(false);
+        var resumed = await rt.Training.RecordControllerStateAsync(resume with
+            { ScopeRevalidated = true, BackendCompatible = true }, owner).ConfigureAwait(false);
+        Expect(resumed.State == "starting" && resumed.Checkpoints.Single().CheckpointId == checkpoint &&
+               !(await RunAsync(details).ConfigureAwait(false)).CanEvaluate,
+            "Resuming claimed a new training checkpoint before receiving one");
+        await rt.Training.CheckpointAsync(runId, "artifact-2", "second retained optimizer", owner).ConfigureAwait(false);
+        Expect((await RunAsync(details).ConfigureAwait(false)).OpenCheckpointTarget == checkpoint,
+            "A later checkpoint silently replaced an episode's exact reference");
+        await ExpectV10Async(() => rt.Training.EvaluateAsync(evaluation with { CandidateScore = double.NaN }, owner),
+            "intel.evaluation_scores", "non-finite score").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.EvaluateAsync(evaluation with { HeldOutTasks = ["same", " same "] }, owner),
+            "intel.evaluation_heldout_required", "duplicate held-out evidence").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.EvaluateAsync(evaluation with { BaselineArtifact = "future" }, owner),
+            "intel.evaluation_baseline", "substituted baseline").ConfigureAwait(false);
+        await rt.Training.EvaluateAsync(evaluation, owner).ConfigureAwait(false);
+        await rt.Training.QualifyServingAsync(runId, owner).ConfigureAwait(false);
+        var qualified = await RunAsync(readRun).ConfigureAwait(false);
+        Expect(qualified.CanPromote && qualified.CurrentState == "Candidate ready", "Qualification implied promotion");
+        await rt.Training.EvaluateAsync(evaluation with { LossOnly = true }, owner).ConfigureAwait(false);
+        var failed = await RunAsync(readRun).ConfigureAwait(false);
+        Expect(!failed.CanPromote && failed.CurrentState == "Evaluation failed" &&
+               !failed.RecordedStages.Contains("Active"), "A failed comparison retained promotion eligibility");
+        await rt.Training.EvaluateAsync(evaluation, owner).ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Training.PromoteAsync(runId, owner),
+            "intel.serving_qualification_required", "re-evaluation reused an earlier qualification").ConfigureAwait(false);
+
+        foreach (var terminal in new[] { TrainingControllerState.Failed, TrainingControllerState.Cancelled })
+        {
+            var independent = await rt.Training.AdmitAsync(setup with
+                { Plan = plan with { BackgroundAdmissionRef = null } }, owner).ConfigureAwait(false);
+            var id = independent.TrainingRunId;
+            await rt.Training.RunAsync(id, owner).ConfigureAwait(false);
+            var candidate = await rt.Training.CheckpointAsync(id, "artifact", "optimizer", owner).ConfigureAwait(false);
+            Expect(!(await RunAsync(details with { RunId = id }).ConfigureAwait(false)).BackgroundLearningEnabledAndAdmitted,
+                "A UI toggle alone claimed background capacity admission");
+            var stopped = await rt.Training.RecordControllerStateAsync(new TrainingControllerReport(id, plan.SetupRevision,
+                candidate.History.Count, terminal, "Controller stopped", candidate.Checkpoints.Single().CheckpointId), owner)
+                .ConfigureAwait(false);
+            var terminalView = await RunAsync(details with { RunId = id }).ConfigureAwait(false);
+            Expect(terminalView.CurrentState == terminal.ToString() && !terminalView.CanRequestPause &&
+                   !terminalView.CanRequestResume && !terminalView.CanRequestCancel && !terminalView.CanEvaluate &&
+                   !terminalView.CanPromote && !terminalView.CanOpenCheckpoint && stopped.Checkpoints.Count == 1 &&
+                   terminalView.RunActions.Contains("Start a new run"),
+                "A failed or cancelled run lost its checkpoint or retained active controls");
+            await ExpectV10Async(() => rt.Training.CheckpointAsync(id, "late", "stale", owner),
+                "intel.training_state", "adding a checkpoint after terminal state").ConfigureAwait(false);
+            await ExpectV10Async(() => rt.Training.EvaluateAsync(evaluation with { TrainingRunId = id }, owner),
+                "intel.evaluation_checkpoint", "evaluating an interrupted run").ConfigureAwait(false);
+        }
+
+        return "Frozen admissions, controller reports, retained checkpoints, held-out evaluation and distinct serving qualification verified with headless metadata.";
     }
 
     private static bool runAll(TrainRunView v) =>
@@ -60071,13 +60240,13 @@ public sealed class VerificationRunner
         await ExpectV10Async(() => rt.Blitz.ObserveAsync(session.SessionId, new ObservationRequest("native-visual", true), rt.OwnerContext), "intel.blitz_session_closed", "observe on closed Blitz session").ConfigureAwait(false);
 
         var training = await rt.Training.AdmitAsync(
-            new TrainingAdmissionRequest("verify-base", "sha256:base", "ALORA", "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["router", "shared-experts"], "{\"rank\":8}", "dulche-verify"),
+            new TrainingAdmissionRequest("verify-base", "sha256:base", "ALORA", "licence:apache-2.0", true, "dataset:owned", ["gate", "up", "down"], ["base", "router", "shared-experts"], "{\"rank\":8}", "dulche-verify", VerificationTrainingPlan("baseline")),
             rt.OwnerContext).ConfigureAwait(false);
         Expect(training.State == "admitted" && training.TrainableModules.Count == 3, "valid ALORA training was not admitted");
         await ExpectV10Async(() => rt.Training.AdmitAsync(new TrainingAdmissionRequest("verify-base", "sha256:base", "ALORA", "licence:apache-2.0", true, "dataset:owned", ["router"], ["base"], "{}", "runtime"), rt.OwnerContext), "intel.training_frozen_violation", "frozen/router training").ConfigureAwait(false);
         await ExpectV10Async(() => rt.Training.AdmitAsync(new TrainingAdmissionRequest("verify-base", "sha256:base", "LORA", "licence:none", false, "dataset:unknown", ["down"], ["base"], "{}", "runtime"), rt.OwnerContext), "intel.permission_required", "training licence eligibility").ConfigureAwait(false);
         var running = await rt.Training.RunAsync(training.TrainingRunId, rt.OwnerContext).ConfigureAwait(false);
-        Expect(running.State == "running", "training did not start");
+        Expect(running.State == "starting", "the start request must wait for controller evidence");
         var checkpoint = await rt.Training.CheckpointAsync(training.TrainingRunId, "artifact:step-1", "optimizer+sampler+state", rt.OwnerContext).ConfigureAwait(false);
         Expect(checkpoint.Checkpoints.Count == 1 && checkpoint.Checkpoints[0].OptimizerState.Length > 0, "training checkpoint did not record optimizer state");
         var lossOnly = await rt.Training.EvaluateAsync(new EvaluationRequest(training.TrainingRunId, ["held-out-1"], "baseline", 0.70, 0.80, "evidence:eval:loss", LossOnly: true), rt.OwnerContext).ConfigureAwait(false);

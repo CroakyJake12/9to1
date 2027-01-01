@@ -403,30 +403,52 @@ public sealed class TrainingService : ITrainingService
             throw V10Guard.Denied("intel.permission_required", "F-INTEL", "Training admission requires recorded licence and dataset eligibility.", ctx.TraceId);
         }
 
-        if (request.TrainableModules.Count == 0)
-        {
+        if (ctx.Scope.PrincipalId != ctx.Principal.PrincipalId || string.IsNullOrWhiteSpace(ctx.Scope.PrincipalId))
+            throw V10Guard.Denied("intel.training_scope", "F-INTEL", "The training scope does not match the current user.");
+
+        var trainable = Modules(request.TrainableModules);
+        var frozen = Modules(request.FrozenModules);
+        if (trainable.Count == 0)
             throw V10Guard.Validation("intel.training_modules_required", "F-INTEL", "Training admission must declare trainable modules.");
+
+        if (trainable.Overlaps(["base", "router", "shared-expert", "shared-experts", "gatekeeper"]) ||
+            trainable.Overlaps(frozen))
+            throw V10Guard.Validation("intel.training_frozen_violation", "F-INTEL",
+                "Base, router and shared experts remain frozen. A module cannot be both frozen and trainable.");
+
+        var method = request.Method.Trim();
+        var alora = string.Equals(method, "ALORA", StringComparison.OrdinalIgnoreCase);
+        if (method == "aLoRA" || (!alora && method.Contains("ALORA", StringComparison.OrdinalIgnoreCase)))
+            throw V10Guard.Unsupported("intel.training_alora_variant", "F-INTEL",
+                "Select ALORA explicitly. Invocation-token aLoRA is a separate method.");
+        if (alora)
+        {
+            if (!trainable.SetEquals(["gate", "up", "down"]))
+                throw V10Guard.Validation("intel.training_alora_modules", "F-INTEL",
+                    "ALORA training selects only gate, up and down adapters for selected experts.");
+            if (!frozen.IsSupersetOf(["base", "router", "shared-experts"]))
+                throw V10Guard.Validation("intel.training_alora_frozen", "F-INTEL",
+                    "ALORA requires the base, router and shared experts to remain frozen.");
         }
 
-        var forbidden = new[] { "base", "router", "shared-expert", "shared_experts", "gatekeeper" };
-        if (request.TrainableModules.Any(module => forbidden.Contains(module, StringComparer.OrdinalIgnoreCase)))
+        if (request.Plan is not { } plan || new[] { plan.SetupRevision, plan.Reviewer, plan.RewardDefinition,
+                plan.EvaluationPlan, plan.PromotionPolicy, plan.ServingBaseline }.Any(string.IsNullOrWhiteSpace) ||
+            string.Equals(plan.Reviewer.Trim(), request.BaseModel.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw V10Guard.Validation("intel.training_plan", "F-INTEL",
+                "Save the setup, independent reviewer, reward, evaluation plan, promotion policy and baseline before starting.");
+        if (alora && string.IsNullOrWhiteSpace(plan.BackendEnvironmentRef))
+            throw V10Guard.Validation("intel.training_environment", "F-INTEL",
+                "ALORA requires retained evidence for its verified backend environment.");
+
+        var parametersJson = request.HyperparametersJson ?? string.Empty;
+        try
         {
-            throw V10Guard.Validation("intel.training_frozen_violation", "F-INTEL", "Base, router and shared experts remain frozen; only selected expert adapters may train.");
+            using var parameters = JsonDocument.Parse(parametersJson);
+            if (parameters.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException();
         }
-
-        if (request.Method.Contains("ALORA", StringComparison.OrdinalIgnoreCase))
+        catch (JsonException)
         {
-            if (!request.TrainableModules.Contains("gate", StringComparer.OrdinalIgnoreCase) ||
-                !request.TrainableModules.Contains("up", StringComparer.OrdinalIgnoreCase) ||
-                !request.TrainableModules.Contains("down", StringComparer.OrdinalIgnoreCase))
-            {
-                throw V10Guard.Validation("intel.training_alora_modules", "F-INTEL", "ALORA training selects only gate, up and down adapters for selected experts.");
-            }
-
-            if (!new[] { "router", "shared-experts" }.All(frozen => request.FrozenModules.Contains(frozen, StringComparer.OrdinalIgnoreCase)))
-            {
-                throw V10Guard.Validation("intel.training_alora_frozen", "F-INTEL", "ALORA requires the base, router and shared experts to remain frozen.");
-            }
+            throw V10Guard.Validation("intel.training_parameters", "F-INTEL", "Training parameters must be a JSON object.");
         }
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -439,20 +461,23 @@ public sealed class TrainingService : ITrainingService
                     "admitted",
                     request.BaseModel,
                     request.BaseHash,
-                    request.Method,
+                    method,
                     request.LicenceEvidence,
                     request.DatasetProvenance,
-                    request.TrainableModules.ToArray(),
-                    request.FrozenModules.ToArray(),
-                    request.HyperparametersJson,
+                    trainable.ToArray(),
+                    frozen.ToArray(),
+                    parametersJson,
                     request.Runtime,
                     [],
                     null,
                     false,
                     false,
-                    DateTimeOffset.UtcNow);
-                state.Runs[run.TrainingRunId] = run;
-                return run;
+                    DateTimeOffset.UtcNow)
+                {
+                    AdmittedScope = ctx.Scope,
+                    Plan = plan
+                };
+                return Store(state, run, plan.SetupRevision);
             }, ct).ConfigureAwait(false);
         }
         finally
@@ -470,15 +495,56 @@ public sealed class TrainingService : ITrainingService
         {
             return await _state.MutateAsync(state =>
             {
-                var run = Read(state, trainingRunId);
+                var run = Read(state, trainingRunId, ctx);
                 if (run.State != "admitted")
                 {
                     throw V10Guard.Conflict("intel.training_state", "F-INTEL", "Only an admitted training run can start.", ctx.TraceId);
                 }
 
-                var running = run with { State = "running" };
-                state.Runs[trainingRunId] = running;
-                return running;
+                return Store(state, run with { State = "starting" });
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<TrainingRun> RecordControllerStateAsync(TrainingControllerReport report, RequestContext ctx,
+        CancellationToken ct = default)
+    {
+        V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(report, nameof(report));
+        V10Guard.Required(report.TrainingRunId, nameof(report.TrainingRunId));
+        V10Guard.Required(report.Reason, nameof(report.Reason));
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await _state.MutateAsync(state =>
+            {
+                var run = Read(state, report.TrainingRunId, ctx);
+                if (run.Plan?.SetupRevision != report.SetupRevision || run.History.Count != report.ExpectedEventCount ||
+                    run.Checkpoints.LastOrDefault()?.CheckpointId != report.RetainedCheckpointId)
+                    throw V10Guard.Conflict("intel.training_stale_report", "F-INTEL",
+                        "The run has changed. Refresh its setup, history and retained checkpoint.");
+
+                var active = run.State is "starting" or "running";
+                var retained = run.State is "paused" or "blocked";
+                var next = report.State switch
+                {
+                    TrainingControllerState.Paused when active => "paused",
+                    TrainingControllerState.Blocked when active || run.State == "paused" => "blocked",
+                    TrainingControllerState.Failed when active => "failed",
+                    TrainingControllerState.Cancelled when active || retained || run.State == "admitted" => "cancelled",
+                    TrainingControllerState.Resumed when retained && report.ScopeRevalidated && report.BackendCompatible
+                        => "starting",
+                    TrainingControllerState.Resumed when retained =>
+                        throw V10Guard.Denied("intel.training_revalidation", "F-INTEL",
+                            "Revalidate the captured data scope and backend compatibility before resuming."),
+                    _ => throw V10Guard.Conflict("intel.training_state", "F-INTEL",
+                        "This controller transition is unavailable for the current run.")
+                };
+                return Store(state, run with { State = next }, report.Reason.Trim());
             }, ct).ConfigureAwait(false);
         }
         finally
@@ -498,16 +564,15 @@ public sealed class TrainingService : ITrainingService
         {
             return await _state.MutateAsync(state =>
             {
-                var run = Read(state, trainingRunId);
-                if (run.State is not ("running" or "admitted"))
+                var run = Read(state, trainingRunId, ctx);
+                if (run.State is not ("starting" or "running"))
                 {
-                    throw V10Guard.Conflict("intel.training_state", "F-INTEL", "Checkpoints require an admitted or running training run.", ctx.TraceId);
+                    throw V10Guard.Conflict("intel.training_state", "F-INTEL", "Request a run before recording a checkpoint.", ctx.TraceId);
                 }
 
                 var checkpoint = new TrainingCheckpoint($"training-checkpoint-{Guid.NewGuid():N}", trainingRunId, run.Checkpoints.Count + 1, artifactHash, optimizerState, DateTimeOffset.UtcNow);
                 var updated = run with { State = "running", Checkpoints = [.. run.Checkpoints, checkpoint] };
-                state.Runs[trainingRunId] = updated;
-                return updated;
+                return Store(state, updated, checkpoint.CheckpointId);
             }, ct).ConfigureAwait(false);
         }
         finally
@@ -523,7 +588,10 @@ public sealed class TrainingService : ITrainingService
         V10Guard.Required(request.TrainingRunId, nameof(request.TrainingRunId));
         V10Guard.Required(request.BaselineArtifact, nameof(request.BaselineArtifact));
         V10Guard.Required(request.EvidenceRef, nameof(request.EvidenceRef));
-        if (request.HeldOutTasks.Count == 0)
+        if (!double.IsFinite(request.CandidateScore) || !double.IsFinite(request.BaselineScore))
+            throw V10Guard.Validation("intel.evaluation_scores", "F-INTEL", "Both comparison scores must be finite.");
+        if (request.HeldOutTasks is not { Count: > 0 } || request.HeldOutTasks.Any(string.IsNullOrWhiteSpace) ||
+            request.HeldOutTasks.Select(task => task.Trim()).Distinct(StringComparer.Ordinal).Count() != request.HeldOutTasks.Count)
         {
             throw V10Guard.Validation("intel.evaluation_heldout_required", "F-INTEL", "Evaluation requires independent held-out tasks.");
         }
@@ -533,19 +601,27 @@ public sealed class TrainingService : ITrainingService
         {
             return await _state.MutateAsync(state =>
             {
-                var run = Read(state, request.TrainingRunId);
-                var passed = !request.LossOnly && request.CandidateScore >= request.BaselineScore && request.HeldOutTasks.Count > 0;
+                var run = Read(state, request.TrainingRunId, ctx);
+                if (run.State is not ("running" or "evaluated" or "qualified" or "rolled-back") ||
+                    run.Promoted || run.Checkpoints.Count == 0)
+                    throw V10Guard.Conflict("intel.evaluation_checkpoint", "F-INTEL",
+                        "Choose an unpromoted run with a recorded checkpoint for evaluation.");
+                if (run.Plan?.ServingBaseline != request.BaselineArtifact)
+                    throw V10Guard.Conflict("intel.evaluation_baseline", "F-INTEL",
+                        "Compare against the serving baseline captured for this run.");
+                var passed = !request.LossOnly && request.CandidateScore >= request.BaselineScore;
                 var result = new EvaluationResult(
                     $"evaluation-{Guid.NewGuid():N}",
                     request.TrainingRunId,
                     passed,
                     request.CandidateScore,
                     request.BaselineScore,
-                    request.HeldOutTasks.ToArray(),
+                    request.HeldOutTasks.Select(task => task.Trim()).ToArray(),
                     request.EvidenceRef,
                     request.LossOnly ? "loss-only (not sufficient)" : "held-out task comparison",
                     DateTimeOffset.UtcNow);
-                state.Runs[request.TrainingRunId] = run with { State = "evaluated", Evaluation = result };
+                Store(state, run with { State = "evaluated", Evaluation = result, ServingQualified = false },
+                    result.EvaluationId);
                 return result;
             }, ct).ConfigureAwait(false);
         }
@@ -564,15 +640,15 @@ public sealed class TrainingService : ITrainingService
         {
             return await _state.MutateAsync(state =>
             {
-                var run = Read(state, trainingRunId);
+                var run = Read(state, trainingRunId, ctx);
                 if (run.Evaluation is null || !run.Evaluation.Passed)
                 {
                     throw V10Guard.Conflict("intel.evaluation_required", "F-INTEL", "Serving qualification requires a passed independent evaluation.", ctx.TraceId);
                 }
 
-                var qualified = run with { State = "qualified", ServingQualified = true };
-                state.Runs[trainingRunId] = qualified;
-                return qualified;
+                if (run.Promoted || run.Checkpoints.Count == 0)
+                    throw V10Guard.Conflict("intel.training_state", "F-INTEL", "Qualify an unpromoted checkpoint.");
+                return Store(state, run with { State = "qualified", ServingQualified = true });
             }, ct).ConfigureAwait(false);
         }
         finally
@@ -590,7 +666,7 @@ public sealed class TrainingService : ITrainingService
         {
             return await _state.MutateAsync(state =>
             {
-                var run = Read(state, trainingRunId);
+                var run = Read(state, trainingRunId, ctx);
                 if (run.Evaluation is null || !run.Evaluation.Passed)
                 {
                     throw V10Guard.Conflict("intel.evaluation_required", "F-INTEL", "Promotion requires a passed independent evaluation.", ctx.TraceId);
@@ -601,9 +677,9 @@ public sealed class TrainingService : ITrainingService
                     throw V10Guard.Conflict("intel.serving_qualification_required", "F-INTEL", "Promotion requires separate serving qualification.", ctx.TraceId);
                 }
 
-                var promoted = run with { State = "promoted", Promoted = true };
-                state.Runs[trainingRunId] = promoted;
-                return promoted;
+                if (run.Promoted || run.Checkpoints.Count == 0)
+                    throw V10Guard.Conflict("intel.training_state", "F-INTEL", "Choose an unpromoted checkpoint.");
+                return Store(state, run with { State = "promoted", Promoted = true });
             }, ct).ConfigureAwait(false);
         }
         finally
@@ -621,16 +697,14 @@ public sealed class TrainingService : ITrainingService
         {
             return await _state.MutateAsync(state =>
             {
-                var run = Read(state, trainingRunId);
+                var run = Read(state, trainingRunId, ctx);
                 if (!run.Promoted)
                 {
                     throw V10Guard.Conflict("intel.rollback_requires_promotion", "F-INTEL",
                         "Rollback requires a promoted training run.", ctx.TraceId);
                 }
 
-                var rolledBack = run with { State = "rolled-back", Promoted = false };
-                state.Runs[trainingRunId] = rolledBack;
-                return rolledBack;
+                return Store(state, run with { State = "rolled-back", Promoted = false });
             }, ct).ConfigureAwait(false);
         }
         finally
@@ -646,7 +720,7 @@ public sealed class TrainingService : ITrainingService
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await _state.ReadAsync(state => Read(state, trainingRunId), ct).ConfigureAwait(false);
+            return await _state.ReadAsync(state => Read(state, trainingRunId, ctx), ct).ConfigureAwait(false);
         }
         finally
         {
@@ -662,8 +736,10 @@ public sealed class TrainingService : ITrainingService
         try
         {
             return await _state.ReadAsync(state => state.Runs.Values
+                .Where(run => Owned(run, ctx))
                 .OrderByDescending(run => run.CreatedAt)
                 .Take(32)
+                .Select(Snapshot)
                 .ToArray(), ct).ConfigureAwait(false);
         }
         finally
@@ -672,10 +748,55 @@ public sealed class TrainingService : ITrainingService
         }
     }
 
-    private static TrainingRun Read(TrainingStore state, string trainingRunId) =>
-        state.Runs.TryGetValue(trainingRunId, out var run)
-            ? run
-            : throw V10Guard.NotFound("intel.training_not_found", "F-INTEL", "The training run does not exist.");
+    private static HashSet<string> Modules(IReadOnlyList<string>? names)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (names is null || names.Any(name => string.IsNullOrWhiteSpace(name) ||
+            !result.Add(name.Trim().ToLowerInvariant() switch
+            {
+                "shared_expert" => "shared-expert",
+                "shared_experts" => "shared-experts",
+                _ => name.Trim()
+            })))
+            throw V10Guard.Validation("intel.training_modules_invalid", "F-INTEL", "Use distinct, named training modules.");
+        return result;
+    }
+
+    private static TrainingRun Store(TrainingStore state, TrainingRun run, string? reference = null)
+    {
+        var updated = run with
+        {
+            History = [.. run.History, new TrainingRunEvent(run.State, DateTimeOffset.UtcNow, reference)]
+        };
+        state.Runs[updated.TrainingRunId] = Snapshot(updated);
+        return updated;
+    }
+
+    private static bool Owned(TrainingRun run, RequestContext ctx) =>
+        run.AdmittedScope is { } scope && scope.PrincipalId == ctx.Principal.PrincipalId &&
+        scope.PrincipalId == ctx.Scope.PrincipalId && scope.TenantId == ctx.Scope.TenantId &&
+        scope.WorkspaceId == ctx.Scope.WorkspaceId;
+
+    private static TrainingRun Read(TrainingStore state, string trainingRunId, RequestContext ctx)
+    {
+        if (!state.Runs.TryGetValue(trainingRunId, out var run))
+            throw V10Guard.NotFound("intel.training_not_found", "F-INTEL", "The training run does not exist.");
+        if (!Owned(run, ctx))
+            throw V10Guard.Denied("intel.training_scope", "F-INTEL",
+                run.AdmittedScope is null ? "This older run has no verified owner. Keep it for recovery."
+                    : "This training run belongs to another user or workspace.", ctx.TraceId);
+        return Snapshot(run);
+    }
+
+    // IReadOnlyList may wrap a mutable array or a list deserialized from the state file.
+    private static TrainingRun Snapshot(TrainingRun run) => run with
+    {
+        TrainableModules = run.TrainableModules.ToArray(),
+        FrozenModules = run.FrozenModules.ToArray(),
+        History = run.History.ToArray(),
+        Checkpoints = run.Checkpoints.ToArray(),
+        Evaluation = run.Evaluation is null ? null : run.Evaluation with { HeldOutTasks = run.Evaluation.HeldOutTasks.ToArray() }
+    };
 
     private sealed class TrainingStore
     {

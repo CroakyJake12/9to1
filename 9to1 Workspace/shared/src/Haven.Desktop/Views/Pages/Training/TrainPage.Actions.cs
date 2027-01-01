@@ -190,9 +190,9 @@ public sealed partial class TrainPage
 
     private async Task StartAsync(CancellationToken token)
     {
-        if (_page == "setup" && (_dirty || _session.State.Setup is null))
+        if (_page == "setup" && (_dirty || _session.State.ConfirmedSetup is null))
             throw new InvalidOperationException("Save the configuration revision before starting its workflow.");
-        if (_page == "setup" && _session.State.Setup is { } captured)
+        if (_page == "setup" && _session.State.ConfirmedSetup is { } captured)
         {
             SelectRun("objectives", captured.Id);
             await _session.SelectAsync(_selectedKind, _selectedId, token);
@@ -206,7 +206,7 @@ public sealed partial class TrainPage
         }
         else if (_selectedKind == "objectives")
         {
-            var setup = _session.State.Setup;
+            var setup = _session.State.ConfirmedSetup;
             if (setup?.Id != _selectedId || string.IsNullOrWhiteSpace(setup.WorkflowId) ||
                 !TrainSetup.IsDigest(setup.WorkflowSha256))
                 throw new InvalidOperationException("Select an exact registered training workflow in Setup and save its revision before Start.");
@@ -576,7 +576,7 @@ public sealed partial class TrainPage
         _bindings.Set("Train.ShowRuns", _page == "overview" && Select("runs").ItemCount > 0);
         _bindings.Set("Train.CanShowNew", !_dirty);
         _bindings.Set("Train.HasSetup", _dirty || _session.State.Setup is not null);
-        _bindings.Set("Train.SetupLabel", _dirty ? "Resume draft" : "Edit saved setup");
+        _bindings.Set("Train.SetupLabel", _dirty || _session.State.ConfirmedSetup is null ? "Resume draft" : "Edit saved setup");
         _bindings.Set("Train.ShowStart", _page == "setup" && _setupStep == SetupSteps.Length - 1 ||
             _page is not ("setup" or "overview" or "workflows") && _selectedId.Length > 0);
         _bindings.Set("Train.HasSelection", _selectedId.Length > 0);
@@ -591,8 +591,10 @@ public sealed partial class TrainPage
         var phase = TrainJson.Text(actualRun, "state", TrainJson.Text(actualRun, "phase"));
         var cycle = _selectedKind == "cycles" || _linkedCycle is not null;
         var terminalCycle = cycle && IsTerminalCycle(phase);
-        var canStart = (_page == "setup" && !_dirty && _session.State.Setup is not null) || (_page != "setup" && HasObservedSelection &&
-            (_selectedKind == "objectives" && phase == "saved" ||
+        var setup = _session.State.ConfirmedSetup;
+        var ready = setup is { WorkflowId.Length: > 0 } && TrainSetup.IsDigest(setup.WorkflowSha256);
+        var canStart = (_page == "setup" && !_dirty && ready) || (_page != "setup" && HasObservedSelection &&
+            (_selectedKind == "objectives" && ready && setup?.Id == _selectedId && phase == "saved" ||
              _selectedKind == "cycles" && phase is "baseline" or "plan"));
         var resumable = cycle ? phase is "paused" or "interrupted" or "blocked" :
             _selectedKind == "jobs" && phase is "paused" or "interrupted" or "failed" or "blocked";

@@ -344,7 +344,7 @@ public sealed class V10Runtime
         StoryRoutes = new StoryRoutesService();
         StoryReader = new StoryReaderService();
         Train = new TrainService();
-        TrainRun = new TrainRunService();
+        TrainRun = new TrainRunService(Training);
         TrainReviewFeedback = new TrainReviewFeedbackService();
         VoiceVision = new VoiceVisionService(CapturePermissions);
         VoiceVisionModes = new VoiceVisionModesService();
