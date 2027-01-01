@@ -11,7 +11,7 @@ using HavenText = Haven.UI.Components.Text;
 namespace Haven.Desktop.Tests;
 
 /// <summary>
-/// V8 Atlas chrome (s5.B.d.i–iv): menu row, trailing toolbar group, anchored
+/// Workbook commands (V8 s5.B.d.i–iv), responsive toolbar, anchored
 /// formula editor with commit/cancel and function help, named ranges, and the
 /// exact-action AI review. Interactions use the retained Haven buttons/inputs
 /// through their ordinary KeyDown activation, as in DataChartInsertionTests.
@@ -19,37 +19,35 @@ namespace Haven.Desktop.Tests;
 public sealed class DataAtlasChromeTests
 {
     [AvaloniaFact]
-    public void Atlas_toolbar_and_menubar_groups_are_present_with_real_dispatch_targets()
+    public void Workbook_commands_remain_available_through_the_toolbar_and_more_menu()
     {
         var workbook = CreateWorkbook();
         using var page = CreatePage(workbook, out _);
         page.InitializeAsync(TestContext.Current.CancellationToken).GetAwaiter().GetResult();
 
-        var menuLabels = page.Route.MenuBar.Children.OfType<HavenButton>().Select(button => button.Content?.ToString()).ToArray();
-        Assert.Equal(new[] { "File", "Edit", "Insert", "Format", "Data", "Tools", "View", "Help" }, menuLabels);
+        var menu = page.Route.MenuBar.DescendantsAndSelf().OfType<HavenButton>().ToArray();
+        Assert.Equal(["Data.Menu.File", "Data.Grid.Undo", "Data.Grid.Redo"], menu.Select(button => button.Name));
+        Assert.All(menu, button => Assert.False(string.IsNullOrWhiteSpace(button.Accessibility.AccessibleName)));
 
-        var toolbarNames = page.Route.WorkbookToolbar.Children.Select(element => element.Name).ToArray();
-        Assert.Contains("Data.Grid.Undo", toolbarNames);
-        Assert.Contains("Data.Grid.Redo", toolbarNames);
-        Assert.Contains("Data.Chart.Create", toolbarNames);
-        Assert.Contains("Data.Toolbar.Functions", toolbarNames);
-        Assert.Contains("Data.Toolbar.Filter", toolbarNames);
-        Assert.Contains("Data.Toolbar.Sql", toolbarNames);
-        Assert.Contains("Data.Toolbar.ReviewAi", toolbarNames);
-
-        Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Format.Italic");
-        Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Format.Left");
-        Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Format.FontSize");
-        Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Format.FontFamily");
+        var toolbar = page.Route.WorkbookToolbar.DescendantsAndSelf().Select(element => element.Name).ToArray();
+        foreach (var command in new[] { "Data.Chart.Create", "Data.Toolbar.Functions", "Data.Toolbar.Filter",
+                     "Data.Toolbar.Sql", "Data.Toolbar.Italic", "Data.Toolbar.Align", "Data.Toolbar.Size",
+                     "Data.Toolbar.Font", "Data.Toolbar.More" })
+            Assert.Contains(command, toolbar);
         Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Workbook.Share");
+        Assert.Contains(page.SceneRoot.DescendantsAndSelf(), element => element.Name == "Data.Toolbar.ReviewAi");
+        Assert.Equal(HavenLayout.Grid, page.Route.WorkbookToolbar.Layout);
+        Assert.Equal(HavenLayout.Grid, page.Route.MenuBar.Layout);
 
-        // Responsive toolbars wrap to visible lines instead of scrolling off-edge.
-        Assert.Equal(HavenLayout.Wrap, page.Route.WorkbookToolbar.Layout);
-        Assert.Equal(HavenLayout.Wrap, page.Route.MenuBar.Layout);
+        Activate(page, "Data.Toolbar.More");
+        var popup = Assert.Single(page.SceneRoot.DescendantsAndSelf().OfType<PopupMenu>());
+        var entries = popup.Card.Children.OfType<HavenButton>().Select(item => item.Content).ToArray();
+        foreach (var label in new[] { "Edit", "Insert", "Format", "Data", "Tools", "View", "Help" })
+            Assert.Contains(label, entries);
     }
 
     [AvaloniaFact]
-    public async Task Chart_panel_lives_in_the_right_workspace_host_not_the_editor_flow()
+    public async Task Chart_editor_opens_in_the_workbook_inspector()
     {
         var workbook = CreateWorkbook();
         using var page = CreatePage(workbook, out _);
@@ -57,7 +55,7 @@ public sealed class DataAtlasChromeTests
         Grid(page).SelectRange(0, 0, 2, 0);
         Activate(page, "Data.Chart.Create");
         var card = Element<Container>(page, "Data.Chart.Editor");
-        Assert.Equal("Data.Chart.Host", card.Parent?.Name);
+        Assert.Equal("Data.Inspector.Body", card.Parent?.Name);
         Assert.Equal(HavenVisibility.Visible, card.GetValue(HavenProperties.Visibility));
     }
 
@@ -114,7 +112,9 @@ public sealed class DataAtlasChromeTests
             Assert.Equal(2, (await repository.ListAsync(TestContext.Current.CancellationToken)).Count);
 
             Assert.True(await page.ImportFromPathAsync(destination, TestContext.Current.CancellationToken));
-            Assert.Equal("copy-test", page.Workbook!.Title);
+            Assert.Equal("copy-test (import)", page.Workbook!.Title);
+            Assert.NotEqual(workbook.Id, page.Workbook.Id);
+            Assert.Equal(3, (await repository.ListAsync(TestContext.Current.CancellationToken)).Count);
             Assert.Equal("2", page.Workbook.Sheets[0].GetCell(0, 0)?.Value);
         }
         finally

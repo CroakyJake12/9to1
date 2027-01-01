@@ -15,9 +15,9 @@ public sealed class DataChartInsertionTests
 {
     [AvaloniaTheory]
     [InlineData("Data.Chart.Cancel", false)]
-    [InlineData("Data.Chart.Close", false)]
+    [InlineData("Data.Inspector.Close", false)]
     [InlineData("Data.Chart.Cancel", true)]
-    [InlineData("Data.Chart.Close", true)]
+    [InlineData("Data.Inspector.Close", true)]
     public async Task Chart_preview_can_be_cancelled_without_changing_the_workbook(string closeAction, bool hasSavedChart)
     {
         var workbook = CreateWorkbook("Sales workbook");
@@ -33,6 +33,11 @@ public sealed class DataChartInsertionTests
         Grid(page).SelectRange(0, 0, 2, 2);
 
         Activate(page, "Data.Chart.Create");
+        if (hasSavedChart)
+        {
+            var menu = Assert.Single(page.SceneRoot.DescendantsAndSelf().OfType<PopupMenu>());
+            PressEnter(Assert.Single(menu.Card.Children.OfType<HavenButton>(), item => item.Content == "Chart from selection"));
+        }
         Field(page, "Data.Chart.Title").Text = "Uncommitted forecast";
         Field(page, "Data.Chart.Series").Text = "C";
         Field(page, "Data.Chart.XAxis").Text = "Month";

@@ -1,5 +1,6 @@
 <Cui Version="1">
   <Actions>
+    <Action name="SubmitFilter" command="Filter" parameter="{Binding Event}" />
     <Action name="SelectView" command="SelectView" parameter="{Binding view.ID}" />
     <Action name="SelectField" command="SelectField" parameter="{Binding field.ID}" />
     <Action name="OpenRecord" command="OpenRecord" parameter="{Binding item.ID}" />
@@ -35,7 +36,7 @@
             </Repeat>
           </Button>
         </Container>
-        <Input Type="Text" Value="{Binding FilterText, mode=TwoWay}" SubmitAction="Filter" PlaceholderText="Contains…"
+        <Input Type="Text" Value="{Binding FilterText, mode=TwoWay}" SubmitAction="SubmitFilter" PlaceholderText="Contains…"
                Width="120" AccessibleName="Filter value" />
         <Button Content="Apply" Action="Filter" Tooltip="{Binding FilterHint}" />
         <Button Content="Sort ↑" Action="SortAscending" AccessibleName="Sort from first to last" />
@@ -111,8 +112,10 @@
         <Repeat Source="{Binding Editors}" As="field" Key="{Binding field.ID}">
           <Container Type="Grid" ColumnSizes="0.7fr 1.3fr" CellGap="8" Margin="0 2">
             <Text Text="{Binding field.Title}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Text Column="1" Active="{Binding field.Locked}" Text="{Binding field.Value}" TextWrapping="Wrap"
+                  AccessibleName="{Binding field.Name}" VerticalAlignment="Center" />
             <Input Column="1" Type="Text" Active="{Binding field.TextInput}" Value="{Binding field.Value, mode=TwoWay}"
-                   IsReadOnly="{Binding field.Locked}" PlaceholderText="{Binding field.Hint}" AccessibleName="{Binding field.Name}" />
+                   PlaceholderText="{Binding field.Hint}" AccessibleName="{Binding field.Name}" />
             <Input Column="1" Type="Select" Active="{Binding field.Pick}" ItemsSource="{Binding field.Choices}"
                    SelectedIndex="{Binding field.Index, mode=TwoWay}" AccessibleName="{Binding field.Name}" />
           </Container>
