@@ -2304,5 +2304,82 @@
       "tests/TestFiles/Skia/Shapes/Rectangle/Rectangle_Stroke_Fill.expected.png",
       "tests/TestFiles/Skia/Shapes/Rectangle/Rectangle_Stroke_Fill_ClipToBounds.expected.png"
     ]
+  },
+  "maintained_source": {
+    "tree": "8ebe930cc3f7f90b664739872cde203fba5ce364",
+    "changes": [
+      {
+        "path": "build/9to1-source-build.md",
+        "before": "84fc6c1da6c480074da9cf34b6fdaae0d3ac874b",
+        "after": "661eb791b3ea893e5c4f8a17086b2b133ad38281",
+        "purpose": "Record the two build-time gitlinks and the platform revision."
+      },
+      {
+        "path": "src/Avalonia.Base/Threading/DispatcherOperation.cs",
+        "before": "ea48fa31b03e2476b1eddbd820a69cd18be56ef8",
+        "after": "c3e6c916da6edb16ffb8c15b3ccad86f52b07398",
+        "purpose": "Preserve the caller execution context across dispatcher operations and completion callbacks."
+      },
+      {
+        "path": "src/Avalonia.Controls/ComboBox.cs",
+        "before": "1571eb9fe768d9e6be693521fb901b4d5cd3c71b",
+        "after": "ea40b4d5630e244ce1ce292e6c029c179d085a17",
+        "purpose": "Restore keyboard focus on Escape in embedded selectors."
+      },
+      {
+        "path": "src/Avalonia.Controls/MenuItem.cs",
+        "before": "6bd038346393524588825407ca3dcb330b88c81c",
+        "after": "687a5f6080b9ab74936ae7d4244805a270a22c6a",
+        "purpose": "Keep focus in menu editors when their focus event bubbles."
+      },
+      {
+        "path": "src/Avalonia.Controls/Platform/DefaultMenuInteractionHandler.cs",
+        "before": "38bae7be8a98e957890090f84f840c279361a8d2",
+        "after": "4bad8380cc7d9aa9097ea4151f83629e0e32e558",
+        "purpose": "Make nested menu attach and detach safe during popup re-entry."
+      },
+      {
+        "path": "src/Avalonia.Controls/Platform/IPopupImpl.cs",
+        "before": "388c447243196bcfe52b5955de767d9d505631a3",
+        "after": "7a6b9bdbcaacca23a1da79878c5133b7cbb323ba",
+        "purpose": "Expose an optional native rounded clip."
+      },
+      {
+        "path": "src/Avalonia.Controls/Platform/ITopLevelImpl.cs",
+        "before": "bab5e4ffe9292a494f34bab7d12ba75322490a8f",
+        "after": "b7897148ee5e7e555e804fb134a0ee7084a9ad9c",
+        "purpose": "Allow a native popup over an embedded child."
+      },
+      {
+        "path": "src/Avalonia.Controls/Primitives/OverlayPopupHost.cs",
+        "before": "4e46406dd38b37d46acf4a4b0fbd064cf9377ae9",
+        "after": "783c5398b7934043f7b5b385be5b25bb6980a5a3",
+        "purpose": "Respect the requested host when creating popups above embedded controls."
+      },
+      {
+        "path": "src/Avalonia.Controls/Primitives/Popup.cs",
+        "before": "f6ef8e58fcda33289d393dff1695e26603482e51",
+        "after": "9e5fcd29d33cea0bde6e15e5240e9250072820e9",
+        "purpose": "Opt into a native popup with explicit overlay precedence."
+      },
+      {
+        "path": "src/Avalonia.Controls/TopLevelHost.Decorations.cs",
+        "before": "11f3dc3adafded85f3fa69ff49d43c4ff96ece6e",
+        "after": "a35b6d8103318d1592ce2e40f85b554c163505e4",
+        "purpose": "Preserve resize grips on client-decorated windows."
+      },
+      {
+        "path": "src/Avalonia.X11/X11Window.Xdnd.cs",
+        "before": null,
+        "after": "f51f4a0c9cb9006f0f3e3797d1730221e7bdc5dd",
+        "purpose": "Implement the X11 drag-and-drop protocol in the maintained platform source."
+      },
+      {
+        "path": "src/Avalonia.X11/X11Window.cs",
+        "before": "661c720f407ca3a77324dead56aed89ed37624d3",
+        "after": "d4335e27d80fef0e6f23120cdfffd770d75db37d",
+        "purpose": "Handle X11 popup clipping, focus restoration, native drag and resize grips."
+      }
+    ]
   }
 }
