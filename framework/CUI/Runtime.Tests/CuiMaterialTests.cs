@@ -22,7 +22,7 @@ public sealed class CuiMaterialTests
     }
 
     [Fact]
-    public void Materials_are_professional_only_with_exact_other_theme_and_contrast_fallbacks()
+    public void Preset_materials_use_their_own_surfaces_and_keep_solid_contrast_fallbacks()
     {
         foreach (var theme in Enum.GetValues<CuiTheme>())
         foreach (var appearance in Enum.GetValues<CuiAppearance>())
@@ -62,6 +62,16 @@ public sealed class CuiMaterialTests
                     else Assert.Equal(32,
                         Assert.IsType<CuiMaterialBrush>(resources[material]).BlurRadius);
                 }
+                else if (!contrast && material == "CuiShellMaterial" && theme == CuiTheme.Bubble)
+                {
+                    Assert.Same(resources["CuiPanelBrush"], resources[material]);
+                    Assert.IsAssignableFrom<ILinearGradientBrush>(resources[material]);
+                }
+                else if (!contrast && material == "CuiShellMaterial" && theme == CuiTheme.Professional)
+                {
+                    Assert.Same(resources["CuiWorkspaceBrush"], resources[material]);
+                    Assert.IsAssignableFrom<ISolidColorBrush>(resources[material]);
+                }
                 else Assert.Same(resources[fallback], resources[material]);
             }
             if (theme == CuiTheme.Professional && !contrast)
@@ -75,11 +85,13 @@ public sealed class CuiMaterialTests
     }
 
     [Fact]
-    public void Professional_games_uses_atlas_accent_and_deeper_inset_without_overriding_user_colour()
+    public void Professional_games_keeps_its_registered_accent_and_neutral_inset_until_a_user_override()
     {
         var palette = CuiSurfacePaletteCatalog.For("Games", CuiAppearance.Dark, CuiTheme.Professional, null, "app.games");
         Assert.Equal(Color.Parse("#B14B43"), palette.Accent);
-        Assert.Equal(Color.Parse("#111216"), palette.Panel3);
+        Assert.Equal(palette.TideBase, palette.Panel3);
+        Assert.True(palette.Panel3.ToHsl().L < palette.Panel.ToHsl().L);
+        Assert.True(CuiContrast.Ratio(palette.Text, palette.Panel3) >= 4.5);
         var custom = CuiSurfacePaletteCatalog.For("Games", CuiAppearance.Dark, CuiTheme.Professional, "#157B80", "app.games");
         Assert.NotEqual(palette.Accent, custom.Accent);
     }

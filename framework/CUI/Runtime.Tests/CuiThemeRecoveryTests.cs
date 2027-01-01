@@ -76,7 +76,7 @@ public sealed class CuiThemeRecoveryTests
     }
 
     [Fact]
-    public async Task Tooltip_uses_the_shared_floating_surface_and_keeps_the_owners_theme()
+    public async Task Tooltip_uses_the_shared_hint_surface_and_keeps_the_owners_theme()
     {
         await using var session = HeadlessUnitTestSession.StartNew(typeof(CuiBundledFontTestApplication));
         await session.Dispatch(() =>
@@ -96,12 +96,12 @@ public sealed class CuiThemeRecoveryTests
                 window.UpdateLayout();
                 tooltip.ApplyTemplate();
                 var frame = Assert.Single(tooltip.GetVisualChildren().OfType<Border>());
-                Assert.True(button.TryFindResource("CuiPopupSurfaceBrush", out var background));
+                Assert.True(button.TryFindResource("CuiTooltipBrush", out var background));
                 Assert.Equal(((ISolidColorBrush)background!).Color, Assert.IsAssignableFrom<ISolidColorBrush>(frame.Background).Color);
                 Assert.Equal(255, Assert.IsAssignableFrom<ISolidColorBrush>(frame.Background).Color.A);
-                Assert.True(button.TryFindResource("CuiPanel2Brush", out var panel));
-                var panelColour = ((ISolidColorBrush)panel!).Color;
-                Assert.Equal(Color.FromArgb(255, panelColour.R, panelColour.G, panelColour.B), ((ISolidColorBrush)frame.Background!).Color);
+                Assert.True(button.TryFindResource("CuiTooltipTextBrush", out var ink));
+                Assert.True(CuiContrast.Ratio(Assert.IsAssignableFrom<ISolidColorBrush>(ink).Color,
+                    Assert.IsAssignableFrom<ISolidColorBrush>(frame.Background).Color) >= 7);
                 Assert.True(frame.Padding.Left > 0 && frame.Padding.Top > 0);
                 Assert.True(frame.CornerRadius.TopLeft > 0);
                 Assert.Equal("Save (Ctrl+S)", tooltip.Content);

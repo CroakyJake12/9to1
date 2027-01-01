@@ -133,6 +133,8 @@ public sealed class CuiCanonicalBoundaryRuntimeTests
     public void Typed_gradient_resources_survive_initial_load_and_live_theme_change()
     {
         var source = new ThemeSource();
+        // Use two presets with gradient accents. Professional actions use flat tiers.
+        source.Change("Playful");
         using var preference = new CuiThemePreferenceContext(source, new CuiThemeDefinitionCatalog());
         using var loader = new CuiControlLoader(); loader.SetThemePreferenceContext(preference);
         var loaded = loader.LoadMarkup("<Container Type=\"Overlay\" Background=\"{Resource CuiAccentSecondaryBrush}\"><Container ID=\"marker\" Type=\"Overlay\" Background=\"{Resource CuiAccentBrush}\"/></Container>");

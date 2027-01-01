@@ -35,7 +35,9 @@ public sealed class CuiRecordedSurfaceLayoutTests
             var state = new State();
             state.Set("IsLibraryBrowseMode", true);
             state.Set("IsBoardFolderSelection", false);
-            using var loader = new CuiControlLoader();
+            state.Set("LibraryCount", "2 files");
+            state.Set("LibraryRows", Array.Empty<object>());
+            using var loader = new CuiControlLoader(IconRegistry());
             loader.SetBindingContext(state);
             var loaded = loader.LoadMarkup(markup, "actual-home-library-branches.cui");
             Assert.DoesNotContain(loaded.Diagnostics, diagnostic => diagnostic.Severity == CuiDiagnosticSeverity.Error);
@@ -46,35 +48,39 @@ public sealed class CuiRecordedSurfaceLayoutTests
             {
                 window.Show(); Pump(window);
                 var title = Text(root, "Library");
-                var description = Text(root, "Your documents and files, in one place.");
-                AssertBefore(window, title, description, "The Library description must follow its heading.");
-                Assert.DoesNotContain(root.GetVisualDescendants().OfType<TextBlock>(), item => item.Text == "Choose Boards folder");
+                var count = Text(root, "2 files");
+                AssertLibraryRow(window, root, title, count);
+                Assert.DoesNotContain(root.GetVisualDescendants().OfType<TextBlock>(), item => item.Name == "board-destination-heading");
 
                 state.NotifyAll(); Pump(window);
                 Assert.Same(title, Text(root, "Library"));
-                Assert.Same(description, Text(root, "Your documents and files, in one place."));
+                Assert.Same(count, Text(root, "2 files"));
 
                 state.Set("IsLibraryBrowseMode", false);
                 state.Set("IsBoardFolderSelection", true);
                 state.NotifyAll(); Pump(window);
-                var folderTitle = Text(root, "Choose Boards folder");
-                var folderDescription = Text(root, "Select the configured Boards folder and enter a file name, then choose Create.");
-                var fieldLabel = Text(root, "New Board file name (.9to1board)");
+                var folderTitle = Assert.Single(root.GetVisualDescendants().OfType<TextBlock>(),
+                    item => item.Name == "board-destination-heading" && item.Text == "New board");
+                var folderDescription = Text(root, "Give your board a name and check where it will be saved.");
+                var fieldLabel = Assert.Single(root.GetVisualDescendants().OfType<TextBlock>(),
+                    item => item.Name == "board-name-label" && item.Text == "Board name");
                 var name = Assert.Single(root.GetVisualDescendants().OfType<TextBox>());
                 Assert.Equal("New board", name.Text);
                 AssertBefore(window, folderTitle, folderDescription, "Folder instructions must follow their heading.");
                 AssertBefore(window, folderDescription, fieldLabel, "The name label must follow the folder instructions.");
                 AssertBefore(window, fieldLabel, name, "The name input must follow its label.");
+                AssertBefore(window, name, Text(root, "Save in"), "The destination follows the new board name.");
+                name.Text = "Design review";
                 Assert.DoesNotContain(root.GetVisualDescendants().OfType<TextBlock>(), item => item.Text == "Library");
 
                 state.NotifyAll(); Pump(window);
                 Assert.Same(name, Assert.Single(root.GetVisualDescendants().OfType<TextBox>()));
+                Assert.Equal("Design review", name.Text);
                 state.Set("IsBoardFolderSelection", false);
                 state.Set("IsLibraryBrowseMode", true);
                 state.NotifyAll(); Pump(window);
                 var returnedTitle = Text(root, "Library");
-                var returnedDescription = Text(root, "Your documents and files, in one place.");
-                AssertBefore(window, returnedTitle, returnedDescription, "The Library description must follow its heading after returning from folder selection.");
+                AssertLibraryRow(window, root, returnedTitle, Text(root, "2 files"));
                 Assert.Empty(root.GetVisualDescendants().OfType<TextBox>());
             }
             finally { window.Close(); }
@@ -97,17 +103,16 @@ public sealed class CuiRecordedSurfaceLayoutTests
             state.Set("spaces.conversationHistoryHeading", "Recent chats");
             state.Set("spaces.conversationQuery", "");
             state.Set("spaces.conversationQueryActive", false);
-            state.Set("spaces.navRowHeight", 44d);
+            state.Set("spaces.historyRowHeight", 44d);
+            state.Set("spaces.spaceOverflowOpen", false);
+            state.Set("spaces.mayFindChats", true);
             state.Set("spaces.conversationHistoryNotice", "Showing the 20 most recent saved chats.");
             state.Set("spaces.conversations", new[]
             {
                 Conversation("one", "First saved chat", "Updated 10:00"),
                 Conversation("two", "Second saved chat", "Updated 09:00")
             });
-            var registry = new CuiControlRegistry();
-            registry.RegisterImageSourceResolver((_, _) => new DrawingImage(new GeometryDrawing
-                { Geometry = new RectangleGeometry(new Rect(0, 0, 16, 16)), Brush = Brushes.White }));
-            using var loader = new CuiControlLoader(registry);
+            using var loader = new CuiControlLoader(IconRegistry());
             loader.SetBindingContext(state);
             var loaded = loader.LoadMarkup(markup, "actual-spaces-history-branch.cui");
             Assert.DoesNotContain(loaded.Diagnostics, diagnostic => diagnostic.Severity == CuiDiagnosticSeverity.Error);
@@ -118,12 +123,17 @@ public sealed class CuiRecordedSurfaceLayoutTests
             {
                 window.Show(); Pump(window);
                 AssertHistoryRowsFlow(window, root);
-                Assert.Empty(root.GetVisualDescendants().OfType<TextBox>());
+                state.Set("spaces.spaceOverflowOpen", true);
+                state.NotifyAll(); Pump(window);
+                var query = Assert.Single(root.GetVisualDescendants().OfType<TextBox>(), field => field.IsEffectivelyVisible);
+                Assert.Equal("space-history-query", query.Name);
+                state.Set("spaces.spaceOverflowOpen", false);
+                state.NotifyAll(); Pump(window);
                 var firstRow = RowButton(root, "First saved chat");
                 var secondRow = RowButton(root, "Second saved chat");
 
                 state.NotifyAll(); Pump(window);
-                Assert.Empty(root.GetVisualDescendants().OfType<TextBox>());
+                Assert.DoesNotContain(root.GetVisualDescendants().OfType<TextBox>(), field => field.IsEffectivelyVisible);
                 Assert.Same(firstRow, RowButton(root, "First saved chat"));
                 Assert.Same(secondRow, RowButton(root, "Second saved chat"));
 
@@ -148,11 +158,16 @@ public sealed class CuiRecordedSurfaceLayoutTests
         await session.Dispatch(() =>
         {
             var document = ReadDocument("9T.W2.SpacesHome.cui");
-            var permission = Conditional(document, "{Binding task.permission}");
-            var markup = BranchHost(document, permission);
+            var tiles = document.Descendants("Repeat").Single(element => (string?)element.Attribute("id") == "space-task-tiles");
+            var markup = BranchHost(document, tiles);
             var state = new State();
-            state.Set("task.permission", true);
-            state.Set("task.status", "Permission requested");
+            var row = new Dictionary<string, object?>
+            {
+                ["id"] = "first", ["title"] = "Review pending changes", ["permission"] = true,
+                ["caption"] = "Permission requested", ["isCurrent"] = false, ["openLabel"] = "Review task",
+                ["tooltip"] = "Review pending changes"
+            };
+            state.Set("spaces.taskRows", new[] { row });
             using var loader = new CuiControlLoader();
             loader.SetBindingContext(state);
             var loaded = loader.LoadMarkup(markup, "actual-spaces-permission-branch.cui");
@@ -163,12 +178,18 @@ public sealed class CuiRecordedSurfaceLayoutTests
             try
             {
                 window.Show(); Pump(window);
-                var status = Assert.Single(root.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "Permission requested");
+                var status = Assert.Single(root.GetVisualDescendants().OfType<Button>(), button => button.Name == "space-task-open");
                 var review = Assert.Single(root.GetVisualDescendants().OfType<Button>(), button => button.Name == "space-task-review");
+                Assert.Contains(status.GetVisualDescendants().OfType<TextBlock>(), label => label.Text == "Permission requested");
+                Assert.Equal("Review request", review.Content);
                 AssertBefore(window, status, review, "Permission review must follow its status action.");
                 state.NotifyAll(); Pump(window);
-                Assert.Same(status, Assert.Single(root.GetVisualDescendants().OfType<Button>(), button => button.Content as string == "Permission requested"));
+                Assert.Same(status, Assert.Single(root.GetVisualDescendants().OfType<Button>(), button => button.Name == "space-task-open"));
                 Assert.Same(review, Assert.Single(root.GetVisualDescendants().OfType<Button>(), button => button.Name == "space-task-review"));
+                state.Set("spaces.taskRows", new[] { new Dictionary<string, object?>(row) { ["permission"] = false } });
+                state.NotifyAll(); Pump(window);
+                Assert.DoesNotContain(root.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == "space-task-review" && button.IsEffectivelyVisible);
             }
             finally { window.Close(); }
         }, CancellationToken.None);
@@ -177,10 +198,8 @@ public sealed class CuiRecordedSurfaceLayoutTests
     private static void AssertHistoryRowsFlow(Window window, Control root)
     {
         var heading = Text(root, "Recent chats");
-        // Atlas V8 uses a compact one-line history, with title search in the overflow menu.
-        // The native SpacesAtlasLayoutTests additionally verify the actual overflow search action,
-        // exact conversation identity and timestamp tooltip in the full mounted page.
-        Assert.Empty(root.GetVisualDescendants().OfType<TextBox>());
+        // Title search is visible only while its overflow section is open.
+        Assert.DoesNotContain(root.GetVisualDescendants().OfType<TextBox>(), field => field.IsEffectivelyVisible);
         var divider = Assert.Single(root.GetVisualDescendants().OfType<CuiContainerControl>(), control => control.Name == "space-recent-chats-divider");
         var rows = root.GetVisualDescendants().OfType<Button>().Where(button => button.Name == "open-space-conversation").ToArray();
         Assert.Equal(2, rows.Length);
@@ -204,6 +223,25 @@ public sealed class CuiRecordedSurfaceLayoutTests
         ["openLabel"] = "Open " + title,
         ["isCurrent"] = false
     };
+
+    private static CuiControlRegistry IconRegistry()
+    {
+        var registry = new CuiControlRegistry();
+        registry.RegisterImageSourceResolver((_, _) => new DrawingImage(new GeometryDrawing
+            { Geometry = new RectangleGeometry(new Rect(0, 0, 16, 16)), Brush = Brushes.White }));
+        return registry;
+    }
+
+    private static void AssertLibraryRow(Window window, Control root, TextBlock title, TextBlock count)
+    {
+        var refresh = Assert.Single(root.GetVisualDescendants().OfType<Button>(), control => control.Name == "library-refresh");
+        var heading = Bounds(window, title);
+        var total = Bounds(window, count);
+        var button = Bounds(window, refresh);
+        Assert.True(heading.Width > 0 && total.Width > 0 && button.Width > 0);
+        Assert.True(heading.Right <= total.Left && total.Right <= button.Left);
+        Assert.True(heading.Top < total.Bottom && total.Top < heading.Bottom);
+    }
 
     private static XElement ReadDocument(string resourceName)
     {

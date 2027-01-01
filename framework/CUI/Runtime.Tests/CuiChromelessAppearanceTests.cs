@@ -77,7 +77,8 @@ public sealed class CuiChromelessAppearanceTests
                 Assert.True(normal.IsPointerOver);
                 Assert.True(IsEffectivelyTransparent(normal.Background));
                 var normalFrame = Assert.Single(normal.GetVisualDescendants().OfType<CuiMaterialBorder>());
-                Assert.NotNull(normalFrame.HoverTint);
+                Assert.Null(normalFrame.HoverTint);
+                Assert.NotNull(normalFrame.HoverOutline);
 
                 // Press: chromeless stays transparent while pressed. The paint is asserted INSIDE
                 // the held-press window (before release) via try/finally so the release always
@@ -126,12 +127,13 @@ public sealed class CuiChromelessAppearanceTests
                 Assert.True(IsEffectivelyTransparent(chromeless.Background));
 
                 var frame = Assert.Single(chromeless.GetVisualDescendants().OfType<CuiMaterialBorder>());
-                // Flip Chromeless=false while the pointer is ALREADY hovering: the derived wash must
-                // appear immediately, without changing the authored transparent Background.
+                // An ordinary command keeps its outline when resting chrome returns.
+                // Its authored transparent background must survive the change.
                 CuiPropertyPresentation.Set(chromeless, "Chromeless", false, CuiPropertyLevel.Instance, "test");
                 Pump();
                 Assert.True(IsEffectivelyTransparent(chromeless.Background));
-                Assert.NotNull(frame.HoverTint);
+                Assert.Null(frame.HoverTint);
+                Assert.NotNull(frame.HoverOutline);
 
                 // Press and hold (pointer stays over the button). Non-chromeless: pressed paint is
                 // visible while IsPressed is genuinely true.

@@ -287,6 +287,8 @@ public sealed class CuiThemeRolePresentationTests
                 action.Resources["CuiReduceMotion"] = false;
                 Assert.NotEmpty(actionFrame.Transitions!);
                 action.Resources["CuiTheme"] = CuiTheme.Professional;
+                Assert.NotEmpty(actionFrame.Transitions!);
+                action.Resources["CuiHighContrast"] = true;
                 Assert.Null(actionFrame.Transitions);
                 Assert.Null(actionFrame.Effect);
                 text.Focus(); window.UpdateLayout();

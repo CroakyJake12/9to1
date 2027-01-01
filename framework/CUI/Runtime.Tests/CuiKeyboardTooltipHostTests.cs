@@ -35,15 +35,18 @@ public sealed class CuiKeyboardTooltipHostTests
             {
                 window.UpdateLayout();
                 var button = Assert.Single(root.GetVisualDescendants().OfType<Button>());
-                Assert.Equal(PlacementMode.Pointer, ToolTip.GetPlacement(button));
+                Assert.Equal(PlacementMode.Custom, ToolTip.GetPlacement(button));
                 Assert.True(button.Focus());
                 Assert.True(ToolTip.GetIsOpen(button));
-                Assert.Equal(PlacementMode.Right, ToolTip.GetPlacement(button));
+                Assert.Equal(PlacementMode.Custom, ToolTip.GetPlacement(button));
+                var placement = ToolTip.GetCustomPopupPlacementCallback(button);
+                Assert.NotNull(placement);
 
                 window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.None, null);
 
                 Assert.False(ToolTip.GetIsOpen(button));
-                Assert.Equal(PlacementMode.Pointer, ToolTip.GetPlacement(button));
+                Assert.Equal(PlacementMode.Custom, ToolTip.GetPlacement(button));
+                Assert.Same(placement, ToolTip.GetCustomPopupPlacementCallback(button));
                 Assert.Equal(0, outerEscapeCount);
             }
             finally { window.Close(); }

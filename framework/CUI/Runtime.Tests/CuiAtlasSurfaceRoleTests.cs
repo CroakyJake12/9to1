@@ -10,13 +10,14 @@ namespace CakeOS.Cui.Runtime.Tests;
 public sealed class CuiAtlasSurfaceRoleTests
 {
     [Fact]
-    public void Professional_dark_has_the_approved_search_and_navigation_roles_without_replacing_generic_roles()
+    public void Professional_dark_binds_search_to_the_panel_and_navigation_to_readable_selection_ink()
     {
         var resources = RoleResources(CuiAppearance.Dark, CuiTheme.Professional);
-        Assert.Equal(Color.Parse("#242529"), Colour(resources, "CuiSearchSurfaceBrush"));
-        Assert.Equal(Color.Parse("#0020AF"), Colour(resources, "CuiNavigationSelectionBrush"));
-        Assert.Equal(Color.Parse("#202125"), Colour(resources, "CuiPanelBrush"));
+        Assert.Same(resources["CuiPanelBrush"], resources["CuiSearchSurfaceBrush"]);
+        Assert.Same(resources["CuiAccentSecondaryBrush"], resources["CuiNavigationSelectionBrush"]);
+        Assert.Same(resources["CuiAccentSecondaryForegroundBrush"], resources["CuiNavigationSelectionForegroundBrush"]);
         Assert.NotEqual(Colour(resources, "CuiSelectionBrush"), Colour(resources, "CuiNavigationSelectionBrush"));
+        Assert.NotEqual(Colour(resources, "CuiSearchSurfaceBrush"), Colour(resources, "CuiNavigationSelectionBrush"));
         Assert.True(CuiContrast.Ratio(Colour(resources, "CuiNavigationSelectionForegroundBrush"),
             Colour(resources, "CuiNavigationSelectionBrush")) >= 4.5);
     }
@@ -36,19 +37,23 @@ public sealed class CuiAtlasSurfaceRoleTests
         foreach (var resources in otherCases)
         {
             Assert.Same(resources["CuiPanelBrush"], resources["CuiSearchSurfaceBrush"]);
-            Assert.Same(resources["CuiSelectionBrush"], resources["CuiNavigationSelectionBrush"]);
-            Assert.Null(resources["CuiNavigationSelectionForegroundBrush"]);
+            var role = resources["CuiTheme"] is CuiTheme.Professional && resources["CuiHighContrast"] is false
+                ? "CuiAccentSecondary" : "CuiSelection";
+            Assert.Same(resources[role + "Brush"], resources["CuiNavigationSelectionBrush"]);
+            Assert.Same(resources[role + "ForegroundBrush"], resources["CuiNavigationSelectionForegroundBrush"]);
         }
         var explicitlyAccented = RoleResources(CuiAppearance.Dark, CuiTheme.Professional, accent: "#D146E6");
-        Assert.Equal(Color.Parse("#242529"), Colour(explicitlyAccented, "CuiSearchSurfaceBrush"));
-        Assert.Same(explicitlyAccented["CuiSelectionBrush"], explicitlyAccented["CuiNavigationSelectionBrush"]);
-        Assert.Null(explicitlyAccented["CuiNavigationSelectionForegroundBrush"]);
+        Assert.Same(explicitlyAccented["CuiPanelBrush"], explicitlyAccented["CuiSearchSurfaceBrush"]);
+        Assert.NotEqual(Colour(RoleResources(CuiAppearance.Dark, CuiTheme.Professional), "CuiNavigationSelectionBrush"),
+            Colour(explicitlyAccented, "CuiNavigationSelectionBrush"));
+        Assert.Same(explicitlyAccented["CuiAccentSecondaryBrush"], explicitlyAccented["CuiNavigationSelectionBrush"]);
+        Assert.Same(explicitlyAccented["CuiAccentSecondaryForegroundBrush"], explicitlyAccented["CuiNavigationSelectionForegroundBrush"]);
 
         var custom = RoleResources(CuiAppearance.Dark, CuiTheme.Professional);
         CuiCustomThemeResourceApplier.ApplyToResources(custom, CuiCustomThemeContract.CreateDefault("Testing"));
         Assert.Same(custom["CuiPanelBrush"], custom["CuiSearchSurfaceBrush"]);
         Assert.Same(custom["CuiSelectionBrush"], custom["CuiNavigationSelectionBrush"]);
-        Assert.Null(custom["CuiNavigationSelectionForegroundBrush"]);
+        Assert.Same(custom["CuiSelectionForegroundBrush"], custom["CuiNavigationSelectionForegroundBrush"]);
     }
 
     [Fact]
@@ -85,19 +90,20 @@ public sealed class CuiAtlasSurfaceRoleTests
                     .Where(button => button.Name is not null)
                     .ToDictionary(button => button.Name!);
                 Assert.True(buttons["nav"].Resources.TryGetResource("CuiNavigationSelectionBrush", null, out var navigationFill));
-                Assert.Equal(Color.Parse("#0020AF"), Assert.IsAssignableFrom<ISolidColorBrush>(navigationFill).Color);
+                Assert.Equal(Colour(resources, "CuiNavigationSelectionBrush"), Assert.IsAssignableFrom<ISolidColorBrush>(navigationFill).Color);
                 Assert.Equal(CuiSelectionRole.Navigation, CuiPropertyPresentation.For(buttons["nav"]).Resolve("SelectionRole").Value);
-                Assert.Equal(Color.Parse("#0020AF"), Assert.IsAssignableFrom<ISolidColorBrush>(buttons["nav"].Background).Color);
+                Assert.Equal(Colour(resources, "CuiNavigationSelectionBrush"), Assert.IsAssignableFrom<ISolidColorBrush>(buttons["nav"].Background).Color);
                 Assert.Equal(Colour(resources, "CuiNavigationSelectionForegroundBrush"),
                     Assert.IsAssignableFrom<ISolidColorBrush>(buttons["nav"].Foreground).Color);
                 Assert.Equal(Colour(resources, "CuiSelectionBrush"),
                     Assert.IsAssignableFrom<ISolidColorBrush>(buttons["ordinary"].Background).Color);
-                Assert.IsAssignableFrom<IGradientBrush>(buttons["primary"].Background);
+                Assert.Equal(Colour(resources, "CuiAccentPrimaryBrush"),
+                    Assert.IsAssignableFrom<ISolidColorBrush>(buttons["primary"].Background).Color);
 
                 CuiPropertyPresentation.SetSelected(buttons["nav"], false, "CUI authored Instance");
                 Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(buttons["nav"].Background).Color);
                 CuiPropertyPresentation.SetSelected(buttons["nav"], true, "CUI authored Instance");
-                Assert.Equal(Color.Parse("#0020AF"), Assert.IsAssignableFrom<ISolidColorBrush>(buttons["nav"].Background).Color);
+                Assert.Equal(Colour(resources, "CuiNavigationSelectionBrush"), Assert.IsAssignableFrom<ISolidColorBrush>(buttons["nav"].Background).Color);
             }
             finally
             {

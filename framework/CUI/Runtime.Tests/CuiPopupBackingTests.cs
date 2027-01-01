@@ -366,7 +366,7 @@ public sealed class CuiPopupBackingTests
             var plainButton = Assert.Single(buttons, b => (string?)b.Content == "Plain");
             Assert.Null(ToolTip.GetConfigurePopup(plainButton));
             // The authored control carries the narrow per-control request path (established by the loader).
-            Assert.True(ToolTip.GetConfigurePopup(authoredButton) == CuiPopupPresentation.RequestTransparency,
+            Assert.True(ToolTip.GetConfigurePopup(authoredButton) == CuiPopupPresentation.RequestNonInteractive,
                 "the loader must attach the narrow per-control tooltip request path");
 
             var window = CuiNativePopupFixture.New(loaded.Root, 500, 250);
@@ -375,12 +375,15 @@ public sealed class CuiPopupBackingTests
                 window.Show(); window.UpdateLayout();
                 var tooltip = new ToolTip { Content = ToolTip.GetTip(authoredButton) };
                 ToolTip.SetTip(authoredButton, tooltip);
+                Assert.True(authoredButton.Focus());
                 ToolTip.SetIsOpen(authoredButton, true); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
 
-                // The configured has been carried onto the retained ToolTip instance BEFORE its popup's
+                // The configuration reached the retained ToolTip instance BEFORE its popup's
                 // first show, and the fresh destination received the transparency hint.
                 Assert.NotNull(tooltip.ConfigurePopup);
                 var root = Assert.Single(tooltip.GetVisualAncestors().OfType<PopupRoot>());
+                Assert.False(root.IsHitTestVisible);
+                Assert.False(tooltip.IsHitTestVisible);
                 Assert.Contains(WindowTransparencyLevel.Transparent, root.TransparencyLevelHint);
 
                 ToolTip.SetIsOpen(authoredButton, false); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();

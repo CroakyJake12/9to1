@@ -70,7 +70,7 @@ public sealed class CuiThemeResourceOwnershipTests
 
     private sealed class ThemeSource : ICuiThemePreferenceSource
     {
-        public CuiThemePreferenceSnapshot Current { get; private set; } = new("Professional", 1, "test-user", true, CuiAccessibilitySettings.Default);
+        public CuiThemePreferenceSnapshot Current { get; private set; } = new("Playful", 1, "test-user", true, CuiAccessibilitySettings.Default);
         public event EventHandler? Changed;
         public void Change(string name)
         { Current = Current with { Name = name, Revision = Current.Revision + 1 }; Changed?.Invoke(this, EventArgs.Empty); }

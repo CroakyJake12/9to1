@@ -234,6 +234,6 @@ public sealed class CuiMarkdownElementTests
     {
         var cell = Assert.Single(table.Children, child => Grid.GetRow(child) == row && Grid.GetColumn(child) == column);
         var border = Assert.IsType<Border>(cell);
-        Assert.Equal(expected, Assert.IsType<TextBlock>(border.Child).Text);
+        Assert.Equal(expected, Assert.IsType<SelectableTextBlock>(border.Child).Text);
     }
 }

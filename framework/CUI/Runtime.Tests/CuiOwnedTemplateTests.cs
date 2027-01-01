@@ -87,29 +87,40 @@ public sealed class CuiOwnedTemplateTests
         {
             var palette = CuiSurfacePaletteCatalog.For("Home", appearance, CuiTheme.Professional);
             var resources = new ResourceDictionary();
-            CuiThemeResourceApplier.ApplyToResources(resources, palette);
+            CuiThemeResourceApplier.ApplyToResources(resources, palette, new() { BackgroundTint = 0 });
             Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(resources["CuiControlBorderBrush"]).Color);
             Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(resources["CuiPopupBorderBrush"]).Color);
             Assert.Equal(palette.TideColour, Assert.IsAssignableFrom<ISolidColorBrush>(resources["CuiWorkspaceBrush"]).Color);
             Assert.Equal(palette.TideBase, Assert.IsType<SolidColorBrush>(resources["CuiShellBrush"]).Color);
             Assert.Equal(palette.Panel, Assert.IsType<SolidColorBrush>(resources["CuiChromeMaterial"]).Color);
             Assert.Equal(palette.Panel, Assert.IsType<SolidColorBrush>(resources["CuiSurfaceMaterial"]).Color);
-            // V8 Atlas Professional alignment (commit b86047c44) makes the bright/dark
-            // tide base and tide colour identical; SuperBright keeps a distinct white tide.
-            if (appearance is CuiAppearance.Bright or CuiAppearance.Dark)
-                Assert.Equal(palette.TideBase, palette.TideColour);
-            else
-                Assert.NotEqual(palette.TideBase, palette.TideColour);
+            Assert.Equal(palette.TideBase, palette.TideColour);
+            Assert.Equal(palette.TideBase, palette.Panel3);
             Assert.True(CuiContrast.Ratio(palette.Text, palette.Panel) >= 4.5);
             Assert.True(CuiContrast.Ratio(palette.TextSoft, palette.Panel) >= 4.5);
             if (appearance == CuiAppearance.Dark)
                 Assert.True(CuiContrast.Ratio(palette.Muted2, palette.Panel2) >= 4.5);
             Assert.True(CuiContrast.Ratio(palette.Focus, palette.TideColour) >= 3);
             Assert.True(CuiContrast.Ratio(Assert.IsAssignableFrom<ISolidColorBrush>(resources["CuiChoiceBorderBrush"]).Color, palette.Panel) >= 3);
-            foreach (var neutral in new[] { palette.Panel, palette.PanelHover, palette.ButtonHover, palette.ButtonPressed })
-                Assert.True(Math.Max(neutral.R, Math.Max(neutral.G, neutral.B)) - Math.Min(neutral.R, Math.Min(neutral.G, neutral.B)) <= 8);
-            Assert.True(Math.Max(palette.Panel2.R, Math.Max(palette.Panel2.G, palette.Panel2.B)) -
-                Math.Min(palette.Panel2.R, Math.Min(palette.Panel2.G, palette.Panel2.B)) <= (appearance == CuiAppearance.Dark ? 10 : 8));
+            var dark = appearance is CuiAppearance.Dark or CuiAppearance.SuperDark;
+            var deep = appearance == CuiAppearance.SuperDark;
+            var white = appearance == CuiAppearance.SuperBright;
+            // These neutral planes carry a small, role-specific fraction of the selected accent.
+            Color Surface(string basis, double amount)
+            {
+                var source = Color.Parse(basis);
+                byte Tint(byte channel, byte accent) => (byte)Math.Round(channel + amount * (accent - channel));
+                return Color.FromRgb(Tint(source.R, palette.Accent.R), Tint(source.G, palette.Accent.G),
+                    Tint(source.B, palette.Accent.B));
+            }
+            Assert.Equal(Surface(dark ? deep ? "#1A1A1A" : "#232323" : white ? "#F2F3F6" : "#FFFFFF",
+                dark ? .014 : .005), palette.Panel);
+            Assert.Equal(Surface(dark ? deep ? "#242424" : "#2C2C2C" : white ? "#E8EAF0" : "#E7E9EF", .016), palette.Panel2);
+            Assert.Equal(Surface(dark ? deep ? "#303030" : "#3A3A3A" : "#E2E4EC", .026), palette.PanelHover);
+            Assert.Equal(Surface(dark ? "#3B3B3B" : "#E2E2E1", .024), palette.ButtonHover);
+            Assert.Equal(Surface(dark ? "#424242" : "#DCDCD9", .04), palette.ButtonPressed);
+            foreach (var plane in new[] { palette.Panel, palette.Panel2, palette.PanelHover, palette.ButtonHover, palette.ButtonPressed })
+                Assert.True(CuiContrast.Ratio(palette.Text, plane) >= 4.5);
             CuiThemeResourceApplier.ApplyToResources(resources, palette, new CuiAccessibilitySettings { HighContrast = true });
             Assert.Equal(255, Assert.IsAssignableFrom<ISolidColorBrush>(resources["CuiControlBorderBrush"]).Color.A);
             Assert.Equal(255, Assert.IsAssignableFrom<ISolidColorBrush>(resources["CuiPopupBorderBrush"]).Color.A);
@@ -196,13 +207,15 @@ public sealed class CuiOwnedTemplateTests
                 Assert.True(button.IsPointerOver);
                 Assert.Same(Brushes.Red, button.Background);
                 var frame = Assert.Single(button.GetVisualDescendants().OfType<CuiMaterialBorder>());
-                Assert.NotNull(frame.HoverTint);
+                Assert.Null(frame.HoverTint);
+                Assert.NotNull(frame.HoverOutline);
                 window.MouseDown(new Point(40, 40), Avalonia.Input.MouseButton.Left);
                 window.MouseUp(new Point(40, 40), Avalonia.Input.MouseButton.Left);
                 Assert.Equal(1, clicks);
                 window.MouseMove(new Point(-10, -10));
                 Assert.Same(Brushes.Red, button.Background);
                 Assert.Null(frame.HoverTint);
+                Assert.Null(frame.HoverOutline);
             }
             finally { window.Close(); CuiPropertyPresentation.Detach(button); }
         }, CancellationToken.None);
@@ -215,7 +228,7 @@ public sealed class CuiOwnedTemplateTests
         await session.Dispatch(() =>
         {
             using var loader = new CuiControlLoader();
-            var (root, diagnostics) = loader.LoadMarkup("<Theme Name='Glow'><Page><Button ID='authored' Content='Custom colour'/></Page></Theme>");
+            var (root, diagnostics) = loader.LoadMarkup("<Theme Name='Glow'><Page><Button ID='authored' Content='Custom colour' HoverTint='Default'/></Page></Theme>");
             Assert.Empty(diagnostics); Assert.NotNull(root);
             var button = Assert.Single(root!.GetVisualDescendants().OfType<Button>());
             var window = new Window { Content = root, Width = 300, Height = 120 };
@@ -251,10 +264,12 @@ public sealed class CuiOwnedTemplateTests
                 Assert.Equal(Color.FromArgb(20, 0, 0, 0), frame.HoverTint);
 
                 button.Resources["CuiHighContrast"] = true;
+                button.Resources["CuiHoverFillAlpha"] = .14;
                 Assert.Equal(Color.FromArgb(36, 0, 0, 0), frame.HoverTint);
                 Assert.Same(white, button.Background);
                 Assert.Null(frame.Effect);
                 button.Resources["CuiHighContrast"] = false;
+                button.Resources["CuiHoverFillAlpha"] = .08;
                 Assert.NotNull(frame.HoverTint);
                 AssertGlow(frame.Effect);
 
@@ -315,6 +330,7 @@ public sealed class CuiOwnedTemplateTests
             var title = new TextBlock { Text = "Workspace" };
             plain.Layout.Children.Add(new TextBlock { Text = "Plain container" });
             group.Layout.Children.Add(title);
+            CuiHoverTintPolicy.Set(group, CuiHoverTintPolicy.DefaultMode);
             group.Classes.Add("cui-hover-surface");
             root.Layout.Children.Add(plain);
             root.Layout.Children.Add(group);
@@ -446,13 +462,16 @@ public sealed class CuiOwnedTemplateTests
                 var popupPalette = CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Professional);
                 var surface = Assert.IsAssignableFrom<ISolidColorBrush>(frame.Background);
                 Assert.Equal(255, surface.Color.A);
-                Assert.Equal(popupPalette.Panel2, surface.Color);
+                Assert.True(owner.TryFindResource("CuiPopupSurfaceBrush", out var popupSurface));
+                Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(popupSurface).Color, surface.Color);
+                Assert.True(CuiContrast.Ratio(popupPalette.Text, surface.Color) >= 4.5);
                 Assert.IsNotType<CuiMaterialBrush>(frame.Background);
                 Assert.Equal(CuiSurfacePaletteCatalog.For("Home", CuiAppearance.Dark, CuiTheme.Professional).Text,
                     Assert.IsAssignableFrom<ISolidColorBrush>(item.Foreground).Color);
-                Assert.Equal(new CornerRadius(24), frame.CornerRadius);
-                Assert.Equal(new Thickness(12), frame.Padding);
-                Assert.True(item.Bounds.Height >= 40);
+                Assert.Equal(new CornerRadius(14), frame.CornerRadius);
+                Assert.Equal(new Thickness(6), frame.Padding);
+                Assert.Equal(33d, item.MinHeight);
+                Assert.True(item.Bounds.Height >= item.MinHeight);
                 Assert.True(owner.Bounds.Height < 40); // Floating rows never enlarge the compact menu bar.
                 Assert.Equal(compactBarHeight, owner.Bounds.Height);
                 var shadowBounds = frame.BoxShadow[0].TransformBounds(new Rect(0, 0, 1, 1));
@@ -473,7 +492,7 @@ public sealed class CuiOwnedTemplateTests
                 window.UpdateLayout();
                 Assert.IsNotType<CuiMaterialBrush>(frame.Background);
                 Assert.Equal(255, Assert.IsAssignableFrom<ISolidColorBrush>(frame.Background).Color.A);
-                Assert.Equal(new Thickness(18), frame.Padding);
+                Assert.Equal(new Thickness(9), frame.Padding);
                 Assert.Equal(new Thickness(3), frame.BorderThickness);
                 Assert.Equal(0, frame.BoxShadow.Count);
                 Assert.Equal(new Thickness(0), frame.Margin);

@@ -106,19 +106,22 @@ public sealed class CuiWorkspaceLayoutControlTests
             try
             {
                 // Grouped head (tab strip) stays visible in normal mode.
-                var tabButtons = control.GetVisualDescendants().OfType<Button>()
-                    .Where(b => (AutomationProperties.GetName(b) ?? "").EndsWith("tab", StringComparison.Ordinal)).ToArray();
-                Assert.Equal(2, tabButtons.Length);
+                Button Tab(string suffix) => Assert.Single(control.GetVisualDescendants().OfType<Button>(),
+                    b => (AutomationProperties.GetName(b) ?? "").EndsWith(suffix, StringComparison.Ordinal));
+                var selected = AutomationProperties.GetName(Tab(" tab, selected"));
+                var other = Tab(" tab");
+                Assert.NotEqual(selected, AutomationProperties.GetName(other) + ", selected");
 
                 var firstBody = created["test"];
-                control.Model.SetActiveTab("visual", "visual");
-                control.Refresh();
+                other.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 window.UpdateLayout();
-                control.Model.SetActiveTab("visual", "test");
-                control.Refresh();
+                Assert.NotEqual(selected, AutomationProperties.GetName(Tab(" tab, selected")));
+                Tab(" tab").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 window.UpdateLayout();
+                Assert.Equal(selected, AutomationProperties.GetName(Tab(" tab, selected")));
                 Assert.Same(firstBody, created["test"]);
-                var scroll = control.GetVisualDescendants().OfType<ScrollViewer>().Single();
+                var scroll = Assert.Single(control.GetVisualDescendants().OfType<ScrollViewer>(),
+                    view => ReferenceEquals(view.Content, firstBody));
                 Assert.Same(firstBody, scroll.Content);
             }
             finally { window.Close(); }

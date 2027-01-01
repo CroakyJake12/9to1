@@ -901,6 +901,14 @@ public static class CuiControlTemplates
         header.Padding = new Thickness(0);
         Grid.SetColumn(header, owner.IsTopLevel ? 0 : 1); row.Children.Add(header);
         var check = SelectionMark();
+        // A menu template can exist before the popup supplies its text brush.
+        // A radio dot must follow that brush through attach and theme changes.
+        var filledMark = false;
+        check.PropertyChanged += (_, change) =>
+        {
+            if (filledMark && change.Property == Avalonia.Controls.Shapes.Shape.StrokeProperty)
+                check.Fill = check.Stroke;
+        };
         row.Children.Add(check);
         var iconImage = new Image { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         Bind(iconImage, Image.SourceProperty, owner, "Icon"); row.Children.Add(iconImage);
@@ -989,10 +997,11 @@ public static class CuiControlTemplates
             iconGlyph.IsVisible = hasGlyph;
             iconGlyph.Margin = topLevelPair ? new Thickness(0, 0, 6, 0) : trailingCheck ? new Thickness(0, 0, 4, 0) : new Thickness(0);
             check.IsVisible = hasToggle && owner.IsChecked;
-            check.Data = !trailingCheck && owner.ToggleType == MenuItemToggleType.Radio
+            filledMark = !trailingCheck && owner.ToggleType == MenuItemToggleType.Radio;
+            check.Data = filledMark
                 ? Geometry.Parse("M8 4 A4 4 0 1 0 8 12 A4 4 0 1 0 8 4")
                 : Geometry.Parse("M 2,8 L 6.25,12.25 L 14,4");
-            check.Fill = !trailingCheck && owner.ToggleType == MenuItemToggleType.Radio ? check.Stroke : null;
+            check.Fill = filledMark ? check.Stroke : null;
             header.IsVisible = labelVisible;
             if (shortcut is not null)
             {

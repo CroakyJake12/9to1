@@ -136,15 +136,15 @@ public sealed class CuiCustomThemeTests
             foreach (var state in new[] { "", "Hover", "Pressed" })
             {
                 var inkKey = $"CuiAccent{role}{state}ForegroundBrush";
-                Assert.Same(resources["CuiAccentForegroundBrush"], resources[inkKey]);
+                Assert.Same(Brushes.White, resources[inkKey]);
                 Assert.Equal(Assert.IsAssignableFrom<ISolidColorBrush>(freshBase[inkKey]).Color,
                     Assert.IsAssignableFrom<ISolidColorBrush>(resources[inkKey]).Color);
                 var fillKey = $"CuiAccent{role}{state}Brush";
-                var expected = Assert.IsAssignableFrom<ILinearGradientBrush>(freshBase[fillKey]);
-                var restored = Assert.IsAssignableFrom<ILinearGradientBrush>(resources[fillKey]);
-                Assert.Equal(expected.StartPoint, restored.StartPoint); Assert.Equal(expected.EndPoint, restored.EndPoint);
-                Assert.Equal(expected.GradientStops.Select(stop => (stop.Offset, stop.Color)),
-                    restored.GradientStops.Select(stop => (stop.Offset, stop.Color)));
+                var expected = Assert.IsAssignableFrom<ISolidColorBrush>(freshBase[fillKey]);
+                var restored = Assert.IsAssignableFrom<ISolidColorBrush>(resources[fillKey]);
+                Assert.Equal(expected.Color, restored.Color);
+                Assert.Equal(expected.Opacity, restored.Opacity);
+                Assert.True(CuiContrast.Ratio(restored.Color, Colors.White) >= 4.5);
             }
         }
     }
