@@ -161,6 +161,56 @@ public sealed class ChatSpacePageAcceptanceTests
         finally { await page.CloseAndDrainAsync(); window.Close(); }
     }
 
+    [AvaloniaTheory]
+    [InlineData("roster-add-model")]
+    [InlineData("roster-bulk-add")]
+    public async Task Member_editor_blocks_mode_changes_without_poisoning_the_next_hosted_close(string action)
+    {
+        var token = TestContext.Current.CancellationToken;
+        var backend = new Backend { UseLocalModel = true };
+        var conversation = backend.Seed("Scoped members");
+        backend.SavedTeam = AssistantTeam.Create("Original members", ["ns-1:a", "ns-1:b"], conversation);
+        var (bridge, _) = RosterBridgeFixture.Create(new AssistantCatalogueObservation(
+            [RosterBridgeFixture.Definition("a", "First", "Review"),
+             RosterBridgeFixture.Definition("b", "Second", "Check")], []));
+        var page = new ChatSpacePage(backend, ChatSpacePage.ImmediateReadinessInstance, conversation,
+            catalogueReader: bridge.ListAsync);
+        var navigation = page.BindHostedNavigation();
+        var window = new Window { Content = page, Width = 1160, Height = 810 };
+        window.Show();
+        try
+        {
+            await page.ActivateAsync(token);
+            Render(window);
+            Assert.True(page.TryGetValue("Roster.IsOpen", out var open));
+            if (open is not true) await page.DispatchAsync("chat.toggle-roster", null, token);
+            Render(window);
+            var add = Find<Button>(page, action);
+            Assert.True(add.IsEffectivelyEnabled && add.IsEffectivelyVisible);
+            TranscriptControls.Press(add);
+            await UntilAsync(() => page.IsActionAvailable("chat.cancel-model") == true);
+            Render(window);
+            foreach (var id in new[] { "mode-single", "mode-team", "mode-swarm", "toggle-roster" })
+                Assert.False(Find<Button>(page, id).IsEffectivelyEnabled);
+
+            // Also cover a mode action already queued before the editor opened.
+            await page.DispatchAsync("chat.set-mode", "single", token);
+            Assert.True(page.TryGetValue("Mode.IsTeam", out var team) && team is true);
+            Assert.True(page.IsActionAvailable("chat.cancel-model"));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => navigation.PrepareDepartureAsync(token));
+            TranscriptControls.Press(Find<Button>(page, "roster-cancel-model"));
+            await UntilAsync(() => page.IsActionAvailable("chat.set-mode") == true);
+            Render(window);
+            Assert.True(Find<Button>(page, "mode-single").IsEffectivelyEnabled);
+            Assert.Null(page.OriginalHost.LastActionFailure);
+            await navigation.PrepareDepartureAsync(token).WaitAsync(TimeSpan.FromSeconds(10), token);
+            Assert.Equal(conversation, page.Controller.State.Conversation?.Id);
+            Assert.Empty(backend.Sent);
+            Assert.Empty(backend.CollaborativeSent);
+        }
+        finally { await page.CloseAndDrainAsync(); window.Close(); }
+    }
+
     private static T Find<T>(Control root, string id) where T : Control =>
         root.GetVisualDescendants().OfType<T>().Single(control => AutomationProperties.GetAutomationId(control) == id);
     private static void Render(Window window)
@@ -204,7 +254,14 @@ public sealed class ChatSpacePageAcceptanceTests
             return id;
         }
         public Task<IReadOnlyList<Conversation>> GetRecentChatsAsync(int limit, CancellationToken token) => Task.FromResult<IReadOnlyList<Conversation>>(Data.Values.Select(value => value.Conversation).ToArray());
-        public Task<ChatSpaceModelInventory> GetModelInventoryAsync(CancellationToken token) => Task.FromResult(new ChatSpaceModelInventory([Model("model-a"), Model("model-b")], "model-a"));
+        internal bool UseLocalModel { get; init; }
+        public Task<ChatSpaceModelInventory> GetModelInventoryAsync(CancellationToken token)
+        {
+            if (!UseLocalModel)
+                return Task.FromResult(new ChatSpaceModelInventory([Model("model-a"), Model("model-b")], "model-a"));
+            var local = new ProviderModelDescriptor("local-fixture", true, Model("model-a")).ToRequestDescriptor();
+            return Task.FromResult(new ChatSpaceModelInventory([local], local.Name));
+        }
         private static ModelDescriptor Model(string name) => new(name, 1, "controlled", "controlled", "controlled", new HashSet<ToolCapability> { ToolCapability.Text }, DateTimeOffset.UtcNow);
         public Task<Conversation> CreateChatAsync(CancellationToken token) => Task.FromResult(Data[Seed("New chat")].Conversation);
         public Task<ChatSpaceConversationData> GetConversationAsync(Guid id, CancellationToken token) => Task.FromResult(Data[id]);

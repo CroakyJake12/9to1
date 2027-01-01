@@ -412,6 +412,19 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         if (IsActionAvailable(command) != true)
         {
             var state = _controller.State;
+            // An already queued click can outlive the controls that admitted it.
+            // Refuse the local transition before accepting any new work. The
+            // original editor or save still owns its own failure and close.
+            if ((command is "chat.set-mode" or "chat.toggle-roster") && IsCurrent(generation) &&
+                ReferenceEquals(state, _bindings.Snapshot) && IsModeExtensionAvailable(command) == false &&
+                (EditingRosterEntry || _savingCoordination || state.Composer.IsSending))
+            {
+                _modeNotice = EditingRosterEntry ? "Finish editing or cancel before switching modes."
+                    : _savingCoordination ? "Wait for the changes to finish saving."
+                    : "Wait for the active response to settle before switching modes.";
+                _bindings.Refresh();
+                return;
+            }
             if ((command is "chat.send" or "chat.send-collaborative") && IsCurrent(generation) &&
                 ReferenceEquals(state, _bindings.Snapshot) &&
                 ReviewDelivery(state, parameter, out var targets) is { } reason &&

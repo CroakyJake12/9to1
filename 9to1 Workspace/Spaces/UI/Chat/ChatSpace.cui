@@ -35,7 +35,7 @@
         <Container id="conversation-toolbar" Row="0" Type="Grid" ColumnSizes="{Binding Header.Columns}" RowSizes="{Binding Header.Rows}" CellGap="10" VerticalAlignment="Center" accessible-name="Conversation controls">
           <Text id="conversation-title" IsVisible="{Binding Header.ShowTitle}" text="{Binding Conversation.Title}" FontSize="15" FontRole="SectionTitle" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1" VerticalAlignment="Center" Tooltip="{Binding Conversation.Title}" />
 
-          <Container id="chat-mode-switcher" Column="{Binding Header.ModeColumn}" Row="{Binding Header.ModeRow}" Type="Horizontal Stack" CellGap="2" Padding="3" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" HorizontalAlignment="{Binding Header.ModeAlignment}" VerticalAlignment="Center" AccessibleName="Conversation mode">
+          <Container id="chat-mode-switcher" Interactive="{Binding Mode.CanSwitch}" Column="{Binding Header.ModeColumn}" Row="{Binding Header.ModeRow}" Type="Horizontal Stack" CellGap="2" Padding="3" CornerRadius="14" Background="{Resource CuiPanelBrush}" BorderColor="{Resource CuiLineBrush}" BorderWidth="1" HorizontalAlignment="{Binding Header.ModeAlignment}" VerticalAlignment="Center" AccessibleName="Conversation mode">
             <Button id="mode-single" action="ModeSingle" content="Single Model" Selected="{Binding Mode.IsSingleModel}" SelectionRole="Navigation" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Single Model mode" Tooltip="Chat with one model" />
             <Button id="mode-team" action="ModeTeam" content="Team" Selected="{Binding Mode.IsTeam}" SelectionRole="Navigation" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Team mode" Tooltip="Everyone replies by default" />
             <Button id="mode-swarm" action="ModeSwarm" content="Swarm" Selected="{Binding Mode.IsSwarm}" SelectionRole="Navigation" MinHeight="28" Padding="11 4" CornerRadius="11" FontSize="12" FontWeight="600" BorderWidth="0" Background="{Resource CuiTransparentBrush}" Foreground="{Resource CuiTextBrush}" accessible-name="Swarm mode" Tooltip="One coordinator replies and assigns work" />
@@ -56,7 +56,7 @@
             </If>
             <If Condition="{Binding Mode.IsCollaborative}">
               <Container id="conversation-header-collab-actions" Type="Horizontal Stack" CellGap="4" VerticalAlignment="Center">
-                <Button id="toggle-roster" Action="chat.toggle-roster" Content="{Binding Roster.ToggleLabel}" Selected="{Binding Roster.IsOpen}" SelectionRole="Navigation"
+                <Button id="toggle-roster" Action="chat.toggle-roster" Interactive="{Binding Roster.CanToggle}" Content="{Binding Roster.ToggleLabel}" Selected="{Binding Roster.IsOpen}" SelectionRole="Navigation"
                         VerticalAlignment="Center" MinHeight="34" Padding="12 5" CornerRadius="12" FontSize="13" FontWeight="600"
                         BorderWidth="0" Background="{Resource CuiPanelBrush}" Foreground="{Resource CuiTextBrush}" AccessibleName="Manage chat members" />
             </Container>
@@ -100,7 +100,7 @@
                   <Text id="team-setup-summary" text="{Binding Mode.SetupSummary}" FontSize="12" Foreground="{Resource CuiTextSoftBrush}" TextWrapping="Wrap" />
                 </Container>
                 <Container id="close-roster-slot" IsVisible="{Binding Instance.Browsing}" Column="1" Type="Vertical Stack" Padding="2" VerticalAlignment="Center">
-                  <Button id="close-roster" Action="chat.toggle-roster" Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="6" CornerRadius="12"
+                  <Button id="close-roster" Action="chat.toggle-roster" Interactive="{Binding Roster.CanToggle}" Width="32" Height="32" MinWidth="0" MinHeight="0" Padding="6" CornerRadius="12"
                           BorderWidth="0" Background="Transparent" Tooltip="Close" AccessibleName="Close members">
                     <Image Source="icon:close" Width="15" Height="15" />
                   </Button>
