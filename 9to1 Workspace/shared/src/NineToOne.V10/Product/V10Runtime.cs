@@ -915,7 +915,6 @@ public sealed class V10Runtime
             ("Mini-Computer", "Sub-Computer", "compute", true, "Former Mini-Computer name resolves to the canonical Sub-Computer."),
             ("conversation runtime", "Thread", "intelligence", true, "Conversation identity maps to stable ThreadID; runs are attempts."),
             ("agent run", "Thread Run", "intelligence", true, "Legacy run identifiers map to Run attempts under the stable Thread."),
-            ("project.godot", ".9to1game/.scene (legacy Godot adapter)", "games", true, "Legacy Godot projects remain accessible through a versioned adapter; new projects are UE6."),
             ("Immersive Editor", "Games editor (UE6)", "games-editor", true, "Historical immersive-editor names map to the canonical Games editor feature set.")
         };
         foreach (var alias in aliases)

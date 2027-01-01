@@ -337,8 +337,8 @@ public sealed class FilesWorkspaceSetupTests
         var home = Path.Combine(scratch, "profile-home");
         var root = Path.Combine(home, "Documents", "9to1");
         var game = Directory.CreateDirectory(Path.Combine(root, "Games", "Orbit")).FullName;
-        var scene = Path.Combine(game, "main.tscn");
-        File.WriteAllText(scene, "[gd_scene format=3]");
+        var scene = Path.Combine(game, "main.scene");
+        File.WriteAllText(scene, "{\"name\":\"Main\"}");
         rig.Files.HomeDirectoryOverride = home;
         rig.Files.ApplicationDataFallbackDirectory = Path.Combine(scratch, "app-data");
         await using var route = NativeFilesDesktopRoute.BindOriginalSameProcess(rig.Provider, rig.Home, rig.App.Token, rig.Window.Token);
@@ -353,7 +353,7 @@ public sealed class FilesWorkspaceSetupTests
         Assert.Null(await BuildBrowseAppContentFactory.PrepareProjectDestinationAsync(route, owner, target, true, token));
         Assert.Equal(stacks, (await rig.Files.GetConfigurationAsync(token))!.AppFolders["stacks"]);
         Assert.False(Directory.Exists(target));
-        Assert.Equal("[gd_scene format=3]", File.ReadAllText(scene));
+        Assert.Equal("{\"name\":\"Main\"}", File.ReadAllText(scene));
     }
 
     [AvaloniaFact(SkipUnless = nameof(UsesLinuxFilesSetupFixture),

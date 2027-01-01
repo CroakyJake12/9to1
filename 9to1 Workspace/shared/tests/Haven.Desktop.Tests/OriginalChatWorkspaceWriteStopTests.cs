@@ -53,7 +53,7 @@ public sealed class OriginalChatWorkspaceWriteStopTests
             Assert.Equal(TaskPlanNodeState.Running, pendingNode.State);
             Assert.Null(pendingNode.Acceptance);
             var file = Assert.Single(review.Files);
-            Assert.Equal("main.gd", file.RelativePath);
+            Assert.Equal("main.cs", file.RelativePath);
             Assert.True(file.Existed);
             Assert.Equal(Rig.OriginalSource, file.BeforeText);
             Assert.Equal(Rig.ProposedSource, file.AfterText);
@@ -198,8 +198,8 @@ public sealed class OriginalChatWorkspaceWriteStopTests
 
     private sealed class Rig
     {
-        internal const string OriginalSource = "extends Node2D\nconst EDIT_TARGET = \"original\"\n";
-        internal const string ProposedSource = "extends Node2D\nconst EDIT_TARGET = \"changed\"\n";
+        internal const string OriginalSource = "// Workspace source\nconst string EDIT_TARGET = \"original\";\n";
+        internal const string ProposedSource = "// Workspace source\nconst string EDIT_TARGET = \"changed\";\n";
         private const string UnrelatedSource = "Owner fixture: this source is unrelated to the requested edit.\n";
         internal string Root { get; } = Path.Combine(Path.GetTempPath(), "9to1-chat-write-stop-" + Guid.NewGuid().ToString("N"));
         internal string Project { get; }
@@ -270,7 +270,7 @@ public sealed class OriginalChatWorkspaceWriteStopTests
             try
             {
                 await new ConversationProductionDatabase(rig.Database).InitializeAsync(token);
-                await File.WriteAllTextAsync(Path.Combine(rig.Project, "main.gd"), OriginalSource, new UTF8Encoding(false), token);
+                await File.WriteAllTextAsync(Path.Combine(rig.Project, "main.cs"), OriginalSource, new UTF8Encoding(false), token);
                 await File.WriteAllTextAsync(Path.Combine(rig.Project, "unrelated.txt"), UnrelatedSource, new UTF8Encoding(false), token);
                 await rig.Conversations.UpsertConversationAsync(rig.Conversation, token);
                 return rig;
@@ -293,7 +293,7 @@ public sealed class OriginalChatWorkspaceWriteStopTests
         private async Task ConsumeAsync(PermissionMode permission, CancellationToken token)
         {
             using var caller = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
-            var actual = _chat.SendAsync(Conversation, "Change only main.gd EDIT_TARGET from original to changed using write_file.",
+            var actual = _chat.SendAsync(Conversation, "Change only main.cs EDIT_TARGET from original to changed using write_file.",
                 Provider.Model.Model with { Name = Provider.Model.Key }, EffortLevel.Medium, [], "Controlled regression", "",
                 DuoMode.Solo, Project, null, null, null, caller.Token,
                 filePermission: permission, commandPermission: PermissionMode.Ask, browserPermission: PermissionMode.Ask,
@@ -341,9 +341,9 @@ public sealed class OriginalChatWorkspaceWriteStopTests
 
         internal async Task AssertSourcePreservedAsync(CancellationToken token)
         {
-            Assert.Equal(new[] { "main.gd", "unrelated.txt" }, Directory.EnumerateFiles(Project, "*", SearchOption.AllDirectories)
+            Assert.Equal(new[] { "main.cs", "unrelated.txt" }, Directory.EnumerateFiles(Project, "*", SearchOption.AllDirectories)
                 .Select(path => Path.GetRelativePath(Project, path)).OrderBy(path => path, StringComparer.Ordinal).ToArray());
-            Assert.Equal(Encoding.UTF8.GetBytes(OriginalSource), await File.ReadAllBytesAsync(Path.Combine(Project, "main.gd"), token));
+            Assert.Equal(Encoding.UTF8.GetBytes(OriginalSource), await File.ReadAllBytesAsync(Path.Combine(Project, "main.cs"), token));
             Assert.Equal(Encoding.UTF8.GetBytes(UnrelatedSource), await File.ReadAllBytesAsync(Path.Combine(Project, "unrelated.txt"), token));
         }
 
@@ -420,7 +420,7 @@ public sealed class OriginalChatWorkspaceWriteStopTests
             Assert.Contains(request.Tools, definition => definition.Name == "write_file");
             OllamaToolCall call = new("write_file", new Dictionary<string, JsonElement>
             {
-                ["path"] = JsonSerializer.SerializeToElement("main.gd"),
+                ["path"] = JsonSerializer.SerializeToElement("main.cs"),
                 ["content"] = JsonSerializer.SerializeToElement(Rig.ProposedSource)
             });
             // Deliberately supply no Task/Run/attempt/context or acceptance. The actual

@@ -37,43 +37,26 @@ public sealed class GamesCodeEditorTests
     }
 
     [Fact]
-    public void Gdscript_literals_comments_annotations_and_numbers_keep_exact_partition()
+    public void Csharp_literals_comments_directives_and_numbers_keep_exact_partition()
     {
-        const string source = "@export var title = \"😀 # literal \\\" quote\"\r\n# real comment\r\nvar amount: float = 2.5e-3 + 0xFF\n";
-        var tokens = Tokens(source, GamesCodeLanguage.GdScript);
-        Assert.Equal(GamesCodeTokenKind.Annotation, KindAt(tokens, 0));
+        const string source = "#region Code\r\nvar title = \"😀 // literal \\\" quote\";\r\n// real comment\r\nfloat amount = 2.5e-3f + 0xFF;\n";
+        var tokens = Tokens(source, GamesCodeLanguage.CSharp);
+        Assert.Equal(GamesCodeTokenKind.Directive, KindAt(tokens, 0));
         Assert.Equal(GamesCodeTokenKind.Keyword, KindAt(tokens, source.IndexOf("var", StringComparison.Ordinal)));
-        Assert.Equal(GamesCodeTokenKind.String, KindAt(tokens, source.IndexOf("# literal", StringComparison.Ordinal)));
-        Assert.Equal(GamesCodeTokenKind.Comment, KindAt(tokens, source.IndexOf("# real", StringComparison.Ordinal)));
-        Assert.Equal(GamesCodeTokenKind.Type, KindAt(tokens, source.IndexOf("float", StringComparison.Ordinal)));
-        Assert.Contains(tokens, t => source.Substring(t.Start, t.Length) == "2.5e-3" && t.Kind == GamesCodeTokenKind.Number);
-        Assert.Contains(tokens, t => source.Substring(t.Start, t.Length) == "0xFF" && t.Kind == GamesCodeTokenKind.Number);
+        Assert.Equal(GamesCodeTokenKind.String, KindAt(tokens, source.IndexOf("// literal", StringComparison.Ordinal)));
+        Assert.Equal(GamesCodeTokenKind.Comment, KindAt(tokens, source.IndexOf("// real", StringComparison.Ordinal)));
+        Assert.Equal(GamesCodeTokenKind.Number, KindAt(tokens, source.IndexOf("2.5", StringComparison.Ordinal)));
+        Assert.Equal(GamesCodeTokenKind.Number, KindAt(tokens, source.IndexOf("0xFF", StringComparison.Ordinal)));
     }
 
     [Fact]
-    public void Triple_strings_and_incomplete_edits_do_not_turn_literal_hashes_into_comments()
+    public void Incomplete_Csharp_and_unformatted_resources_preserve_every_character()
     {
-        const string triple = "var note = \"\"\"first\n# literal\nlast\"\"\"\nfunc ready():\n\tpass";
-        var tokens = Tokens(triple, GamesCodeLanguage.GdScript);
-        Assert.Equal(GamesCodeTokenKind.String, KindAt(tokens, triple.IndexOf('#')));
-        Assert.Equal(GamesCodeTokenKind.Keyword, KindAt(tokens, triple.IndexOf("func", StringComparison.Ordinal)));
-        const string incomplete = "var note = \"unfinished\nfunc ready():\n\tpass";
-        Assert.Equal(GamesCodeTokenKind.Keyword,
-            KindAt(Tokens(incomplete, GamesCodeLanguage.GdScript), incomplete.IndexOf("func", StringComparison.Ordinal)));
-        const string openTriple = "var note = '''unfinished\n# still literal";
-        Assert.Equal(GamesCodeTokenKind.String, KindAt(Tokens(openTriple, GamesCodeLanguage.GdScript), openTriple.IndexOf('#')));
-        Tokens("😀 var emoji = '😀' # 😀", GamesCodeLanguage.GdScript);
-    }
-
-    [Fact]
-    public void Scene_headers_and_escaped_resource_paths_keep_semicolons_inside_strings()
-    {
-        const string source = "[gd_scene format=3]\r\n[node name=\"Semi;Colon\" type=\"Node2D\"]\r\ntexture = ExtResource(\"1_a\\\"b\") ; comment";
-        var tokens = Tokens(source, GamesCodeLanguage.GodotScene);
-        Assert.Equal(GamesCodeTokenKind.Section, KindAt(tokens, 0));
-        Assert.Equal(GamesCodeTokenKind.String, KindAt(tokens, source.IndexOf(";Colon", StringComparison.Ordinal)));
-        Assert.Equal(GamesCodeTokenKind.Type, KindAt(tokens, source.IndexOf("ExtResource", StringComparison.Ordinal)));
-        Assert.Equal(GamesCodeTokenKind.Comment, KindAt(tokens, source.IndexOf("; comment", StringComparison.Ordinal)));
+        const string incomplete = "var text = \"\"\"😀\r\n// literal";
+        var tokens = Tokens(incomplete, GamesCodeLanguage.CSharp);
+        Assert.Equal(GamesCodeTokenKind.String, KindAt(tokens, incomplete.IndexOf("//", StringComparison.Ordinal)));
+        var scene = Tokens("{\"name\":\"World\",\"dimension\":\"3d\"}\n", GamesCodeLanguage.Plain);
+        Assert.Equal(GamesCodeTokenKind.Plain, Assert.Single(scene).Kind);
     }
 
     [Fact]
@@ -92,9 +75,9 @@ public sealed class GamesCodeEditorTests
     [Fact]
     public void Character_and_run_budgets_decline_only_presentation()
     {
-        Assert.Null(GamesCodeSyntax.Lex(new string('x', GamesCodeSyntax.MaximumCharacters + 1), GamesCodeLanguage.GdScript));
-        Assert.Null(GamesCodeSyntax.Lex(string.Concat(Enumerable.Repeat("var a=1; ", 5000)), GamesCodeLanguage.GdScript));
-        Assert.Empty(Tokens(string.Empty, GamesCodeLanguage.GdScript));
+        Assert.Null(GamesCodeSyntax.Lex(new string('x', GamesCodeSyntax.MaximumCharacters + 1), GamesCodeLanguage.CSharp));
+        Assert.Null(GamesCodeSyntax.Lex(string.Concat(Enumerable.Repeat("var a=1; ", 5000)), GamesCodeLanguage.CSharp));
+        Assert.Empty(Tokens(string.Empty, GamesCodeLanguage.CSharp));
         Assert.Single(Tokens("literal plain bytes\r\n😀", GamesCodeLanguage.Plain));
     }
 
@@ -104,18 +87,20 @@ public sealed class GamesCodeEditorTests
         var dollars = new string('$', 60000) + "var @class = 1;";
         var tokens = Tokens(dollars, GamesCodeLanguage.CSharp);
         Assert.Equal(GamesCodeTokenKind.Plain, KindAt(tokens, dollars.IndexOf("class", StringComparison.Ordinal)));
-        Assert.Single(Tokens(new string('"', 60000), GamesCodeLanguage.GdScript));
+        Assert.Single(Tokens(new string('"', 60000), GamesCodeLanguage.CSharp));
     }
 
     private sealed class Mounted : IDisposable
     {
-        internal GamesCodeEditor Editor { get; } = new();
+        internal TextBox Editor { get; } = new();
+        internal GamesCodeEditor Syntax { get; }
         internal Window Window { get; }
         internal CuiFormattedTextPresenter Presenter => Assert.Single(Editor.GetVisualDescendants().OfType<CuiFormattedTextPresenter>());
         internal ScrollViewer Scroll => Editor.GetVisualDescendants().OfType<ScrollViewer>().Single(x => x.Name == "PART_ScrollViewer");
-        internal Mounted(string source, string path = "scripts/main.gd")
+        internal Mounted(string source, string path = "scripts/main.cs")
         {
-            Editor.SetLanguage(path);
+            Syntax = new GamesCodeEditor(Editor);
+            Syntax.SetLanguage(path);
             Editor.Text = source;
             Window = new() { Content = Editor, Width = 640, Height = 240 };
             Window.Show(); Editor.Focus(); Pump();
@@ -141,7 +126,7 @@ public sealed class GamesCodeEditorTests
     [AvaloniaFact]
     public async Task Native_editing_selection_copy_undo_and_redo_preserve_source_characters()
     {
-        const string original = "var count = 1; # 😀";
+        const string original = "var count = 1; // 😀";
         using var host = new Mounted(original);
         Assert.IsAssignableFrom<TextBox>(host.Editor);
         Assert.True(host.Editor.AcceptsTab);
@@ -157,7 +142,7 @@ public sealed class GamesCodeEditorTests
         Assert.Equal(original, host.Editor.Text);
         host.Editor.Redo(); host.Pump();
         Assert.Equal(original + " + 2", host.Editor.Text);
-        host.Editor.Text = "var value = \"😀\"\r\n\t# exact trailing spaces  \r\n";
+        host.Editor.Text = "var value = \"😀\"\r\n\t// exact trailing spaces  \r\n";
         host.Editor.SelectAll(); host.Pump();
         var exact = host.Editor.Text;
         Assert.Equal(exact, host.Editor.SelectedText);
@@ -170,21 +155,21 @@ public sealed class GamesCodeEditorTests
     public void Incremental_text_changes_replace_only_presentation_and_plain_language_remains_editable()
     {
         using var host = new Mounted("var label = \"# literal\"");
-        Assert.Equal(GamesCodeLanguage.GdScript, host.Editor.Language);
+        Assert.Equal(GamesCodeLanguage.CSharp, host.Syntax.Language);
         var previous = CuiFormattedTextInput.GetPresentation(host.Editor);
-        host.Editor.Text = "var label = 1 # comment";
+        host.Editor.Text = "var label = 1 // comment";
         host.Pump();
         var changed = CuiFormattedTextInput.GetPresentation(host.Editor)!;
         Assert.NotSame(previous, changed);
         Assert.Equal(host.Editor.Text, changed.Text);
-        Assert.Contains(changed.Runs, r => r.Text == "# comment" && r.FontStyle == FontStyle.Italic);
+        Assert.Contains(changed.Runs, r => r.Text == "// comment" && r.FontStyle == FontStyle.Italic);
         host.Editor.SelectionStart = 4; host.Editor.SelectionEnd = 9;
         var caret = host.Editor.CaretIndex;
-        host.Editor.SetLanguage("readme.txt"); host.Pump();
+        host.Syntax.SetLanguage("readme.txt"); host.Pump();
         Assert.Null(CuiFormattedTextInput.GetPresentation(host.Editor));
         Assert.Equal("label", host.Editor.SelectedText);
         Assert.Equal(caret, host.Editor.CaretIndex);
-        host.Editor.SetLanguage("scripts/main.GD"); host.Pump();
+        host.Syntax.SetLanguage("scripts/main.CS"); host.Pump();
         Assert.Equal(changed.Text, CuiFormattedTextInput.GetPresentation(host.Editor)!.Text);
         Assert.Equal("label", host.Editor.SelectedText);
     }
@@ -209,7 +194,7 @@ public sealed class GamesCodeEditorTests
     [AvaloniaFact]
     public void Theme_changes_recolour_actual_runs_without_resetting_caret_selection_or_document()
     {
-        const string source = "var label = \"value\" # comment";
+        const string source = "var label = \"value\" // comment";
         using var host = new Mounted(source);
         host.Editor.SelectionStart = 4; host.Editor.SelectionEnd = 9;
         var caret = host.Editor.CaretIndex;
@@ -235,16 +220,16 @@ public sealed class GamesCodeEditorTests
     [AvaloniaFact]
     public void Gutter_uses_real_shaped_line_positions_after_scroll_and_font_change()
     {
-        var source = string.Join("\r\n", Enumerable.Range(1, 80).Select(i => $"var value_{i} = {i} # actual source"));
+        var source = string.Join("\r\n", Enumerable.Range(1, 80).Select(i => $"var value_{i} = {i} // actual source"));
         using var host = new Mounted(source);
         var gutter = Assert.IsAssignableFrom<Control>(host.Editor.InnerLeftContent);
         Assert.True(gutter.Bounds.Height > 0);
-        Assert.Equal(1, host.Editor.VisibleLineNumbers().First().Number);
+        Assert.Equal(1, host.Syntax.VisibleLineNumbers().First().Number);
         host.Scroll.Offset = new(0, 260); host.Pump();
-        Assert.True(host.Editor.VisibleLineNumbers().First().Number > 1);
+        Assert.True(host.Syntax.VisibleLineNumbers().First().Number > 1);
         Assert.True(CuiPropertyPresentation.Set(host.Editor, "FontSize", 20d, CuiPropertyLevel.Instance, "code gutter test", 100));
         host.Pump();
-        var rows = host.Editor.VisibleLineNumbers();
+        var rows = host.Syntax.VisibleLineNumbers();
         Assert.NotEmpty(rows);
         foreach (var row in rows)
         {
@@ -262,15 +247,16 @@ public sealed class GamesCodeEditorTests
     public void Large_source_keeps_all_text_and_tail_selection_when_highlighting_is_limited()
     {
         var source = new string('x', GamesCodeSyntax.MaximumCharacters + 1) + "\r\n# last 😀  ";
-        var editor = new GamesCodeEditor();
-        editor.SetLanguage("large.gd"); editor.Text = source;
-        Assert.True(editor.HighlightingLimited);
+        var editor = new TextBox();
+        var syntax = new GamesCodeEditor(editor);
+        syntax.SetLanguage("large.cs"); editor.Text = source;
+        Assert.True(syntax.HighlightingLimited);
         Assert.Null(CuiFormattedTextInput.GetPresentation(editor));
         Assert.Equal(source, editor.Text);
         editor.SelectionStart = source.Length - 11; editor.SelectionEnd = source.Length;
         Assert.Equal(source[^11..], editor.SelectedText);
         editor.Text = "var small = 1";
-        Assert.False(editor.HighlightingLimited);
+        Assert.False(syntax.HighlightingLimited);
         Assert.Equal(editor.Text, CuiFormattedTextInput.GetPresentation(editor)!.Text);
     }
 }

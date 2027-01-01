@@ -39,9 +39,8 @@ internal sealed class NativePopupProbeApplication : Application
                 {
                     await GamesNativeWorkflowProbe.RunAsync(
                         Environment.GetEnvironmentVariable("HAVEN_GAMES_PROBE_CAPTURE_DIR")
-                            ?? throw new InvalidOperationException("Set HAVEN_GAMES_PROBE_CAPTURE_DIR to an absolute evidence directory."),
-                        Environment.GetEnvironmentVariable("NINETOONE_GODOT_EXECUTABLE"));
-                    Console.WriteLine("Native Games disposable workflow passed; review its receipt for scope and engine qualification.");
+                            ?? throw new InvalidOperationException("Set HAVEN_GAMES_PROBE_CAPTURE_DIR to an absolute evidence directory."));
+                    Console.WriteLine("Native Games authoring probe completed. See the receipt for its scope. No runtime was qualified.");
                 }
                 else
                 {

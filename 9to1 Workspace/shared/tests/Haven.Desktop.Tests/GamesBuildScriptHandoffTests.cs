@@ -16,7 +16,7 @@ public sealed class GamesBuildScriptHandoffTests
             Assert.Single(DeveloperSavedProjectChoices.Build([saved], TestContext.Current.CancellationToken).Value!).Reference, path);
         Assert.Equal(expected, GamesBuildScriptHandoff.Resolve([saved], root, path, TestContext.Current.CancellationToken));
         Assert.True(GamesBuildScriptHandoff.Inspect([], root, path, TestContext.Current.CancellationToken).CanRegister);
-        Assert.False(GamesBuildScriptHandoff.Inspect([], root, ".godot/generated.cui", TestContext.Current.CancellationToken).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([], root, ".9to1/generated.cui", TestContext.Current.CancellationToken).CanRegister);
         Assert.False(GamesBuildScriptHandoff.Inspect([], root, "../Hud.cui", TestContext.Current.CancellationToken).CanRegister);
     }
 
@@ -54,7 +54,7 @@ public sealed class GamesBuildScriptHandoffTests
         Assert.False(GamesBuildScriptHandoff.Inspect([Project(root), Project(root)], root, "Main.cs", TestContext.Current.CancellationToken).CanRegister);
         Assert.False(GamesBuildScriptHandoff.Inspect([Project(root, "remote")], root, "Main.cs", TestContext.Current.CancellationToken).CanRegister);
         Assert.False(GamesBuildScriptHandoff.Inspect([], root, "../Main.cs", TestContext.Current.CancellationToken).CanRegister);
-        Assert.False(GamesBuildScriptHandoff.Inspect([], root, ".godot/mono/Generated.cs", TestContext.Current.CancellationToken).CanRegister);
+        Assert.False(GamesBuildScriptHandoff.Inspect([], root, ".9to1/mono/Generated.cs", TestContext.Current.CancellationToken).CanRegister);
         Assert.False(GamesBuildScriptHandoff.Inspect([], root, "/tmp/Main.cs", TestContext.Current.CancellationToken).CanRegister);
         Assert.False(GamesBuildScriptHandoff.Inspect([], root, "shader.gdshader", TestContext.Current.CancellationToken).CanRegister);
         Assert.False(GamesBuildScriptHandoff.Inspect([Project(root)], root, "Main.cs", TestContext.Current.CancellationToken).CanRegister);

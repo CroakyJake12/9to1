@@ -21,11 +21,11 @@ public sealed class GamesProjectTaskBindingTests
     public void Context_checks_exact_UTF8_and_BOM_hash_without_copying_source_into_prompt(bool bom)
     {
         using var project = new GamesProjectTaskTestProject();
-        var selection = project.Selection("# private source λ\r\nextends Node\n", bom);
+        var selection = project.Selection("// private source λ\r\npublic class Logic { }\n", bom);
         GamesProjectTaskContext.Validate(selection);
         var instruction = GamesProjectTaskContext.BuildInstruction(new(selection, LocalModel(), "Explain the selected script."));
         Assert.Contains(selection.Source.Sha256, instruction, StringComparison.Ordinal);
-        Assert.Contains("main.gd", instruction, StringComparison.Ordinal);
+        Assert.Contains("scripts/Logic.cs", instruction, StringComparison.Ordinal);
         Assert.DoesNotContain(selection.Source.Text, instruction, StringComparison.Ordinal);
         Assert.Contains("existing explicit review/permission", instruction, StringComparison.Ordinal);
         Assert.Throws<InvalidDataException>(() => GamesProjectTaskContext.Validate(selection with
@@ -158,7 +158,7 @@ public sealed class GamesProjectTaskBindingTests
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => binding.GetOrCreateAsync(store.Resolved, AdmitOnceMore, token));
         Assert.Equal(0, rows.WriteCalls);
         Assert.Empty(await store.Rows.GetByModeAsync(HavenMode.Tasks, token));
-        Assert.Equal("extends Node\n", File.ReadAllText(store.Project.SourcePath));
+        Assert.Equal("public class Logic { }\n", File.ReadAllText(store.Project.SourcePath));
     }
 
     private static Task Admit(CancellationToken token) { token.ThrowIfCancellationRequested(); return Task.CompletedTask; }
@@ -222,29 +222,43 @@ public sealed class GamesProjectTaskBindingTests
 internal sealed class GamesProjectTaskTestProject : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "9to1-games-agent-binding-" + Guid.NewGuid().ToString("N"));
-    internal string Root => Path.Combine(_directory, "project");
-    internal string SourcePath => Path.Combine(Root, "main.gd");
+    internal string Root => _game?.Root ?? Path.Combine(_directory, "project");
+    private GamesWorkspaceTests.SavedGame? _game;
+    private string ProjectId { get; } = Guid.NewGuid().ToString("N");
+    internal string SourcePath => Path.Combine(Root, "scripts/Logic.cs");
     internal IAppPaths Paths { get; }
-    internal GamesProjectTaskTestProject()
+    internal GamesCodeDocumentRoute Code => (_game ?? throw new InvalidOperationException("Create a saved project first.")).Code;
+    internal static async Task<GamesProjectTaskTestProject> CreateAsync(CancellationToken token)
+    {
+        var project = new GamesProjectTaskTestProject(savedProject: true);
+        try
+        {
+            project._game = await GamesWorkspaceTests.CreateSavedGame(project.Paths, "public class Logic { }\n", token);
+            return project;
+        }
+        catch { project.Dispose(); throw; }
+    }
+    internal GamesProjectTaskTestProject(bool savedProject = false)
     {
         Paths = new FixturePaths(Path.Combine(_directory, "profile"));
-        Directory.CreateDirectory(Root);
-        File.WriteAllText(Path.Combine(Root, "project.godot"), "config_version=5\n[application]\nconfig/name=\"Disposable agent fixture\"\n");
-        File.WriteAllText(SourcePath, "extends Node\n");
+        if (savedProject) return;
+        Directory.CreateDirectory(Path.Combine(Root, "scripts"));
+        File.WriteAllText(Path.Combine(Root, GamesCanonicalFormat.ProjectFileName),
+            JsonSerializer.Serialize(new { id = ProjectId, schema = GamesCanonicalFormat.ProjectSchema }));
+        File.WriteAllText(SourcePath, "public class Logic { }\n");
     }
-    internal GamesProjectTaskSelection Selection(string text = "extends Node\n", bool bom = false)
+    internal GamesProjectTaskSelection Selection(string text = "public class Logic { }\n", bool bom = false)
     {
         var bytes = Encoding.UTF8.GetBytes(text);
         if (bom) bytes = new byte[] { 0xef, 0xbb, 0xbf }.Concat(bytes).ToArray();
-        var source = new GodotSourceSnapshot("main.gd", text, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), bom);
-        return new(new(Root, "Disposable agent fixture", null,
-            [new("main.gd", GodotFileKind.Script, bytes.Length, true)], false), source, 3, 4, null);
+        var source = new GamesSourceSnapshot("scripts/Logic.cs", text, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(), bom);
+        return new(new(Root, "Disposable agent fixture", ProjectId), source, 3, 4, null);
     }
     internal DeveloperResolvedProject DescribeSavedProject()
     {
         var root = new DeveloperWorkspaceRoot(Guid.NewGuid(), Root);
-        var project = new DeveloperProject(Guid.NewGuid(), "godot", "Disposable Games agent metadata fixture", [root.RootId],
-            "gdscript", "Godot", "Godot", [], [], [], [], null);
+        var project = new DeveloperProject(Guid.NewGuid(), "ue6", "Disposable Games agent metadata fixture", [root.RootId],
+            "csharp", "UE6", "UE6", [], [], [], [], null);
         var workspace = DeveloperWorkspace.Create([root]) with { Projects = [project] };
         return new(new(workspace.WorkspaceId, workspace.Revision, project.ProjectId, project.Revision, root.RootId),
             workspace, project, root, null);

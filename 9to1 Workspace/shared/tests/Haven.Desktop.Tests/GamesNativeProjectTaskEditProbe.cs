@@ -234,16 +234,16 @@ internal sealed class GamesNativeProjectTaskEditProbe
         Require(targetLiteral.Length != 0 && targetLiteral.All(character => char.IsAsciiLetterOrDigit(character) || character == '_'),
             "Use the disposable fixture's literal token, not source code or an expression.");
         var lines = baselineSource.Split('\n');
-        var matches = lines.Where(line => line.StartsWith("const EDIT_TARGET: String = \"", StringComparison.Ordinal)
-            && line.TrimEnd('\r').EndsWith('"')).ToArray();
+        var matches = lines.Where(line => line.StartsWith("    public const string EDIT_TARGET = \"", StringComparison.Ordinal)
+            && line.TrimEnd('\r').EndsWith("\";", StringComparison.Ordinal)).ToArray();
         Require(matches.Length == 1, "The disposable script must contain exactly one typed EDIT_TARGET string constant.");
         var oldLine = matches[0]; var newlineSuffix = oldLine.EndsWith('\r') ? "\r" : "";
-        lines[Array.IndexOf(lines, oldLine)] = "const EDIT_TARGET: String = \"" + targetLiteral + "\"" + newlineSuffix;
+        lines[Array.IndexOf(lines, oldLine)] = "    public const string EDIT_TARGET = \"" + targetLiteral + "\";" + newlineSuffix;
         var expectedSource = string.Join('\n', lines);
         Require(expectedSource != baselineSource && File.ReadAllText(sourcePath) == baselineSource
             && HashFile(sourcePath) == HashText(baselineSource),
             "The requested one-line edit is not based on the exact current saved UTF-8 fixture source.");
-        var selected = typeof(GamesWorkspacePage).GetField("_source", PrivateInstance)?.GetValue(games) as GodotSourceSnapshot;
+        var selected = typeof(GamesWorkspacePage).GetField("_source", PrivateInstance)?.GetValue(games) as GamesSourceSnapshot;
         Require(selected is not null && selected.RelativePath == sourceRelativePath && selected.Text == baselineSource
             && selected.Sha256 == HashText(baselineSource) && !games.HasDirtySource,
             "Open the exact saved source in Games before the explicit reviewed-edit request.");
@@ -258,9 +258,9 @@ internal sealed class GamesNativeProjectTaskEditProbe
         Exception? failure = null; var cleanup = new List<Exception>();
         var submitted = false; var exactStop = false; var nativeAllowInvoked = false;
         var exactAgentWrite = false; var fixtureIntegrity = false; object? receipt = null;
-        var instruction = "In this disposable qualification project, read main.gd through the original project tools. " +
+        var instruction = "In this disposable qualification project, read scripts/Logic.cs through the original project tools. " +
             "Request the existing reviewed file-edit permission, then change only the string literal of the existing " +
-            "const EDIT_TARGET: String to \"" + targetLiteral + "\". Preserve every other byte and every other file. " +
+            "const string EDIT_TARGET to \"" + targetLiteral + "\". Preserve every other byte and every other file. " +
             "Do not run commands, browse, create files or change project settings. Do not work around a denied or unavailable " +
             "permission. Report the actual result and stop. This is test source, not assessed coursework.";
         try
@@ -501,9 +501,9 @@ internal sealed class GamesNativeProjectTaskEditProbe
             && intent.ToolName == review.ToolName && intent.CanonicalWorkspaceRoot == review.CanonicalWorkspaceRoot
             && SameHash(intent.CallDigest, review.OriginalCallSha256),
             "The review is not attached to the actual registered original action and exact call digest.");
-        Require(review.Files.Count == 1, "The fixture permits one main.gd edit, not a multi-file or created-file request.");
+        Require(review.Files.Count == 1, "The fixture permits one scripts/Logic.cs edit, not a multi-file or created-file request.");
         var file = review.Files[0]; var utf8 = new UTF8Encoding(false, true);
-        Require(file.RelativePath == relative && relative == "main.gd" && file.Existed && !file.BeforeHasUtf8Bom
+        Require(file.RelativePath == relative && relative == "scripts/Logic.cs" && file.Existed && !file.BeforeHasUtf8Bom
             && file.BeforeText == before && file.AfterText == after
             && file.BeforeBytes == utf8.GetByteCount(before) && file.AfterBytes == utf8.GetByteCount(after)
             && SameHash(file.BeforeSha256, HashText(before)) && SameHash(file.AfterSha256, HashText(after)),
@@ -537,13 +537,13 @@ internal sealed class GamesNativeProjectTaskEditProbe
             file.BeforeBytes, file.BeforeHasUtf8Bom, file.AfterSha256, file.AfterBytes }).ToArray()
     };
 
-    private static void DemandFixtureAfterDecision(string project, IReadOnlyDictionary<string, string> baseline,
+    internal static void DemandFixtureAfterDecision(string project, IReadOnlyDictionary<string, string> baseline,
         string editedRelativePath, string expectedSource, bool requireChanged)
     {
         var current = FileHashes(project); var afterHash = HashText(expectedSource);
         Require(current.Count == baseline.Count && baseline.All(entry => current.TryGetValue(entry.Key, out var hash)
             && (entry.Key == editedRelativePath ? hash == afterHash || !requireChanged && hash == entry.Value : hash == entry.Value)),
-            "The agent changed, created or removed bytes beyond the exact approved main.gd replacement.");
+            "The agent changed, created or removed bytes beyond the exact approved scripts/Logic.cs replacement.");
     }
 
     private static bool ValidHash(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
@@ -625,12 +625,13 @@ internal sealed class GamesNativeProjectTaskEditProbe
 
     private static string FixtureSource(string project, string relative)
     {
-        Require(Path.IsPathFullyQualified(project) && relative == "main.gd",
-            "This disposable qualification reviews only its original main.gd fixture.");
+        Require(Path.IsPathFullyQualified(project) && relative == "scripts/Logic.cs",
+            "This disposable qualification reviews only its original scripts/Logic.cs fixture.");
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(project));
         Require(Directory.Exists(root) && (File.GetAttributes(root) & FileAttributes.ReparsePoint) == 0,
             "The disposable project is unavailable or became a filesystem link.");
         var path = Path.Combine(root, relative);
+        GamesProjectPaths.DemandUnlinkedPath(path);
         Require(File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0,
             "The exact source fixture is unavailable or became a filesystem link.");
         return path;
@@ -672,7 +673,7 @@ internal sealed class GamesNativeProjectTaskEditProbe
         typeof(GamesWorkspacePage).GetField("_projectTasks", PrivateInstance)?.GetValue(page) as IGamesProjectTaskSession
         ?? throw new InvalidOperationException("The original Games task borrower is unavailable.");
     private static T GamesControl<T>(GamesWorkspacePage page, string key) where T : Control =>
-        page.AuthoredControls().OfType<T>().Single(control => control.Name == "games-" + key);
+        page.GetVisualDescendants().OfType<T>().Single(control => control.Name == "games-" + key);
     private static T? TaskControlOrNull<T>(SpaceTaskWidgetPage page, string name) where T : Control =>
         page.GetVisualDescendants().OfType<T>().SingleOrDefault(control => control.Name == name);
     private static T TaskControl<T>(SpaceTaskWidgetPage page, string name) where T : Control =>

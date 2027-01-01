@@ -420,7 +420,7 @@ public sealed partial class DeveloperProjectWorkbenchPage
             ".jsx" or ".tsx" or ".json" or ".xml" or ".xaml" or ".yaml" or ".yml" or ".toml" or ".md" or
             ".sh" or ".bash" or ".ps1" or ".java" or ".class" or ".c" or ".cc" or ".cpp" or ".h" or ".hpp" or
             ".go" or ".rs" or ".rb" or ".php" or ".swift" or ".kt" or ".kts" or ".sln" or ".slnx" or ".fs" or
-            ".fsproj" or ".vb" or ".vbproj" or ".gd" or ".tscn" or ".sql") return "code";
+            ".fsproj" or ".vb" or ".vbproj" or ".verse" or ".sql") return "code";
         return "build-start";
     }
 

@@ -6,7 +6,7 @@ namespace Haven.Desktop.Views.Pages.Games;
 
 internal sealed partial class GamesWorkspacePage
 {
-    private sealed record SavedGame(string Root, string Name, bool Pinned, GamesCanonicalProjectListing? Native, string? Scene);
+    private sealed record SavedGame(string Root, string Name, bool Pinned, GamesCanonicalProjectListing Native);
     private sealed class LibraryActions(GamesWorkspacePage page) : ICuiActionDispatcher
     {
         public async ValueTask DispatchAsync(string command, object? parameter, CancellationToken cancellationToken = default)
@@ -16,7 +16,7 @@ internal sealed partial class GamesWorkspacePage
             if (
                 command is not ("game.open" or "game.pin") || !page._gameRows.TryGetValue(key, out var game) ||
                 page._busy || page._retiring || page._disposed || page._loadingProject || !page._initialized ||
-                page._activeView != "projects" || page.ShowNativeGame || page._showNewProject || page._gameSelection != null) return;
+                page.ShowNativeGame || page._showNewProject || page._gameSelection != null) return;
             page._gameSelection = game;
             try { await page.ActAsync(command); }
             finally { page._gameSelection = null; }
@@ -26,7 +26,7 @@ internal sealed partial class GamesWorkspacePage
     private readonly Dictionary<string, SavedGame> _gameRows = new(StringComparer.Ordinal);
     private SavedGame? _gameSelection;
     private bool _managingNative;
-    private bool ShowNativeGame => _managingNative && _canonicalProjectRoot != null && _canonicalProject != null && _activeView == "projects";
+    private bool ShowNativeGame => _managingNative && _canonicalProjectRoot != null && _canonicalProject != null;
 
     private string ShortGamePath(string root)
     {
@@ -42,9 +42,7 @@ internal sealed partial class GamesWorkspacePage
         var games = new List<SavedGame>();
         var pins = _preferences.PinnedNativeGames ?? [];
         foreach (var listing in _canonicalListings)
-            games.Add(new(listing.Root, listing.Name, pins.Contains(listing.Root, PreferencePathComparer), listing, null));
-        foreach (var game in _preferences.Projects ?? [])
-            games.Add(new(game.Root, game.Name, game.Pinned, null, game.Scene));
+            games.Add(new(listing.Root, listing.Name, pins.Contains(listing.Root, PreferencePathComparer), listing));
         var rows = new List<Dictionary<string, object?>>();
         _gameRows.Clear();
         foreach (var game in games.Where(g => (g.Name + " " + g.Root).Contains(query, StringComparison.OrdinalIgnoreCase))
@@ -52,8 +50,7 @@ internal sealed partial class GamesWorkspacePage
         {
             var key = Guid.NewGuid().ToString("N");
             _gameRows.Add(key, game);
-            var format = game.Native is { IsValid: false } ? "Check project files"
-                : game.Native != null ? "Unreal Engine 6" : "Godot" + (game.Scene == null ? "" : " · " + Path.GetFileName(game.Scene));
+            var format = game.Native.IsValid ? "Unreal Engine 6" : "Check project files";
             rows.Add(new()
             {
                 ["Id"] = key, ["Name"] = game.Name, ["Root"] = game.Root,
@@ -76,39 +73,25 @@ internal sealed partial class GamesWorkspacePage
         if (pin)
         {
             var previous = _preferences;
-            if (game.Native != null)
+            var pinned = (_preferences.PinnedNativeGames ?? []).ToHashSet(PreferencePathComparer);
+            if (!pinned.Remove(game.Root))
             {
-                var pinned = (_preferences.PinnedNativeGames ?? []).ToHashSet(PreferencePathComparer);
-                if (!pinned.Remove(game.Root))
-                {
-                    if (pinned.Count >= 100) throw new InvalidOperationException("Unpin a game before adding another.");
-                    pinned.Add(game.Root);
-                }
-                _preferences = _preferences with { PinnedNativeGames = pinned.ToArray() };
+                if (pinned.Count >= 100) throw new InvalidOperationException("Unpin a game before adding another.");
+                pinned.Add(game.Root);
             }
-            else
-                _preferences = _preferences with { Projects = (_preferences.Projects ?? []).Select(p =>
-                    p.Root == game.Root ? p with { Pinned = !p.Pinned } : p).ToArray() };
+            _preferences = _preferences with { PinnedNativeGames = pinned.ToArray() };
             try { await SavePreferencesAsync(token); }
             catch { _preferences = previous; throw; }
             PresentProjects();
             return;
         }
         DemandSaved();
-        if (game.Native != null)
-        {
-            if (!game.Native.IsValid) throw new InvalidDataException(game.Native.Error ?? "Check the project folder and try again.");
-            var current = await _canonicalStore.DescribeAsync(game.Root, token);
-            if (current is not { IsValid: true } || current.Id != game.Native.Id)
-                throw new InvalidDataException("The project changed on disk. Open its project file to check it again.");
-            await OpenCanonicalAsync(game.Root, token, savePreference: true, restored: false);
-            Label("status", "");
-        }
-        else
-        {
-            await OpenProjectAsync(game.Root, token);
-            _managingNative = false;
-        }
+        if (!game.Native.IsValid) throw new InvalidDataException(game.Native.Error ?? "Check the project folder and try again.");
+        var current = await _canonicalStore.DescribeAsync(game.Root, token);
+        if (current is not { IsValid: true } || current.Id != game.Native.Id)
+            throw new InvalidDataException("The project changed on disk. Open its project file to check it again.");
+        await OpenCanonicalAsync(game.Root, token, savePreference: true, restored: false);
+        Label("status", "");
     }
 
     private void MountGameLibrary()

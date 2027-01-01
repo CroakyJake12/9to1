@@ -68,9 +68,9 @@ class AspirationalBindingTests(unittest.TestCase):
     def test_annotation_needs_every_field_or_the_binding_still_fails(self):
         # Marking a donor 'aspirational' must never be a way to silence the gate: a half-annotation is
         # worse than none, because it looks like a resolved decision.
-        entry = {"app": "Games", "donor": "godot", "status": "aspirational"}
+        entry = {"app": "Games", "donor": "ue6", "status": "aspirational"}
         self.assertEqual(gate.aspirational_binding(entry), ["plannedVerdict", "reason", "specLine"])
-        complete = dict(entry, plannedVerdict="FORK", reason="no Games app source exists yet",
+        complete = dict(entry, plannedVerdict="FORK", reason="the engine is separately provisioned",
                         specLine=14523)
         self.assertEqual(gate.aspirational_binding(complete), [])
 

@@ -460,7 +460,7 @@ public sealed partial class FilesNativeBrowserService(NativeFilesWorkspaceAuthor
         Path.GetExtension(name).ToLowerInvariant() switch
         {
             ".md" => "text/markdown",
-            ".txt" or ".cs" or ".godot" or ".tscn" or ".gd" or ".json" => "text/plain",
+            ".txt" or ".cs" or ".9to1game" or ".scene" or ".verse" or ".json" => "text/plain",
             _ => null
         };
 

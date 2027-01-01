@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # FILE DOCUMENTATION
 # Where: eng/publish-haven-linux.sh in the repository build/support layer.
-# What: Publishes the existing Haven.Desktop net10.0 host for Ubuntu-compatible linux-x64 or linux-arm64 (cross-publish supported) and packages only the resulting publish artifacts, including the pinned .NET Games engine for the target RID and a package manifest.
+# What: Publishes the existing Haven.Desktop host and records each staged engine.
+# Games requires a separately provisioned, qualified UE6 checkout.
 # Why: Keeps Linux packaging explicit, reproducible, non-boot-critical, and separate from the existing Windows target.
 set -euo pipefail
 
@@ -24,16 +25,29 @@ if [[ ! -f "$project" ]]; then
   exit 66
 fi
 
-# This directory contains generated build output only. Removing it prevents stale files
-# from being mixed into a package that must contain actual output from this publish run.
-if [[ -z "$artifacts_root" || "$artifacts_root" == "/" || "$artifacts_root" == "$repo_root" ]]; then
-  printf 'Refusing to clear unsafe artifacts directory: %s\n' "$artifacts_root" >&2
+# A caller-supplied output path may point at a checkout, user data or an
+# existing publish. Never delete its contents or mix different builds.
+if [[ -L "$artifacts_root" || -e "$artifacts_root" && ! -d "$artifacts_root" ]]; then
+  printf 'Choose a new, unlinked publish directory.\n' >&2
   exit 64
 fi
-rm -rf "$artifacts_root"
-mkdir -p "$publish_dir"
+python3 - "$artifacts_root" <<'PYOUTPUT'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1]).absolute()
+if any(path.is_symlink() for path in (root, *root.parents)):
+    raise SystemExit("Choose a publish directory without linked ancestors.")
+root.mkdir(parents=True, exist_ok=True)
+if any(root.iterdir()):
+    raise SystemExit("Choose a fresh artifacts directory. Existing files have been preserved.")
+PYOUTPUT
+mkdir -- "$publish_dir"
 
 self_contained="${HAVEN_SELF_CONTAINED:-false}"
+if [[ "$self_contained" != "true" && "$self_contained" != "false" ]]; then
+  printf 'HAVEN_SELF_CONTAINED must be true or false.\n' >&2
+  exit 64
+fi
 dotnet_bin="${HAVEN_DOTNET:-$HOME/.dotnet/dotnet}"
 [[ -x "$dotnet_bin" ]] || dotnet_bin="$(command -v dotnet || true)"
 if [[ -z "$dotnet_bin" || ! -x "$dotnet_bin" ]]; then
@@ -95,8 +109,6 @@ fi
 
 bash "$repo_root/eng/build-canvas-engine-linux.sh" "$publish_dir" "$rid"
 
-"$repo_root/eng/build-games-engine-linux.sh" "$publish_dir/engines/godot" "$rid"
-
 # Chromium browser engine (linux-x64 only): stage the verified pinned runtime
 # beside the application (engines/chromium/) reusing the reviewed pilot staging
 # logic, which pins the exact manifest digest and refuses stamped/occupied
@@ -139,18 +151,16 @@ if [[ "$rid" == "linux-x64" ]]; then
 fi
 
 # Package manifest: exact target identity proven from the produced binaries
-# (ELF machine), never assumed from the staging host. The canvas/games engine
-# scripts already fail staging on an architecture mismatch.
+# (ELF machine), never assumed from the staging host. Canvas checks its native ABI separately.
 source_revision="$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || printf 'unknown')"
 elf_machine_of() {
   python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(20); print(struct.unpack_from("<H", d, 18)[0] if d[:4]==b"\x7fELF" and len(d)==20 else "invalid")' "$1"
 }
 apphost_machine="$(elf_machine_of "$publish_dir/Haven")"
-godot_machine="$(elf_machine_of "$publish_dir/engines/godot/godot")"
 expected_machine=62; [[ "$rid" == "linux-arm64" ]] && expected_machine=183
-if [[ "$apphost_machine" != "$expected_machine" || "$godot_machine" != "$expected_machine" ]]; then
-  printf 'Package architecture mismatch for %s: apphost ELF %s, godot ELF %s, expected %s (no x64/arm64 substitution).\n' \
-    "$rid" "$apphost_machine" "$godot_machine" "$expected_machine" >&2
+if [[ "$apphost_machine" != "$expected_machine" ]]; then
+  printf 'Package architecture mismatch for %s. Found apphost ELF %s, expected %s.\n' \
+    "$rid" "$apphost_machine" "$expected_machine" >&2
   exit 65
 fi
 if [[ -n "$chromium_manifest_sha_value" ]]; then
@@ -160,47 +170,38 @@ if [[ -n "$chromium_manifest_sha_value" ]]; then
     exit 65
   fi
 fi
-python3 - "$publish_dir/9to1-package-manifest.json" <<PYEOF
-import json, sys, pathlib
-publish = pathlib.Path("$publish_dir")
-godot_dir = publish / "engines" / "godot"
-def lines(p):
-    try: return pathlib.Path(p).read_text().strip().splitlines()
-    except OSError: return []
-target = dict((l.split("=",1)+[""])[:2] for l in lines(godot_dir/"target.txt") if "=" in l)
-archive_sha = (lines(godot_dir/"archive-sha256.txt") or [""])[0].split(" ")[0]
+python3 - "$publish_dir/9to1-package-manifest.json" "$rid" "$self_contained" "$source_revision" \
+  "$apphost_machine" "$chromium_manifest_sha_value" "$chromium_machine" <<'PYEOF'
+import json, platform, sys, pathlib
+output, rid, self_contained, revision, apphost_machine, chromium_hash, chromium_machine = sys.argv[1:]
 manifest = {
   "schema": 1,
-  "package": "haven-linux-$rid.tar.gz",
-  "runtime_identifier": "$rid",
+  "package": f"haven-linux-{rid}.tar.gz",
+  "runtime_identifier": rid,
   "target_framework": "net10.0",
-  "self_contained": "$self_contained" == "true",
-  "host_arch": "$(uname -m)",
-  "source_revision": "$source_revision",
-  "apphost": {"path": "Haven", "elf_machine": int("$apphost_machine")},
-  "games_engine": {
-    "path": "engines/godot/godot",
-    "elf_machine": int("$godot_machine"),
-    "version": (lines(godot_dir/"version.txt") or [""])[0],
-    "source_commit": (lines(godot_dir/"source-commit.txt") or [""])[0],
-    "archive_sha256": archive_sha,
-    "executed_on_staging_host": target.get("executed_on_staging_host") == "true",
-  },
+  "self_contained": self_contained == "true",
+  "host_arch": platform.machine(),
+  "source_revision": revision,
+  "apphost": {"path": "Haven", "elf_machine": int(apphost_machine)},
+  "games_engine": None,
+  "games": {"engine": "UE6", "provisioning": "external"},
   "browser_engine": (
     {
       "path": "engines/chromium/chrome-linux64/chrome",
       "manifest": "engines/chromium/runtime-manifest.json",
-      "manifest_sha256": "$chromium_manifest_sha_value",
-      "elf_machine": int("$chromium_machine"),
+      "manifest_sha256": chromium_hash,
+      "elf_machine": int(chromium_machine),
     }
-    if "$chromium_manifest_sha_value" else None
+    if chromium_hash else None
   ),
 }
-pathlib.Path(sys.argv[1]).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+with pathlib.Path(output).open("x", encoding="utf-8") as stream:
+    json.dump(manifest, stream, indent=2, sort_keys=True)
+    stream.write("\n")
 PYEOF
-cp "$publish_dir/9to1-package-manifest.json" "$artifacts_root/publish-manifest.json"
-
-tar -C "$publish_dir" -czf "$package_path" .
+set -o noclobber
+cat "$publish_dir/9to1-package-manifest.json" > "$artifacts_root/publish-manifest.json"
+tar -C "$publish_dir" -czf - . > "$package_path"
 
 if [[ ! -s "$package_path" ]]; then
   printf 'Linux package was not created: %s\n' "$package_path" >&2

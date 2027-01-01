@@ -26,26 +26,38 @@ public sealed class GamesProjectTaskPageTests
     public async Task Missing_original_agent_owners_leave_the_editor_and_existing_help_controls_available()
     {
         var token = TestContext.Current.CancellationToken;
-        using var project = new GamesProjectTaskTestProject();
+        using var project = await GamesProjectTaskTestProject.CreateAsync(token);
+        GamesSourceHelpRequest? prepared = null;
         using var page = new GamesWorkspacePage(project.Paths, "test", _ => Task.CompletedTask, token,
-            projectTasksUnavailable: "The original project resource owner is unavailable.");
+            prepareHelp: (request, _) => { prepared = request; return Task.FromResult("9to1://spaces"); },
+            navigate: (route, _) => route == "9to1://spaces",
+            codeDocument: project.Code, projectTasksUnavailable: "The original project resource owner is unavailable.");
         using var mounted = new Mounted(page);
-        await OpenAsync(page, project, token); mounted.Layout();
+        await OpenAsync(page, token); mounted.Layout();
         Assert.Contains("original project resource owner", mounted.Get<TextBlock>("agent-status").Text, StringComparison.Ordinal);
         Assert.False(mounted.Get<Button>("agent-submit").IsEffectivelyEnabled);
         Assert.False(mounted.Get<Button>("agent-bind").IsEffectivelyEnabled);
         var source = mounted.Get<TextBox>("source");
-        const string draft = "extends Node\n# User draft remains in Games.\n";
+        const string draft = "public class Logic { }\n// User draft remains in Games.\n";
         try
         {
             source.Text = draft;
             Assert.True(page.HasDirtySource);
             Assert.Equal(draft, source.Text);
-            Assert.Equal("extends Node\n", File.ReadAllText(project.SourcePath));
+            Assert.Equal("public class Logic { }\n", File.ReadAllText(project.SourcePath));
             // The existing saved-help controls are independent of the project-agent port.
-            Assert.NotNull(mounted.Get<Button>("prepare-help"));
+            await page.ActAsync("agent-back");
+            mounted.Layout();
+            var help = mounted.Get<Button>("source-help");
+            Assert.True(help.IsEffectivelyVisible && help.IsEffectivelyEnabled);
+            await page.ActAsync("source-help");
+            Assert.NotNull(prepared);
+            Assert.True(prepared.HasUnsavedChanges);
+            Assert.Equal(draft, prepared.SourceText);
+            Assert.True(page.HasDirtySource);
+            Assert.Equal("public class Logic { }\n", File.ReadAllText(project.SourcePath));
         }
-        finally { source.Text = "extends Node\n"; }
+        finally { source.Text = "public class Logic { }\n"; }
     }
 
     [AvaloniaTheory]
@@ -54,8 +66,8 @@ public sealed class GamesProjectTaskPageTests
     public async Task Source_changed_and_restored_during_actor_admission_never_enters_the_captured_submission(bool reopenSource)
     {
         var token = TestContext.Current.CancellationToken;
-        using var project = new GamesProjectTaskTestProject();
-        File.WriteAllText(Path.Combine(project.Root, "other.gd"), "extends Node\n# other\n");
+        using var project = await GamesProjectTaskTestProject.CreateAsync(token);
+        File.WriteAllText(Path.Combine(project.Root, "scripts/Other.cs"), "public class Logic { }\n// other\n");
         var entered = Gate(); var release = Gate(); var holdNext = false;
         Task Authorize(CancellationToken cancellation)
         {
@@ -64,14 +76,14 @@ public sealed class GamesProjectTaskPageTests
             holdNext = false; entered.TrySetResult(); return release.Task.WaitAsync(cancellation);
         }
         var tasks = new PresentationPort(project.Root);
-        using var page = new GamesWorkspacePage(project.Paths, "test", Authorize, token, projectTasks: tasks);
+        using var page = new GamesWorkspacePage(project.Paths, "test", Authorize, token, codeDocument: project.Code, projectTasks: tasks);
         using var mounted = new Mounted(page);
-        await OpenAsync(page, project, token); mounted.Layout();
+        await OpenAsync(page, token); mounted.Layout();
         await page.ActAsync("agent-models"); mounted.Layout();
         mounted.Get<ComboBox>("agent-model").SelectedIndex = 0;
         mounted.Get<TextBox>("agent-instruction").Text = "Explain this exact saved script.";
         var source = mounted.Get<TextBox>("source");
-        Assert.Equal("extends Node\n", source.Text);
+        Assert.Equal("public class Logic { }\n", source.Text);
         holdNext = true;
         var pending = page.ActAsync("agent-submit");
         try
@@ -79,26 +91,26 @@ public sealed class GamesProjectTaskPageTests
             await entered.Task.WaitAsync(Bound, token);
             if (reopenSource)
             {
-                await OpenSourceAsync(page, "other.gd", token);
-                await OpenSourceAsync(page, "main.gd", token);
+                await OpenSourceAsync(page, "scripts/Other.cs", token);
+                await OpenSourceAsync(page, "scripts/Logic.cs", token);
             }
             else
             {
-                source.Text += "# changed while original authorization was pending\n";
-                source.Text = "extends Node\n";
+                source.Text += "// changed while original authorization was pending\n";
+                source.Text = "public class Logic { }\n";
             }
             release.TrySetResult(); await pending.WaitAsync(Bound, token);
             Assert.Equal(0, tasks.Submissions);
-            Assert.Equal("extends Node\n", source.Text);
+            Assert.Equal("public class Logic { }\n", source.Text);
             Assert.False(page.HasDirtySource);
-            Assert.Equal("extends Node\n", File.ReadAllText(project.SourcePath));
+            Assert.Equal("public class Logic { }\n", File.ReadAllText(project.SourcePath));
             Assert.Contains("captured Games project", mounted.Get<TextBlock>("status").Text, StringComparison.Ordinal);
         }
         finally
         {
             release.TrySetResult();
             _ = await Record.ExceptionAsync(() => pending.WaitAsync(Bound, CancellationToken.None));
-            source.Text = "extends Node\n";
+            source.Text = "public class Logic { }\n";
         }
     }
 
@@ -106,31 +118,30 @@ public sealed class GamesProjectTaskPageTests
     public async Task Disk_changed_after_selection_refuses_entry_without_altering_the_editor_or_external_file()
     {
         var token = TestContext.Current.CancellationToken;
-        using var project = new GamesProjectTaskTestProject();
+        using var project = await GamesProjectTaskTestProject.CreateAsync(token);
         var tasks = new PresentationPort(project.Root);
-        using var page = new GamesWorkspacePage(project.Paths, "test", _ => Task.CompletedTask, token, projectTasks: tasks);
+        using var page = new GamesWorkspacePage(project.Paths, "test", _ => Task.CompletedTask, token, codeDocument: project.Code, projectTasks: tasks);
         using var mounted = new Mounted(page);
-        await OpenAsync(page, project, token); mounted.Layout();
+        await OpenAsync(page, token); mounted.Layout();
         await page.ActAsync("agent-models");
         mounted.Get<ComboBox>("agent-model").SelectedIndex = 0;
         mounted.Get<TextBox>("agent-instruction").Text = "Explain the saved script.";
-        File.WriteAllText(project.SourcePath, "# external newer file\n");
+        File.WriteAllText(project.SourcePath, "// external newer file\n");
         await page.ActAsync("agent-submit");
         Assert.Equal(0, tasks.Submissions);
-        Assert.Equal("extends Node\n", mounted.Get<TextBox>("source").Text);
-        Assert.Equal("# external newer file\n", File.ReadAllText(project.SourcePath));
+        Assert.Equal("public class Logic { }\n", mounted.Get<TextBox>("source").Text);
+        Assert.Equal("// external newer file\n", File.ReadAllText(project.SourcePath));
         Assert.Contains("changed on disk", mounted.Get<TextBlock>("status").Text, StringComparison.Ordinal);
     }
 
     [AvaloniaFact]
-    public async Task Factory_rechecks_the_original_actor_after_held_disk_admission_before_container_creation()
+    public async Task Factory_rechecks_the_original_actor_after_disk_admission_before_container_creation()
     {
         var token = TestContext.Current.CancellationToken;
-        using var project = new GamesProjectTaskTestProject();
-        var workspace = new HeldReadWorkspace();
+        using var project = await GamesProjectTaskTestProject.CreateAsync(token);
         var borrowed = new BorrowedFixture();
         using var sessionLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var session = Session(project, sessionLifetime, workspace);
+        var session = Session(project, sessionLifetime);
         session.AttachBorrowed(borrowed);
         Mounted? mounted = null;
         Task<ContainerDefinition>? pending = null;
@@ -139,28 +150,27 @@ public sealed class GamesProjectTaskPageTests
             await session.InitializeAsync(token);
             var page = Assert.IsType<GamesWorkspacePage>(session.OriginalNativeView);
             mounted = new(page);
-            await page.OpenProjectAsync(project.Root, token); await page.ActAsync("open-file"); await page.ActAsync("development");
+            Assert.Equal("public class Logic { }\n", mounted.Get<TextBox>("source").Text);
             var selection = CaptureSelection(page);
             var database = new SqliteDatabase(project.Paths); await database.InitializeAsync(token);
             IContainerRepository rows = new ContainerRepository(database);
             var binding = new GamesProjectTaskContainerBinding(rows);
-            workspace.Hold = true;
+            borrowed.HoldAfterNextAdmission = true;
             pending = binding.GetOrCreateAsync(project.DescribeSavedProject(),
                 cancellation => InvokeFactoryAdmission(session, selection, cancellation), token);
-            await workspace.Entered.Task.WaitAsync(Bound, token);
+            await borrowed.Entered.Task.WaitAsync(Bound, token);
             var beforeFinalActorCheck = borrowed.Revalidations;
             borrowed.CurrentProfile = "different-original-profile";
-            workspace.Release.TrySetResult();
+            borrowed.Release.TrySetResult();
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => pending.WaitAsync(Bound, token));
             Assert.True(borrowed.Revalidations > beforeFinalActorCheck);
             Assert.Empty(await rows.GetByModeAsync(HavenMode.Tasks, token));
-            Assert.Equal(0, workspace.Saves);
-            Assert.Equal("extends Node\n", mounted.Get<TextBox>("source").Text);
-            Assert.Equal("extends Node\n", File.ReadAllText(project.SourcePath));
+            Assert.Equal("public class Logic { }\n", mounted.Get<TextBox>("source").Text);
+            Assert.Equal("public class Logic { }\n", File.ReadAllText(project.SourcePath));
         }
         finally
         {
-            workspace.Release.TrySetResult();
+            borrowed.Release.TrySetResult();
             if (pending is not null) _ = await Record.ExceptionAsync(() => pending.WaitAsync(Bound, CancellationToken.None));
             borrowed.CurrentProfile = "test"; borrowed.ReleaseClose.TrySetResult();
             await session.CloseAndDrainAsync().WaitAsync(Bound, CancellationToken.None);
@@ -174,7 +184,7 @@ public sealed class GamesProjectTaskPageTests
     public async Task Faulted_task_retirement_still_joins_the_borrowed_route_in_dependency_order(bool borrowedAlsoFails)
     {
         var token = TestContext.Current.CancellationToken;
-        using var project = new GamesProjectTaskTestProject();
+        using var project = await GamesProjectTaskTestProject.CreateAsync(token);
         var taskFailure = new IOException("An original task source failure was retained after drain.");
         var routeFailure = borrowedAlsoFails ? new IOException("The original borrowed route also failed after drain.") : null;
         var tasks = new PresentationPort(project.Root) { CloseFailure = taskFailure, HoldClose = true };
@@ -216,15 +226,22 @@ public sealed class GamesProjectTaskPageTests
     }
 
     private static GamesBrowseAppContentSession Session(GamesProjectTaskTestProject project,
-        CancellationTokenSource lifetime, IGodotProjectWorkspace? workspace = null) => new(
-            new(Guid.NewGuid(), AppContentAddress.Parse("9to1://games"), "test", BrowserTabPrivacy.Standard),
-            project.Paths, lifetime, null, null, workspace: workspace);
-    private static async Task OpenAsync(GamesWorkspacePage page, GamesProjectTaskTestProject project, CancellationToken token)
-    { await page.InitializeAsync(token); await page.OpenProjectAsync(project.Root, token); await page.ActAsync("open-file"); await page.ActAsync("development"); }
+        CancellationTokenSource lifetime) => new(
+            new(Guid.NewGuid(), GamesCodeDocumentRoute.For(project.Root, "scripts/Logic.cs"), "test", BrowserTabPrivacy.Standard),
+            project.Paths, lifetime, null, null, code: project.Code);
+
+    private static async Task OpenAsync(GamesWorkspacePage page, CancellationToken token)
+    {
+        await page.InitializeAsync(token);
+        var show = page.GetVisualDescendants().OfType<Button>().Single(control => control.Name == "games-source-task");
+        Assert.True(show.IsEffectivelyVisible && show.IsEffectivelyEnabled);
+        show.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+    }
     private static TaskCompletionSource Gate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static Task OpenSourceAsync(GamesWorkspacePage page, string path, CancellationToken token) =>
-        (Task)typeof(GamesWorkspacePage).GetMethod("OpenSourceAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(page, [path, token, null, null])!;
+        (Task)typeof(GamesWorkspacePage).GetMethod("LoadStudioResourceAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(page, [path, token])!;
     private static GamesProjectTaskSelection CaptureSelection(GamesWorkspacePage page)
     {
         var action = typeof(GamesWorkspacePage).GetMethod("CaptureProjectTaskAction", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -241,24 +258,15 @@ public sealed class GamesProjectTaskPageTests
         private readonly GamesWorkspacePage _page;
         internal Mounted(GamesWorkspacePage page) { _page = page; _window = new() { Content = page, Width = 1180, Height = 900 }; _window.Show(); Layout(); }
         internal void Layout() { Dispatcher.UIThread.RunJobs(); _window.UpdateLayout(); }
-        internal T Get<T>(string name) where T : Control => _page.AuthoredControls().OfType<T>().Single(control => control.Name == "games-" + name);
+        internal T Get<T>(string name) where T : Control => _page.GetVisualDescendants().OfType<T>().Single(control => control.Name == "games-" + name);
         public void Dispose() => _window.Close();
-    }
-    private sealed class HeldReadWorkspace : IGodotProjectWorkspace
-    {
-        private readonly LocalGodotProjectWorkspace _inner = new();
-        internal bool Hold; internal int Saves;
-        internal readonly TaskCompletionSource Entered = Gate(), Release = Gate();
-        public Task<GodotProjectSnapshot> OpenAsync(string root, CancellationToken token = default) => _inner.OpenAsync(root, token);
-        public async Task<GodotSourceSnapshot> ReadAsync(string root, string path, CancellationToken token = default)
-        { if (Hold) { Entered.TrySetResult(); await Release.Task.WaitAsync(token); } return await _inner.ReadAsync(root, path, token); }
-        public Task<GodotSourceSnapshot> SaveAsync(string root, GodotSourceSnapshot expected, string text, CancellationToken token = default)
-        { Saves++; return _inner.SaveAsync(root, expected, text, token); }
     }
     private sealed class BorrowedFixture : IBuildBorrowedResources
     {
         internal string CurrentProfile = "test";
         internal int Revalidations;
+        internal bool HoldAfterNextAdmission;
+        internal readonly TaskCompletionSource Entered = Gate(), Release = Gate();
         internal Exception? CloseFailure;
         internal Task? ActualClose;
         internal readonly TaskCompletionSource CloseEntered = Gate(), ReleaseClose = Gate();
@@ -273,7 +281,15 @@ public sealed class GamesProjectTaskPageTests
             if (CurrentProfile != expectedProfile) throw new UnauthorizedAccessException("The original profile changed during the disk read.");
         }
         public Task RevalidateOriginalAppContentAsync(string expectedProfile, CancellationToken token)
-        { Revalidations++; token.ThrowIfCancellationRequested(); CheckOriginalAppContentProfile(expectedProfile); return Task.CompletedTask; }
+        {
+            Revalidations++;
+            token.ThrowIfCancellationRequested();
+            CheckOriginalAppContentProfile(expectedProfile);
+            if (!HoldAfterNextAdmission) return Task.CompletedTask;
+            HoldAfterNextAdmission = false;
+            Entered.TrySetResult();
+            return Release.Task.WaitAsync(token);
+        }
         public Task CloseAndDrainAsync() => ActualClose ??= CloseAsync();
         private async Task CloseAsync()
         { CloseEntered.TrySetResult(); await ReleaseClose.Task; if (CloseFailure is not null) throw CloseFailure; }

@@ -20,6 +20,11 @@ public sealed record GamesHudRecoveryJournalCursor(int DurableRecordedEffects, b
 
 public static class GamesHudAttachmentRecoveryShape
 {
+    // Receipt identities are read-only. No runtime is installed from a recovery record.
+    public const string CompanionPath = "GameCuiHud.cs";
+    public const string CompanionSha256 = "bd7b3f615706cf3de5773bf989c444464cc8b89c2e73764df5730f150be7a2a7";
+    public const string PinnedRuntimeManifestSha256 = "2a2624e39422f3d2defdf152335466e25cca42041f6d062810778aea2db162cc";
+
     // Every accepted existing-project review must treat the scene as the last
     // activation step. Package custody sits outside this project effect ledger;
     // it must be separately resolved and pinned by the actual scope owner.
@@ -27,13 +32,13 @@ public static class GamesHudAttachmentRecoveryShape
         string companionSha, string manifestSha, string projectBefore, string projectAfter,
         string sceneBefore, string sceneAfter)
     {
-        if (!SafePath(projectFile, ".csproj") || projectFile.Contains('/') || !SafePath(scene, ".tscn")
+        if (!SafePath(projectFile, ".csproj") || projectFile.Contains('/') || !SafePath(scene, ".scene")
             || !new[] { companionSha, manifestSha, projectBefore, projectAfter, sceneBefore, sceneAfter }.All(ValidSha)
             || projectBefore == projectAfter || sceneBefore == sceneAfter)
             throw new InvalidDataException("The attachment review does not identify an exact saved project and scene change.");
         return Array.AsReadOnly<GamesHudRecoveryFileEffect>(
         [
-            new(GamesSavedHudPlayDeclaration.CompanionPath, null, companionSha),
+            new(CompanionPath, null, companionSha),
             new("Hud/9to1-game-hud-runtime.sha256", null, manifestSha),
             new(projectFile, projectBefore, projectAfter),
             new(scene, sceneBefore, sceneAfter)
@@ -59,10 +64,10 @@ public static class GamesHudAttachmentRecoveryShape
             var effect = expected[i];
             var actual = observed[i];
             if (effect is null || actual is null || effect.Path != actual.Path || (i == 0 &&
-                    (effect.Path != GamesSavedHudPlayDeclaration.CompanionPath || effect.BeforeSha256 is not null))
+                    (effect.Path != CompanionPath || effect.BeforeSha256 is not null))
                 || (i == 1 && (effect.Path != "Hud/9to1-game-hud-runtime.sha256" || effect.BeforeSha256 is not null))
                 || (i == 2 && (!SafePath(effect.Path, ".csproj") || effect.Path.Contains('/') || !ValidSha(effect.BeforeSha256)))
-                || (i == 3 && (!SafePath(effect.Path, ".tscn") || !ValidSha(effect.BeforeSha256)))
+                || (i == 3 && (!SafePath(effect.Path, ".scene") || !ValidSha(effect.BeforeSha256)))
                 || !ValidSha(effect.AfterSha256) || effect.AfterSha256 == effect.BeforeSha256)
                 return GamesHudRecoveryProgress.Hold;
             var after = actual.Kind == GamesHudRecoveryObservedKind.Regular && actual.Sha256 == effect.AfterSha256;
@@ -82,6 +87,6 @@ public static class GamesHudAttachmentRecoveryShape
     }
 
     private static bool SafePath(string? path, string extension) => path is not null
-        && GodotDiagnostics.SafeProjectRelativePath(path) == path && path.EndsWith(extension, StringComparison.Ordinal);
+        && GamesCanonicalFormat.IsProjectRelativePath(path) && path.EndsWith(extension, StringComparison.Ordinal);
     private static bool ValidSha(string? s) => s is { Length: 64 } && s.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
 }

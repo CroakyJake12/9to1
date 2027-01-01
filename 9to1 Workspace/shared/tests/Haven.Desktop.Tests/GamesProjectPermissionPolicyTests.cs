@@ -1,5 +1,5 @@
 using HavenOS.Home.Core;
-using HavenOS.Home.PermissionsTrustNotifications;
+using HomePermissionRisk = HavenOS.Home.PermissionsTrustNotifications.HomePermissionRisk;
 
 namespace Haven.Desktop.Tests;
 

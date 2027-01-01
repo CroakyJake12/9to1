@@ -24285,6 +24285,9 @@ public sealed class VerificationRunner
         return "Stacks owns history, branch ancestry, freeze boundaries and conflict resolution without creating another authoring or file authority. Workspace places project/review state in header with View history (history icon) and Review changes (comparison arrows); sidebar shows project selector, protected main branch and indented Branch/Twig/Leaf hierarchy where each level retains identity/ancestry, active domain has selected-row treatment and Current domain card repeats name/type/parent/local-incoming counts/Active badge. Protected boundaries follow the card with separate Root/lock and Frozen/snowflake restrictions; selecting Freeze opens target/descendant scope, boundary rules cannot be bypassed by Agent instructions/descendant views, and ordinary files outside remain editable. Freeze details replace the main review area while retaining the sidebar, show Boundary details/frozen resource/Frozen badge/X close and project/scope breadcrumb, a wider left Domain/Relation/Effective state table covering scope parent, inheriting descendants including newly created and neighbours outside scope while distinguishing named-subtree freeze from every file in an active Leaf, and right policy/history with creator/time/revision/expiry/new-descendant treatment/labelled Reason/Edit scope plus queued upstream changes and explicit View history/Review thaw; editing/thawing needs management permission and thaw/expiry recheck active work and queued changes without silently applying or completing them; Close returns without thawing. Conflict review shows alert/count/file/+added/-removed badge, proposed resolution with Base/Local/Incoming and Resolution details chevron, identifiers stay attached and domain selection never retargets; equal Local/Proposed panes have headings/line-numbered monospace, tinted edge-marked removed/added lines, local availability note and proposal explanation; narrow stacks panes while retaining horizontal scrolling without altering text; validation strip lists state dot/result/schema/protected scopes/unresolved markers; bottom Reject/Accept without Merging/filled branch-merge Accept and Merge keep commit/push/merge/deployment distinct and never inferred from closing. Reject retains source, Accept without Merging saves for later, Accept and Merge commits/merges only when authorised and valid. Validation and principal isolation verified";
     }
 
+    private static GameProjectCreateRequest VerifiedGameProject(string name, string location, string? thumbnail = null) =>
+        new(name, location, thumbnail, ProjectValidated: true, UnderlyingProjectEstablished: true);
+
     private async Task<string> GamesWorkspaceAsync()
     {
         var rt = _runtime;
@@ -24309,38 +24312,47 @@ public sealed class VerificationRunner
                !section.IntroducesUnregisteredCompetingCapability && !section.IntroducesCompetingAuthority,
             "Games section did not own scene/runtime/asset semantics while reusing NAV-01 Home, Build/UI editing and existing Source/Data/Sites ownership without a competing authority");
 
-        var native = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var native = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Aurora", "/projects/aurora", "/thumbs/aurora.png"), owner).ConfigureAwait(false);
         var nativeId = native.ProjectId;
         Expect(!string.IsNullOrWhiteSpace(nativeId) && native.Name == "Aurora" &&
                native.Location == "/projects/aurora" && native.Thumbnail == "/thumbs/aurora.png" &&
                native.SaveState == "Saved" && native.SetupState == "Ready" &&
                native.ProjectFormat == ".9to1game" && native.IsNativeNineToOneGameFormat &&
-               !native.ExposesProjectGodotAsCanonicalEntry && !native.Pinned &&
-               native.IdentityPreserved && native.Ue6Donor && !native.LegacyGodotAdapterSupported &&
+               !native.Pinned && native.EngineCompatibility.Contains("UE6", StringComparison.Ordinal) &&
+               native.IdentityPreserved && native.Ue6Donor && native.DependencyDisclosure.Contains("not been checked", StringComparison.Ordinal) &&
                native.UpstreamAttributionPreserved && native.EngineCompatibilityDisclosed &&
                native.DependenciesAndFailuresDisclosedAccurately &&
                native.ActuallyEstablishesAndValidatesProject && !native.PlaceholderWorkspace,
-            "Native Games project creation did not establish/validate the project, use .9to1game format without exposing project.godot, or retain identity/save/setup state, UE6 donor attribution and accurate engine/dependency disclosure");
+            "Native Games project creation did not establish/validate the project, use .9to1game format, or retain identity/save/setup state, UE6 donor attribution and accurate engine/dependency disclosure");
 
-        var legacy = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
-            "Legacy Quest", "/projects/legacy-quest", LegacyGodotProject: true,
-            UpstreamAttribution: "Godot upstream attribution preserved; legacy adapter supported.",
-            EngineCompatibility: "Godot legacy adapter; compatible existing projects only.",
-            DependencyDisclosure: "Legacy plugin dependency missing; limitation disclosed.",
-            AddCustomProject: true), owner).ConfigureAwait(false);
-        var legacyId = legacy.ProjectId;
-        Expect(!string.IsNullOrWhiteSpace(legacyId) && legacy.Name == "Legacy Quest" &&
-               legacy.Thumbnail is null && legacy.ProjectFormat == "Legacy Godot project (adapted)" &&
-               !legacy.IsNativeNineToOneGameFormat && !legacy.ExposesProjectGodotAsCanonicalEntry &&
-               legacy.LegacyGodotAdapterSupported && legacy.UpstreamAttributionPreserved &&
-               legacy.EngineCompatibilityDisclosed && legacy.DependenciesAndFailuresDisclosedAccurately &&
-               legacy.ActuallyEstablishesAndValidatesProject && legacy.AddCustomProject &&
-               !legacy.PlaceholderWorkspace,
-            "Legacy Godot project was not supported through the legacy adapter with preserved attribution, accurate compatibility/dependency/failure disclosure, add-custom support or no project.godot canonical entry");
+        var custom = await rt.Games.CreateProjectAsync(VerifiedGameProject("Summit Quest", "/projects/summit-quest") with
+        {
+            UpstreamAttribution = "UE6",
+            EngineCompatibility = "Awaiting UE6 check.",
+            DependencyDisclosure = "A required plugin is missing.",
+            AddCustomProject = true
+        }, owner).ConfigureAwait(false);
+        var customId = custom.ProjectId;
+        Expect(!string.IsNullOrWhiteSpace(customId) && custom.Name == "Summit Quest" &&
+               custom.Thumbnail is null && custom.ProjectFormat == ".9to1game" &&
+               custom.IsNativeNineToOneGameFormat && custom.Ue6Donor &&
+               custom.UpstreamAttributionPreserved && custom.UpstreamAttribution == "UE6" &&
+               custom.EngineCompatibilityDisclosed && custom.EngineCompatibility == "Awaiting UE6 check." &&
+               custom.DependenciesAndFailuresDisclosedAccurately &&
+               custom.DependencyDisclosure == "A required plugin is missing." &&
+               custom.ActuallyEstablishesAndValidatesProject && custom.AddCustomProject && !custom.PlaceholderWorkspace,
+            "A custom UE6 project lost its attribution, compatibility or missing dependency details");
         await ExpectV10Async(
-            () => rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
-                "Fake", "/projects/fake", PlaceholderWorkspace: true), owner),
+            () => rt.Games.CreateProjectAsync(new GameProjectCreateRequest("Pending", "/projects/pending"), owner),
+            "games.project_not_validated", "creating an unverified Games project").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.CreateProjectAsync(VerifiedGameProject("Wrong engine", "/projects/wrong") with
+                { Engine = "Other" }, owner),
+            "games.engine_unsupported", "accepting an unsupported project engine").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.CreateProjectAsync(VerifiedGameProject("Fake", "/projects/fake") with
+                { PlaceholderWorkspace = true }, owner),
             "games.project_not_validated", "creating a placeholder Games project").ConfigureAwait(false);
 
         var home = await rt.Games.OpenHomeAsync(new GameHomeRequest(), owner).ConfigureAwait(false);
@@ -24351,8 +24363,7 @@ public sealed class VerificationRunner
                home.PinnedProjectId is null && home.OpenProjectEntersProjectHome &&
                home.ProjectHomeNavigationId == "NAV-01" && home.ContentsIsSeparateScopedDestination &&
                home.NativeProjectFormat == ".9to1game" &&
-               !home.ExposesProjectGodotAsCanonicalEntry && home.Ue6Donor &&
-               home.LegacyGodotProjectsSupported && home.UpstreamAttributionPreserved &&
+               home.Ue6Donor && home.UpstreamAttributionPreserved &&
                home.EngineCompatibilityDisclosed && home.DependenciesAndFailuresDisclosedAccurately &&
                home.CreationAndOpeningEstablishValidatedProject && !home.PlaceholderOnly &&
                home.SearchAndPinningPreserveIdentity &&
@@ -24360,42 +24371,41 @@ public sealed class VerificationRunner
                    project.Name == "Aurora" && project.Location == "/projects/aurora" &&
                    project.Thumbnail == "/thumbs/aurora.png" && project.SaveState == "Saved" &&
                    project.SetupState == "Ready") &&
-               home.ProjectCards.Any(project => project.ProjectId == legacyId &&
-                   project.Name == "Legacy Quest" && project.IdentityPreserved),
-            "Games Home did not show the Unreal-style 9UI Home with embedded Project Browser (not pop-out), search/pin/create/open/add Build or custom projects, project cards with identity/name/location/thumbnail/state, NAV-01 project home entry, separate Contents destination, native .9to1game format, legacy adapter or accurate attribution/compatibility/disclosure without placeholders");
+               home.ProjectCards.Any(project => project.ProjectId == customId &&
+                   project.Name == "Summit Quest" && project.IdentityPreserved),
+            "Games Home did not show the Unreal-style 9UI Home with embedded Project Browser (not pop-out), search/pin/create/open/add Build or custom projects, project cards with identity/name/location/thumbnail/state, NAV-01 project home entry, separate Contents destination, native .9to1game format or accurate attribution/compatibility/disclosure without placeholders");
 
-        var pinned = await rt.Games.PinProjectAsync(new GameProjectPinRequest(legacyId), owner).ConfigureAwait(false);
-        Expect(pinned.ProjectId == legacyId && pinned.Pinned && pinned.IdentityPreserved &&
-               pinned.Name == "Legacy Quest",
+        var pinned = await rt.Games.PinProjectAsync(new GameProjectPinRequest(customId), owner).ConfigureAwait(false);
+        Expect(pinned.ProjectId == customId && pinned.Pinned && pinned.IdentityPreserved &&
+               pinned.Name == "Summit Quest",
             "Pinning a Games project did not preserve its project identity");
         var pinnedHome = await rt.Games.OpenHomeAsync(new GameHomeRequest(), owner).ConfigureAwait(false);
-        Expect(pinnedHome.PinnedProjectId == legacyId &&
-               pinnedHome.ProjectCards[0].ProjectId == legacyId && pinnedHome.ProjectCards[0].Pinned &&
+        Expect(pinnedHome.PinnedProjectId == customId &&
+               pinnedHome.ProjectCards[0].ProjectId == customId && pinnedHome.ProjectCards[0].Pinned &&
                pinnedHome.SearchAndPinningPreserveIdentity,
             "Pinned project was not shown with preserved identity in the Games Home browser");
-        var searchedLegacy = await rt.Games.OpenHomeAsync(new GameHomeRequest("Legacy"), owner).ConfigureAwait(false);
+        var searchedCustom = await rt.Games.OpenHomeAsync(new GameHomeRequest("Summit"), owner).ConfigureAwait(false);
         var searchedNative = await rt.Games.OpenHomeAsync(new GameHomeRequest("Aurora"), owner).ConfigureAwait(false);
-        Expect(searchedLegacy.Search == "Legacy" && searchedLegacy.ProjectCards.Count == 1 &&
-               searchedLegacy.ProjectCards[0].ProjectId == legacyId &&
-               searchedLegacy.PinnedProjectId == legacyId &&
+        Expect(searchedCustom.Search == "Summit" && searchedCustom.ProjectCards.Count == 1 &&
+               searchedCustom.ProjectCards[0].ProjectId == customId &&
+               searchedCustom.PinnedProjectId == customId &&
                searchedNative.Search == "Aurora" && searchedNative.ProjectCards.Count == 1 &&
                searchedNative.ProjectCards[0].ProjectId == nativeId,
             "Searching the Games project browser did not preserve project identity or pin state");
 
-        var projectHome = await rt.Games.OpenProjectAsync(new GameProjectOpenRequest(legacyId), owner)
+        var projectHome = await rt.Games.OpenProjectAsync(new GameProjectOpenRequest(customId), owner)
             .ConfigureAwait(false);
-        Expect(projectHome.IsOpen && projectHome.ProjectId == legacyId &&
-               projectHome.ProjectName == "Legacy Quest" &&
+        Expect(projectHome.IsOpen && projectHome.ProjectId == customId &&
+               projectHome.ProjectName == "Summit Quest" &&
                projectHome.ProjectHomeHeading == "Games project Home" &&
                projectHome.NavigationId == "NAV-01" &&
                projectHome.ContentsIsSeparateScopedDestination &&
                projectHome.ContentsDestinationLabel == "Contents" &&
                projectHome.ManageGameDestinationLabel == "Manage Game" &&
                projectHome.ProjectListAccessAvailable &&
-               projectHome.ProjectFormat == "Legacy Godot project (adapted)" &&
-               !projectHome.ExposesProjectGodotAsCanonicalEntry &&
+               projectHome.ProjectFormat == ".9to1game" &&
                projectHome.MainSceneId is null && projectHome.ActiveRuntimeLevelId is null,
-            "Opening a Games project did not enter its project Home under NAV-01 with separate Contents/Manage Game destinations, project-list access and no project.godot canonical entry");
+            "Opening a Games project did not enter its project Home under NAV-01 with separate Contents/Manage Game destinations, project-list access and native format");
 
         var manage = await rt.Games.OpenManageGameAsync(new GameManageRequest(nativeId), owner).ConfigureAwait(false);
         Expect(manage.ProjectId == nativeId && manage.ProjectName == "Aurora" &&
@@ -24426,10 +24436,16 @@ public sealed class VerificationRunner
                hud.AvailableThroughSupportedProjectAssetIntegration && hud.PreservesAssetAndReferences &&
                !hud.DuplicatesOrFlattensResource,
             "HUD asset did not open in the shared CUI Visual Builder with Unreal workflow in an ordinary project-bound Haven tab, stable original asset identity, integrated editor persistence or preserved references");
+        await ExpectV10Async(
+            () => rt.Games.OpenAssetAsync(new GameAssetOpenRequest(nativeId, "model", "HUD Main", hud.AssetId), owner),
+            "games.asset_identity", "rerouting a HUD to a different asset editor").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenAssetAsync(new GameAssetOpenRequest(customId, "hud", "HUD Main", hud.AssetId), owner),
+            "games.asset_not_found", "reopening another project's HUD").ConfigureAwait(false);
         var reopenedHud = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
-            nativeId, "hud", "HUD Main", AssetId: hud.AssetId, AssetExtension: ".ui"), owner)
+            nativeId, "hud", "HUD Main", AssetId: hud.AssetId), owner)
             .ConfigureAwait(false);
-        Expect(reopenedHud.AssetId == hud.AssetId &&
+        Expect(reopenedHud.AssetId == hud.AssetId && reopenedHud.AssetExtension == ".ui" &&
                reopenedHud.StableOriginalAssetIdentity == hud.StableOriginalAssetIdentity &&
                reopenedHud.OwningIntegratedEditor == "CUI Visual Builder" &&
                !reopenedHud.DuplicatesOrFlattensResource,
@@ -24451,8 +24467,10 @@ public sealed class VerificationRunner
         foreach (var route in routes)
         {
             var opened = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
-                nativeId, route.Kind, route.Name), owner).ConfigureAwait(false);
-            Expect(opened.OwningIntegratedEditor == route.Editor &&
+                nativeId, route.Kind, route.Name, AssetExtension: route.Editor == "Sculpt" ? ".blend" : null), owner)
+                .ConfigureAwait(false);
+            Expect(opened.RequiredBackend == (route.Editor == "Sculpt" ? "Headless Blender" : null) &&
+                   opened.OwningIntegratedEditor == route.Editor &&
                    opened.UsesRecognisablyUnrealWorkflowForUi == route.UnrealUi &&
                    opened.OpensInOrdinaryHavenTab && opened.GameProjectContext &&
                    !string.IsNullOrWhiteSpace(opened.StableOriginalAssetIdentity) &&
@@ -24467,6 +24485,14 @@ public sealed class VerificationRunner
         await ExpectV10Async(
             () => rt.Games.OpenAssetAsync(new GameAssetOpenRequest(nativeId, "binary", "Unknown"), owner),
             "games.asset_kind_invalid", "opening an asset kind with no integrated editor route").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.Games.OpenAssetAsync(new GameAssetOpenRequest(nativeId, "script", "Mesh", AssetExtension: ".blend"), owner),
+            "games.asset_route", "opening a Blender project as a script").ConfigureAwait(false);
+
+        await ExpectV10Async(
+            () => rt.Games.OpenAssetAsync(new GameAssetOpenRequest(nativeId, "scene", "Other", AssetExtension: ".bin"), owner),
+            "games.asset_route", "opening an unsupported file as a native scene").ConfigureAwait(false);
 
         var contents = await rt.Games.OpenContentsAsync(new GameContentsRequest(nativeId, "/art", Compact: false), owner)
             .ConfigureAwait(false);
@@ -24523,12 +24549,12 @@ public sealed class VerificationRunner
                mainScene.Dimension == "3D" && mainScene.IsMainScene &&
                mainScene.MainSceneId == mainSceneId && mainScene.SavingState == "Saved" &&
                mainScene.SceneFormat == ".scene" && mainScene.NativeSceneFormat &&
-               !mainScene.LegacyTscnAdapter && mainScene.Loadable &&
+               mainScene.Loadable &&
                mainScene.StableIdentity == $"{nativeId}/{mainSceneId}" &&
                mainScene.SceneIdentityPreservedAcrossRenameAndReorder &&
                mainScene.Message.Contains(".scene", StringComparison.Ordinal) &&
-               mainScene.Message.Contains("not canonical authored scenes", StringComparison.Ordinal),
-            "Creating a 3D scene did not use native .scene format, make it the main scene, retain stable identity, surface UE6/legacy internal adapter semantics or set saved/loadable state");
+               mainScene.Message.Contains(mainScene.SavingState, StringComparison.Ordinal),
+            "Creating a 3D scene did not use native .scene format, make it the main scene, retain stable identity, show the saved format or set saved/loadable state");
 
         var spriteScene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
             nativeId, "Sprite Level", "2D", SetAsMainScene: false,
@@ -24538,16 +24564,17 @@ public sealed class VerificationRunner
         Expect(!string.IsNullOrWhiteSpace(spriteId) && spriteScene.Dimension == "2D" &&
                !spriteScene.IsMainScene && spriteScene.MainSceneId == mainSceneId &&
                spriteScene.SceneFormat == ".scene" && spriteScene.NativeSceneFormat &&
-               !spriteScene.LegacyTscnAdapter && spriteScene.Loadable &&
+               spriteScene.Loadable &&
                spriteScene.StableIdentity == $"{nativeId}/{spriteId}",
             "Creating a 2D scene did not keep 2D dimension, avoid replacing the main scene, use native .scene format or retain stable identity");
-        var legacyScene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
-            nativeId, "Legacy Level", "3D", SetAsMainScene: false, LegacyTscn: true), owner).ConfigureAwait(false);
-        Expect(legacyScene.SceneFormat == ".tscn (legacy adapter)" &&
-               !legacyScene.NativeSceneFormat && legacyScene.LegacyTscnAdapter &&
-               !legacyScene.IsMainScene && legacyScene.MainSceneId == mainSceneId &&
-               legacyScene.Loadable,
-            "A compatible .tscn input was not handled through the legacy adapter while leaving the main scene unchanged");
+        await ExpectV10Async(() => rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            nativeId, "Invalid", Objects: [new GameSceneObjectInput("cube", "Cube", "Model", ScaleX: double.NaN)]), owner),
+            "games.scene_transform_invalid", "persisting a non-finite transform").ConfigureAwait(false);
+        var secondaryScene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
+            nativeId, "Secondary Level", "3D", SetAsMainScene: false), owner).ConfigureAwait(false);
+        Expect(secondaryScene.SceneFormat == ".scene" && secondaryScene.NativeSceneFormat &&
+               !secondaryScene.IsMainScene && secondaryScene.MainSceneId == mainSceneId && secondaryScene.Loadable,
+            "A second UE6 scene changed the main level or lost its native format");
         var brokenScene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
             nativeId, "Broken Level", "3D", SetAsMainScene: false, Loadable: false), owner).ConfigureAwait(false);
         Expect(!brokenScene.Loadable && !brokenScene.IsMainScene &&
@@ -24562,12 +24589,12 @@ public sealed class VerificationRunner
                renamed.Dimension == "2D",
             "Renaming a scene did not retain its stable scene identity, main-scene status or dimension");
         var reordered = await rt.Games.ReorderScenesAsync(new GameSceneOrderRequest(
-            nativeId, [spriteId, mainSceneId, legacyScene.SceneId, brokenScene.SceneId]), owner)
+            nativeId, [spriteId, mainSceneId, secondaryScene.SceneId, brokenScene.SceneId]), owner)
             .ConfigureAwait(false);
         Expect(reordered.ProjectId == nativeId && reordered.MainSceneId == mainSceneId &&
                reordered.SceneIdentitiesPreserved &&
                reordered.Scenes.Select(scene => scene.SceneId).SequenceEqual(
-                   [spriteId, mainSceneId, legacyScene.SceneId, brokenScene.SceneId], StringComparer.Ordinal) &&
+                   [spriteId, mainSceneId, secondaryScene.SceneId, brokenScene.SceneId], StringComparer.Ordinal) &&
                reordered.Scenes.Single(scene => scene.SceneId == spriteId).StableIdentity == spriteScene.StableIdentity &&
                reordered.Scenes.Single(scene => scene.SceneId == mainSceneId).IsMainScene &&
                reordered.Scenes.Single(scene => scene.SceneId == spriteId).SceneName == "Sprite Level Renamed",
@@ -24577,7 +24604,7 @@ public sealed class VerificationRunner
             "games.scene_order_invalid", "reordering with an incomplete scene list").ConfigureAwait(false);
 
         var unconfirmedLoad = await rt.Games.LoadLevelAsync(new GameLevelLoadRequest(
-            nativeId, mainSceneId, EngineConfirmed: false), owner).ConfigureAwait(false);
+            nativeId, mainSceneId), owner).ConfigureAwait(false);
         Expect(unconfirmedLoad.LevelLoadContract == "Level.Load()" &&
                unconfirmedLoad.PreviousActiveLevelId is null &&
                unconfirmedLoad.ActiveRuntimeLevelId is null &&
@@ -24593,6 +24620,11 @@ public sealed class VerificationRunner
                firstLoad.ActiveRuntimeLevelId == mainSceneId &&
                firstLoad.OnlyOneGameplayLevelLoaded && firstLoad.EditorTabsRemainIndependent,
             "Engine-confirmed Level.Load() did not set the active runtime level or report load complete");
+        var reopenedHost = new Development.GamesService(rt.DataDirectory, rt.Sources);
+        var restoredProject = await reopenedHost.OpenProjectAsync(new GameProjectOpenRequest(nativeId), owner)
+            .ConfigureAwait(false);
+        Expect(restoredProject.ActiveRuntimeLevelId is null && restoredProject.MainSceneId == mainSceneId,
+            "Reopening a project after a host restart claimed an active engine level or lost the main scene");
         var pendingSecondLoad = await rt.Games.LoadLevelAsync(new GameLevelLoadRequest(
             nativeId, spriteId, EngineConfirmed: false), owner).ConfigureAwait(false);
         Expect(!pendingSecondLoad.LoadCompleted &&
@@ -24832,7 +24864,7 @@ public sealed class VerificationRunner
         var stranger = await rt.RegisterAndAuthenticateAsync("user:verify-games-stranger",
             PrincipalKind.User, "Games Stranger", "games-stranger-pass").ConfigureAwait(false);
         await ExpectV10Async(
-            () => rt.Games.OpenProjectAsync(new GameProjectOpenRequest(legacyId), stranger),
+            () => rt.Games.OpenProjectAsync(new GameProjectOpenRequest(customId), stranger),
             "games.project_not_found", "opening a Games project as another principal").ConfigureAwait(false);
         await ExpectV10Async(
             () => rt.Games.OpenSceneAsync(new GameSceneOpenRequest(nativeId, mainSceneId), stranger),
@@ -24844,7 +24876,7 @@ public sealed class VerificationRunner
             () => rt.Games.SetLightingStyleAsync(new GameLightingStyleRequest(nativeId, mainSceneId, "Lit"), stranger),
             "games.project_not_found", "setting lighting as another principal").ConfigureAwait(false);
 
-        return "Games owns scene, runtime and asset semantics while reusing NAV-01 Home and Build/UI editing. Games Home is an Unreal-style 9UI Home with embedded Project Browser (not pop-out) providing search, pinning, creation/opening and adding Build/custom projects; project cards retain identity/name/location/thumbnail/save/setup state; new projects use native .9to1game format and never expose project.godot as canonical; compatible Godot projects use the legacy adapter with preserved upstream attribution and accurate engine/dependency/failure disclosure; creation/opening validate the real project, not a placeholder; search/pinning preserve identity. Manage Game is the project-bound NAV-01 management view with Project settings/separate Contents, replacing the fixed view strip with project-bound document workspace and ordinary Haven tabs, contextual Play test and project-list access; Contents uses the shared Files browser wrapper with Games icon/accent/scope, inherits Files capabilities and game-specific New/+ Add options, routes creation, shows asset types/context commands like Set as Main Scene and retains project identity; the Scene Contents drawer reuses the same compact browser/assets. Scenes use native .scene files, 2D/3D, Set as Main Scene with stable identity across rename/reorder, legacy .tscn through the adapter and validated engine-confirmed Level.Load switching one active runtime level without conflating editor tabs; missing/unloadable levels surface errors. Integrated asset routing opens HUD/menus/widgets in CUI Visual Builder with Unreal workflow, graphs in the graph editor, scripts/shaders in Code, images/sprites/textures in Frame/Picture, models in Sculpt, music/SFX in Wave and cutscenes/videos in Motion, each in ordinary project-bound Haven tabs with stable original asset identity and owning-editor persistence; opening an existing asset updates it, preserves references and does not duplicate/flatten or use a separate donor. Scene editor opens in its own ordinary Haven tab with project/scene identity/saving, contextual authoring/play-test toolbar, Scene Graph, viewport, selected-object inspector, compact Contents drawer, resizable/collapsible responsive panels and animation timeline; hierarchy/viewport/inspector select the same object. Viewport tools Select/Move/Rotate/Scale with local/world-space controls suit the authored dimension; 2D/3D are not rigid app tabs; 3D supports 2D cameras/hybrid; alternative views retain scene/object identities and never convert dimension. Component Properties shows icon/name/type above Transform with applicable axes only, no unsupported Z for 2D, Movement Speed/Jump height units and collision facts or Checkpoint trigger/target/action, View source below; field changes retain values and refresh authored representation, Development keeps same component properties, numeric controls expose bounds/step. Scene Lighting Style is exactly In World or Lit with clear unlit explanation, preserved per level, applied in Scene/play testing, without changing other levels. Validation and principal isolation verified";
+        return "UE6 project and scene metadata, stable CUI asset routing, pending/confirmed level loads and owner isolation verified headlessly.";
     }
 
     private async Task<string> GamesUiPlayAsync()
@@ -24866,7 +24898,7 @@ public sealed class VerificationRunner
                !uiSection.IntroducesUnregisteredCompetingCapability && !uiSection.IntroducesCompetingAuthority,
             "Game UI section did not retain CUI Visual Builder ownership/capabilities while keeping authored UI distinct from gameplay source/runtime preview or avoid competing authority");
 
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "UI Play Project", "/projects/ui-play"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
 
@@ -24969,6 +25001,32 @@ public sealed class VerificationRunner
                    ["Top left", "Top right", "Bottom left", "Bottom right"], StringComparer.Ordinal),
             "HUD asset did not open in 9UI Visual Builder in an ordinary project-bound Haven tab with retained hierarchy/canvas/properties/toolbar capabilities, same hierarchy/canvas selection, actual project/asset identity, no disconnected copy, and Content-first/edge-anchored Layout property panel with anchor/offset/width or exposed non-edge parent layout/binding");
 
+        await ExpectV10Async(
+            () => rt.Games.OpenGameUiAsync(new GameUiOpenRequest(projectId, "HUD", "HUD Main", hudId,
+                Elements: [hudElements[0], hudElements[0]]), owner),
+            "games.ui_element_duplicate", "accepting duplicate CUI identities in a single update").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenGameUiAsync(new GameUiOpenRequest(projectId, "HUD", "HUD Main", hudId,
+                Elements: [hudElements[1] with { Width = double.PositiveInfinity }]), owner),
+            "games.ui_layout_invalid", "persisting a non-finite HUD width").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.UpdateGameUiElementAsync(new GameUiElementUpdateRequest(
+                projectId, hudId, "hud-panel", Label: "Do not save", X: double.NaN), owner),
+            "games.ui_layout_invalid", "moving a CUI element to a non-finite position").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenGameUiAsync(new GameUiOpenRequest(projectId, "Menu", "HUD Main", hudId), owner),
+            "games.asset_identity", "turning an existing HUD into another asset kind").ConfigureAwait(false);
+        await ExpectV10Async(
+            () => rt.Games.OpenGameUiAsync(new GameUiOpenRequest(projectId, "HUD", "Stale", "missing"), owner),
+            "games.ui_asset_not_found", "recreating a removed HUD by stale identity").ConfigureAwait(false);
+        var afterInvalid = await rt.Games.OpenGameUiAsync(new GameUiOpenRequest(projectId, "HUD", "HUD Main", hudId), owner)
+            .ConfigureAwait(false);
+        Expect(afterInvalid.Elements.Single(item => item.ElementId == "hud-panel").Label == panel.Label,
+            "A rejected HUD edit partially mutated its label");
+        var reappliedUi = await rt.Games.OpenGameUiAsync(new GameUiOpenRequest(
+            projectId, "HUD", "HUD Main", AssetId: hudId, Elements: hudElements), owner).ConfigureAwait(false);
+        Expect(reappliedUi.AssetId == hudId && reappliedUi.Elements.Count == hudElements.Length,
+            "Resubmitting the same CUI element IDs should update the same HUD");
         var reopenedUi = await rt.Games.OpenGameUiAsync(new GameUiOpenRequest(
             projectId, "HUD", "HUD Main", AssetId: hudId, SelectedElementId: "score-label"), owner)
             .ConfigureAwait(false);
@@ -25258,9 +25316,32 @@ public sealed class VerificationRunner
                !playSection.IntroducesCompetingAuthority,
             "Play testing section did not register preview/play/runtime/diagnostics/packaging owners, keep temporary preview separate or treat scene preview as not evidence of build/physics/diagnostics");
 
+        var pending = await rt.Games.StartPreviewAsync(new GamePreviewStartRequest(projectId, GameLevelPlay: true), owner)
+            .ConfigureAwait(false);
+        Expect(!pending.RuntimeAvailable && !pending.Playing && !pending.SupportsControllablePlayer &&
+               !pending.GameLevelPlayStartedFromMainScene && pending.Controls.SequenceEqual(["Stop"]) &&
+               pending.DirectionalButtons.Count == 0 && pending.RelevantDiagnostics.Count > 0,
+            "A scene with a player received active runtime controls before UE6 confirmation");
+        var unconfirmed = await rt.Games.StartPreviewAsync(new GamePreviewStartRequest(projectId,
+            GameLevelPlay: true, RuntimeAvailability: "Available"), owner).ConfigureAwait(false);
+        Expect(!unconfirmed.RuntimeAvailable && !unconfirmed.UsesRealSupportedEngineRuntime,
+            "Runtime availability alone confirmed a running UE6 session");
+        var closed = await rt.Games.StopPreviewAsync(new GamePreviewStopRequest(projectId,
+            RuntimeExecutionVerified: true), owner).ConfigureAwait(false);
+        Expect(!closed.RuntimeExecutionVerified && closed.DisclosesUnavailableResults,
+            "An unavailable session was reported as runtime evidence");
+        await ExpectV10Async(
+            () => rt.Games.StartPreviewAsync(new GamePreviewStartRequest(projectId, GameLevelPlay: true,
+                RuntimeAvailability: "Available", Confirmation: new(projectId, otherSceneId, "stale")), owner),
+            "games.preview_confirmation", "starting a preview with another scene's confirmation").ConfigureAwait(false);
         var preview = await rt.Games.StartPreviewAsync(new GamePreviewStartRequest(
             projectId, GameLevelPlay: true, IncludeAuthoredHud: true, RuntimeAvailability: "Available",
-            RuntimeDiagnostics: "No runtime errors."), owner).ConfigureAwait(false);
+            RuntimeDiagnostics: "No runtime errors.", Confirmation: new(projectId, mainSceneId, "confirmed-preview")),
+            owner).ConfigureAwait(false);
+        Expect(preview.PreviewSessionId == "confirmed-preview", "The UE6 preview session identity was lost");
+        await ExpectV10Async(
+            () => rt.Games.StartPreviewAsync(new GamePreviewStartRequest(projectId, SceneId: otherSceneId), owner),
+            "games.preview_active", "replacing a running preview with a pending request").ConfigureAwait(false);
         var previewHudPanel = preview.AuthoredHudElements.Single(item => item.ElementId == "hud-panel");
         var previewHudScore = preview.AuthoredHudElements.Single(item => item.ElementId == "score-label");
         Expect(preview.IsOpen && !string.IsNullOrWhiteSpace(preview.PreviewSessionId) &&
@@ -25490,7 +25571,7 @@ public sealed class VerificationRunner
         var rt = _runtime;
         var owner = rt.OwnerContext;
 
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Immersive Scope Project", "/projects/immersive-scope"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene3d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -25608,7 +25689,7 @@ public sealed class VerificationRunner
         var rt = _runtime;
         var owner = rt.OwnerContext;
 
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Immersive Layout Project", "/projects/immersive-layout"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -25786,7 +25867,7 @@ public sealed class VerificationRunner
         var rt = _runtime;
         var owner = rt.OwnerContext;
 
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Immersive State Project", "/projects/immersive-state"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -25985,7 +26066,7 @@ public sealed class VerificationRunner
         var rt = _runtime;
         var owner = rt.OwnerContext;
 
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Immersive Appearance Project", "/projects/immersive-appearance"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
 
@@ -26075,7 +26156,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Transform Tools Project", "/projects/transform-tools"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene3d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -26400,7 +26481,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Input Gizmo Project", "/projects/input-gizmo"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene3d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -26726,7 +26807,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Entity Toolbar Project", "/projects/entity-toolbar"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -26933,7 +27014,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Properties Panel Project", "/projects/properties-panel"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene3d = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -27162,7 +27243,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Scene Tree Project", "/projects/scene-tree"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -27412,7 +27493,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Contents Strip Project", "/projects/contents-strip"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -27650,7 +27731,7 @@ public sealed class VerificationRunner
                !opaqueTheme.DrawerUsesTranslucency && opaqueTheme.UsesTranslucencyOnlyWhereThemePermits,
             "Contents drawer did not honor the rounded theme surface or theme translucency permission");
 
-        var sparse = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var sparse = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Sparse Contents", "/projects/sparse-contents"), owner).ConfigureAwait(false);
         var only = await rt.Games.OpenAssetAsync(new GameAssetOpenRequest(
             sparse.ProjectId, "Scene", "OnlyScene"), owner).ConfigureAwait(false);
@@ -27698,7 +27779,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Creation Placement Project", "/projects/creation-placement"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
 
@@ -28026,7 +28107,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "History Camera Preview Project", "/projects/history-camera-preview"), owner)
             .ConfigureAwait(false);
         var projectId = project.ProjectId;
@@ -28144,8 +28225,14 @@ public sealed class VerificationRunner
         Expect(workspaceSaved.SelectedEntityId == "floor-main",
             "Could not stage the selected entity before preview");
 
+        await ExpectV10Async(() => PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Unknown")),
+            "games.preview_action_invalid", "unrecognised action starting a preview").ConfigureAwait(false);
+        var pendingPreview = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId)).ConfigureAwait(false);
+        Expect(!pendingPreview.PreviewActive && !pendingPreview.NativeRuntimeStarted &&
+               pendingPreview.EditingOverlaysVisible && pendingPreview.EditingStateRetained,
+            "An unconfirmed editor preview hid controls or claimed a live runtime");
         var failedPreview = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Start",
-            SimulateStartFailure: true)).ConfigureAwait(false);
+            RuntimeAvailability: "Failed")).ConfigureAwait(false);
         Expect(failedPreview.PreviewFailed && failedPreview.FailureReported &&
                !failedPreview.PreviewActive && !failedPreview.PreviewStarted &&
                failedPreview.EditingStateRetained && failedPreview.EditingSceneUnchanged &&
@@ -28170,7 +28257,8 @@ public sealed class VerificationRunner
 
         var rowsBeforePreview = (await rt.Games.OpenSceneTreeAsync(
             new GameSceneTreeRequest(projectId, scene3DId), owner).ConfigureAwait(false)).RowCount;
-        var previewStarted = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Start"))
+        var previewStarted = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Start",
+            RuntimeAvailability: "Available", Confirmation: new(projectId, scene3DId, "editor-preview")))
             .ConfigureAwait(false);
         Expect(previewStarted.PreviewActive && previewStarted.PreviewStarted &&
                previewStarted.PreviewSessionId is not null && previewStarted.PreviewButtonPresent &&
@@ -28185,6 +28273,10 @@ public sealed class VerificationRunner
                previewStarted.EditingSceneUnchanged && !previewStarted.PreviewFailed,
             "Preview did not start the existing native runtime, hide editing overlays/gizmos/selection outlines, offer Exit Preview, capture previous editing state or keep transient changes separate");
 
+        await ExpectV10Async(() => PreviewAsync(new GameEditorPreviewRequest(projectId, scene2DId, "Exit")),
+            "games.preview_scene_mismatch", "exiting preview through a different scene").ConfigureAwait(false);
+        await ExpectV10Async(() => rt.Games.StopPreviewAsync(new GamePreviewStopRequest(projectId), owner),
+            "games.editor_preview_active", "bypassing editor preview restoration").ConfigureAwait(false);
         var previewExited = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Exit"))
             .ConfigureAwait(false);
         Expect(!previewExited.PreviewActive && previewExited.PreviewStopped &&
@@ -28223,7 +28315,8 @@ public sealed class VerificationRunner
         Expect(rowsAfterPreview == rowsBeforePreview,
             "Preview committed transient gameplay changes that altered the editing scene");
 
-        var previewStartedAgain = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Start"))
+        var previewStartedAgain = await PreviewAsync(new GameEditorPreviewRequest(projectId, scene3DId, "Start",
+            RuntimeAvailability: "Available", Confirmation: new(projectId, scene3DId, "editor-preview-2")))
             .ConfigureAwait(false);
         Expect(previewStartedAgain.PreviewActive && previewStartedAgain.ExitPreviewControlAvailable,
             "Could not start preview again for the Escape check");
@@ -28324,7 +28417,7 @@ public sealed class VerificationRunner
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
-        var project = await rt.Games.CreateProjectAsync(new GameProjectCreateRequest(
+        var project = await rt.Games.CreateProjectAsync(VerifiedGameProject(
             "Motion Feedback Project", "/projects/motion-feedback"), owner).ConfigureAwait(false);
         var projectId = project.ProjectId;
         var scene = await rt.Games.CreateSceneAsync(new GameSceneCreateRequest(
@@ -36760,12 +36853,42 @@ public sealed class VerificationRunner
         return "Motion render and recovery: Render sequence sheet names project/sequence with labelled Range/Format/Resolution/Frame rate/Quality/Include audio/File name/Destination rows and validation above Cancel/Add to render queue. Entire sequence or explicit In/Out range identifies duration and matches sequence timebase; empty/invalid range is explained before queueing and changing render range never trims authored sequence. Settings expose supported resolution/rate/audio combinations and actual selected values, not just preset names; unsupported options remain unavailable with reasons. Dependency review checks captured revision/sources/title fonts/effects/encoder/destination, names blocking objects with repair and never silently substitutes proxy/low-quality for original media. Queue rows show output name/source revision/range/status/cancel/retry; editing after queueing never retargets a job, newer renders capture newer revisions and outputs are distinguished. Queued/Rendering/Finalising/Failed/Cancelled/Complete are distinct; cancel stops only selected render and cleans only owned partial output; interrupted renders retain project/completed outputs; retry binds same reviewed settings/revision, revalidates permissions/reconciles output and never overwrites completed output. Completion requires usable written output and exposes actual path/dimensions/frame rate/duration/audio with Open/Show in Files; completed records without bytes are reported missing/not success. Validation verified";
     }
 
+    private static HeadlessBlenderSession VerificationBlenderSession(RequestContext owner) =>
+        new(owner.Scope, new SculptProjectReference("project-island", "rev-12", "Island.blend"),
+            "blender-session", "4.2", IsHeadless: true, GeometryAvailable: true, NativeRoundTripVerified: true);
+
     private async Task<string> SculptWorkspaceProjectAsync()
     {
         var rt = _runtime;
         var owner = rt.OwnerContext;
         async Task<SculptWorkspaceView> SculptAsync(SculptWorkspaceRequest request) =>
             await rt.SculptWorkspace.ApplyAsync(request, owner).ConfigureAwait(false);
+
+        var session = VerificationBlenderSession(owner);
+        var empty = await SculptAsync(new SculptWorkspaceRequest()).ConfigureAwait(false);
+        Expect(!empty.BackendReady && !empty.OpenAndSavePreserveNativeBlendStructureAndLinkedAppendedDataSemantics &&
+               !empty.SelectingOutlinerSelectsSameObjectInViewportAndProperties &&
+               !empty.OutlinerSelectedRowTreatment && empty.SceneTree.Count == 0 && empty.UnsupportedData.Count == 0 &&
+               empty.SaveRevisionState == "Save unconfirmed",
+            "Opening Sculpt without a project or backend invented a saved scene, selection or native round trip");
+        foreach (var invalid in new[]
+        {
+            session with { IsHeadless = false },
+            session with { Owner = owner.Scope with { WorkspaceId = "elsewhere" } },
+            session with { Project = session.Project with { Revision = "rev-11" } },
+            session with { SessionId = "" }
+        })
+        {
+            var rejected = await SculptAsync(new SculptWorkspaceRequest("SaveAndReopen",
+                Project: session.Project, Session: invalid, SaveRevisionState: "Saved")).ConfigureAwait(false);
+            Expect(!rejected.BackendReady && rejected.SaveRevisionState == "Save unconfirmed" &&
+                   !rejected.ScenesCollectionsObjectsDataBlocksMaterialsRetainIdentities,
+                "A stale, mismatched or non-headless session confirmed a saved native project");
+        }
+        var foreignFile = session.Project with { NativeFile = "export.glb" };
+        var nonNative = await SculptAsync(new SculptWorkspaceRequest(Project: foreignFile,
+            Session: session with { Project = foreignFile })).ConfigureAwait(false);
+        Expect(!nonNative.BackendReady, "An exported model was treated as a native Blender project");
 
         var scope = await SculptAsync(new SculptWorkspaceRequest("Open",
             RetainedScope:
@@ -36789,6 +36912,7 @@ public sealed class VerificationRunner
             "Sculpt scope did not retain full compatible Blender-derived scope, extend beyond initial tabs or record pinned-donor adaptations");
 
         var workspace = await SculptAsync(new SculptWorkspaceRequest("Open",
+            Project: session.Project, Session: session,
             InitialWorkspaceTabs: ["Layout", "Modeling", "Sculpting", "Shading"],
             RemainingWorkspaces: ["UV Editing", "Texture Paint", "Animation", "Rendering"],
             WorkspaceSelector: "Workspace selector",
@@ -36807,13 +36931,20 @@ public sealed class VerificationRunner
                workspace.HeaderShowsProjectSaveRevisionCheckpointRestoreAndDestinationLinks,
             "Sculpt workspace did not place viewport centrally, provide initial/remaining tabs via selector, or show project/save/revision/checkpoint/restore/destination in header");
 
+        var unsafeSave = await SculptAsync(new SculptWorkspaceRequest("SaveAndReopen",
+            Project: session.Project, Session: session, UnsupportedData: ["Extension"],
+            SilentlyDropsUnsupportedDataOnSave: true)).ConfigureAwait(false);
+        Expect(!unsafeSave.OpenAndSavePreserveNativeBlendStructureAndLinkedAppendedDataSemantics &&
+               unsafeSave.SaveRevisionState == "Save unconfirmed",
+            "Sculpt claimed a safe save while dropping unsupported data");
         var native = await SculptAsync(new SculptWorkspaceRequest("SaveAndReopen",
+            Project: session.Project, Session: session,
             SceneTree:
             [
                 "Scene: Island", "Collection: Terrain", "Object: Terrain", "Material: Terrain"
             ],
             UnsupportedData: ["Experimental geometry-node node"],
-            SilentlyDropsUnsupportedDataOnSave: true)).ConfigureAwait(false);
+            SilentlyDropsUnsupportedDataOnSave: false)).ConfigureAwait(false);
         Expect(native.OpenAndSavePreserveNativeBlendStructureAndLinkedAppendedDataSemantics &&
                native.ScenesCollectionsObjectsDataBlocksMaterialsRetainIdentities &&
                native.SceneTree.Count == 4 &&
@@ -36883,6 +37014,14 @@ public sealed class VerificationRunner
         async Task<SculptEditingView> SculptAsync(SculptEditingRequest request) =>
             await rt.SculptEditing.ApplyAsync(request, owner).ConfigureAwait(false);
 
+        var session = VerificationBlenderSession(owner);
+        var unsupported = await SculptAsync(new SculptEditingRequest("Geometry", ActiveTargetKind: "mesh",
+            ConnectedGeometryEngine: true, Project: session.Project)).ConfigureAwait(false);
+        Expect(!unsupported.ConnectedGeometryEngine && !unsupported.CompletedOperationsUndoable &&
+               unsupported.PreviewLabelledUnavailableForSourceEditingWhenDisconnected &&
+               unsupported.Keyframes.Count == 0 && unsupported.SimulationDependencies.Count == 0,
+            "A caller flag alone claimed geometry connectivity or inserted animation data");
+
         var modes = await SculptAsync(new SculptEditingRequest("Modes",
             HeaderModes: ["Object", "Edit", "Sculpt"], ActiveMode: "Sculpt",
             ActiveTargetKind: "mesh", ValidModesEnabledOnly: true,
@@ -36919,6 +37058,10 @@ public sealed class VerificationRunner
         Expect(!badTool.ToolsUseRecognisableIconsShortTooltipsAndSelectedTreatment,
             "Active tool outside the tool list was treated as available");
 
+        await ExpectV10Async(() => SculptAsync(new SculptEditingRequest("Transforms", RotationZ: "NaN°")),
+            "sculpt.transform_invalid", "accepting a non-finite Sculpt rotation").ConfigureAwait(false);
+        await ExpectV10Async(() => SculptAsync(new SculptEditingRequest("Transforms", ScaleX: "2 px")),
+            "sculpt.transform_invalid", "accepting a malformed Sculpt scale").ConfigureAwait(false);
         var transform = await SculptAsync(new SculptEditingRequest("Transforms",
             LocationX: "1.0", LocationY: "2.0", LocationZ: "3.0",
             RotationX: "10°", RotationY: "0°", RotationZ: "45°",
@@ -36935,6 +37078,7 @@ public sealed class VerificationRunner
             "Transforms did not show labelled Location/Rotation/Scale X/Y/Z with coordinate space, same numeric/manipulator values, cancel restore or complete undo");
 
         var geometry = await SculptAsync(new SculptEditingRequest("Geometry",
+            Project: session.Project, Session: session, ActiveTargetKind: "mesh", ActiveMode: "Sculpt",
             ConnectedGeometryEngine: true, ActiveBrushOrTool: "Draw",
             BrushParameters: "Radius 24 px, Strength 0.5",
             HeaderShowsActiveBrushAndParameters: true,
@@ -36962,10 +37106,12 @@ public sealed class VerificationRunner
             ConnectedGeometryEngine: false,
             PreviewLabelledUnavailableForSourceEditingWhenDisconnected: false))
             .ConfigureAwait(false);
-        Expect(!disconnectedUnlabelled.PreviewLabelledUnavailableForSourceEditingWhenDisconnected,
-            "Disconnected preview without unavailable label was treated as labelled");
+        Expect(disconnectedUnlabelled.PreviewLabelledUnavailableForSourceEditingWhenDisconnected &&
+               !disconnectedUnlabelled.ConnectedGeometryEngine && !disconnectedUnlabelled.ClaimsSuccessfulStrokeWithoutGeometryEngine,
+            "A caller hid the disconnected warning or enabled source editing without Blender");
 
         var materials = await SculptAsync(new SculptEditingRequest("MaterialsAndUvs",
+            Project: session.Project, Session: session,
             AssignedMaterial: "material-terrain",
             ShadingAndMaterialPropertiesExposeAssignedMaterial: true,
             UvMaterialAndTextureEditorsOperateOnNativeData: true,
@@ -36978,6 +37124,7 @@ public sealed class VerificationRunner
             "Materials/UVs did not expose assigned material, operate on native data or keep app theme from changing authored colours/texture lighting");
 
         var animation = await SculptAsync(new SculptEditingRequest("AnimationAndRigging",
+            Project: session.Project, Session: session,
             SceneRange: "1-240", PlayheadTime: "00:00:05:12",
             SelectedRigOrObject: "rig-character",
             AnimationChannels: ["Location X", "Rotation Z", "Scale"],
@@ -37001,6 +37148,7 @@ public sealed class VerificationRunner
             "Animation workspace without range/playhead/selection/channels/keyframes was treated as exposed");
 
         var nodes = await SculptAsync(new SculptEditingRequest("NodesAndSimulation",
+            Project: session.Project, Session: session,
             NodeEditorDomain: "material",
             ValidPorts: ["Color", "Vector", "Fac"],
             NodeEditorShowsRelevantDomainAndValidPorts: true,
@@ -37039,6 +37187,12 @@ public sealed class VerificationRunner
         var owner = rt.OwnerContext;
         async Task<SculptAssetsView> AssetsAsync(SculptAssetsRequest request) =>
             await rt.SculptAssets.ApplyAsync(request, owner).ConfigureAwait(false);
+        var session = VerificationBlenderSession(owner);
+        var empty = await AssetsAsync(new SculptAssetsRequest()).ConfigureAwait(false);
+        Expect(empty.AssetTiles.Count == 0 && empty.Checkpoints.Count == 0 && empty.SelectedAssetName is null &&
+               !empty.UsingAssetStatesLinkAppendOrImportBeforeAccept && empty.JobState == "Idle" &&
+               !empty.OutputHasOwnRecordNotReplaceEditableProject && empty.VerifiedOutputId is null,
+            "An empty Sculpt project fabricated assets, checkpoints or a completed output");
         var tiles = new[]
         {
             new SculptAssetTile("terrain-mesh", "Owner: Sculpt", "mesh", "rev-3", true, "Link"),
@@ -37076,9 +37230,13 @@ public sealed class VerificationRunner
                search.UseMode == "Append" &&
                search.UsingAssetStatesLinkAppendOrImportBeforeAccept,
             "Asset Browser search did not filter tiles or use the selected asset's Append mode");
+        var filteredOut = await AssetsAsync(new SculptAssetsRequest("AssetBrowser", AssetTiles: tiles,
+            AssetSearchQuery: "texture", SelectedAsset: "rock-material")).ConfigureAwait(false);
+        Expect(filteredOut.SelectedAssetName is null && !filteredOut.UsingAssetStatesLinkAppendOrImportBeforeAccept,
+            "Asset search retained a hidden selection");
         var unavailableTile = await AssetsAsync(new SculptAssetsRequest("AssetBrowser",
             AssetTiles: tiles, SelectedAsset: "jungle-texture")).ConfigureAwait(false);
-        Expect(unavailableTile.SelectedAssetAvailable == false &&
+        Expect(unavailableTile.SelectedAssetAvailable == false && !unavailableTile.UsingAssetStatesLinkAppendOrImportBeforeAccept &&
                unavailableTile.UseMode == "Import" &&
                unavailableTile.SelectingAssetShowsOwnerTypeAndAvailability,
             "Unavailable asset tile was not shown as unavailable with its arm's Import mode");
@@ -37087,10 +37245,10 @@ public sealed class VerificationRunner
             AssetTiles: tiles, SelectedAsset: "terrain-mesh",
             AssetUsedInGames: true, RetainsSourceIdentity: true,
             Policy: "Pinned revision", OpenInGamesOpensExistingReference: true,
-            DuplicatesOrRegeneratesAsset: true,
+            DuplicatesOrRegeneratesAsset: false,
             ReferencedRevision: "rev-3", AvailableSourceRevision: "rev-4",
             ShowsReferencedRevisionAndAvailableUpdate: true,
-            SilentlyOverwritesDestinationOwnedWork: true)).ConfigureAwait(false);
+            SilentlyOverwritesDestinationOwnedWork: false)).ConfigureAwait(false);
         Expect(games.AssetUsedInGames && games.GamesRetainsSourceIdentityAndExplicitPolicy &&
                games.Policy == "Pinned revision" &&
                games.OpenInGamesOpensExistingReferenceWithoutDuplicating &&
@@ -37099,10 +37257,19 @@ public sealed class VerificationRunner
                games.ShowsAvailableUpdateWithoutSilentlyOverwritingDestinationWork,
             "Games asset reference did not retain source identity/policy, open existing reference without duplicate or show available updates without overwrite");
         var badPolicy = await AssetsAsync(new SculptAssetsRequest("GamesReferences",
+            AssetTiles: tiles, SelectedAsset: "terrain-mesh", ReferencedRevision: "rev-3",
             AssetUsedInGames: true, Policy: "Overwrite automatically")).ConfigureAwait(false);
         Expect(!badPolicy.GamesRetainsSourceIdentityAndExplicitPolicy,
             "Invalid Games asset policy was treated as an explicit supported policy");
+        var unsafeReference = await AssetsAsync(new SculptAssetsRequest("GamesReferences", AssetTiles: tiles,
+            SelectedAsset: "terrain-mesh", AssetUsedInGames: true, ReferencedRevision: "rev-3",
+            AvailableSourceRevision: "rev-4", DuplicatesOrRegeneratesAsset: true,
+            SilentlyOverwritesDestinationOwnedWork: true)).ConfigureAwait(false);
+        Expect(!unsafeReference.OpenInGamesOpensExistingReferenceWithoutDuplicating &&
+               !unsafeReference.ShowsAvailableUpdateWithoutSilentlyOverwritingDestinationWork,
+            "A destructive Games update was described as a safe reference");
         var noUpdate = await AssetsAsync(new SculptAssetsRequest("GamesReferences",
+            AssetTiles: tiles, SelectedAsset: "terrain-mesh",
             AssetUsedInGames: true, Policy: "Follow source",
             ReferencedRevision: "rev-4", AvailableSourceRevision: "rev-4"))
             .ConfigureAwait(false);
@@ -37113,12 +37280,13 @@ public sealed class VerificationRunner
 
         var capturedAt = DateTimeOffset.UtcNow.AddMinutes(-5);
         var checkpoint = await AssetsAsync(new SculptAssetsRequest("Checkpoint",
-            ProjectRevision: "rev-12", CheckpointCaptureScope: "Scene: Island",
+            Project: session.Project, Session: session, CheckpointCaptureScope: "Scene: Island",
+            RestoreTargetRevision: "rev-12", RestoredRevision: "rev-13",
             CheckpointCapturedAt: capturedAt,
             Checkpoints:
             [
                 new SculptCheckpointInfo("cp-1", "Scene: Island", "rev-12", capturedAt,
-                    ["Scene: Island", "Object: Terrain", "Material: Terrain"])
+                    ["Scene: Island", "Object: Terrain", "Material: Terrain"], session.Project.ProjectId)
             ],
             SelectedCheckpointId: "cp-1",
             RestoreShowsCheckpointAndAffectedContentBeforeApplication: true,
@@ -37134,26 +37302,39 @@ public sealed class VerificationRunner
                !checkpoint.ResetsUnrelatedInterfacePreferences &&
                checkpoint.SelectedCheckpointId == "cp-1",
             "Checkpoint did not capture revision/scope/time, show selected checkpoint/affected content for restore, create recoverable revision or preserve preferences/identities");
+        var stale = await AssetsAsync(new SculptAssetsRequest("Checkpoint", Project: session.Project,
+            Session: session, Checkpoints: checkpoint.Checkpoints, SelectedCheckpointId: "cp-1",
+            RestoreTargetRevision: "rev-8", RestoredRevision: "rev-13")).ConfigureAwait(false);
+        Expect(!stale.RestoreShowsSelectedCheckpointAndAffectedContent &&
+               !stale.RestorationCreatesRecoverableCurrentRevisionRetainingIdentities,
+            "A stale restore request claimed a recovered native revision");
+        var foreign = await AssetsAsync(new SculptAssetsRequest("Checkpoint",
+            Project: session.Project with { ProjectId = "another" }, Checkpoints: checkpoint.Checkpoints,
+            SelectedCheckpointId: "cp-1", RestoreTargetRevision: "rev-12")).ConfigureAwait(false);
+        Expect(foreign.Checkpoints.Count == 0 && foreign.SelectedCheckpointId is null,
+            "Another project's checkpoint was offered for restore");
         var missingCheckpoint = await AssetsAsync(new SculptAssetsRequest("Checkpoint",
             Checkpoints: [], SelectedCheckpointId: "missing")).ConfigureAwait(false);
         Expect(!missingCheckpoint.CheckpointCapturesChosenNativeRevisionScopeAndTime &&
                !missingCheckpoint.RestoreShowsSelectedCheckpointAndAffectedContent,
             "Missing checkpoint was treated as restorable");
 
-        var commands = await AssetsAsync(new SculptAssetsRequest("Output",
+        var export = new SculptAssetsRequest("Output", Project: session.Project, Session: session,
+            ReviewTarget: "Scene: Island", ReviewSettings: "Binary glTF",
             ActiveCommand: "Export",
             SaveExportRenderBakeDistinctCommands: true,
             ReviewIdentifiesSourceRevisionSceneSelectionFrameRangeDependenciesSettingsDestination: true,
             ReviewDependencies: ["terrain-mesh rev-12", "material-terrain"],
             ReviewDestination: "C:/Projects/Island Sculpt/Exports/terrain.glb",
-            OutputHasOwnRecordNotReplaceEditableProject: true)).ConfigureAwait(false);
+            OutputHasOwnRecordNotReplaceEditableProject: true);
+        var commands = await AssetsAsync(export).ConfigureAwait(false);
         Expect(commands.SaveExportRenderBakeAreDistinctCommands &&
                commands.ActiveCommand == "Export" &&
                commands.ReviewIdentifiesSourceRevisionSceneSelectionFrameRangeDependenciesSettingsDestination &&
                commands.ReviewDependencies.SequenceEqual(
                    ["terrain-mesh rev-12", "material-terrain"], StringComparer.Ordinal) &&
                commands.ReviewDestination == "C:/Projects/Island Sculpt/Exports/terrain.glb" &&
-               commands.OutputHasOwnRecordNotReplaceEditableProject,
+               !commands.OutputHasOwnRecordNotReplaceEditableProject && commands.VerifiedOutputId is null,
             "Save/Export/Render/Bake did not act as distinct commands with a complete output review and separate output record");
         var badCommand = await AssetsAsync(new SculptAssetsRequest("Output",
             ActiveCommand: "Overwrite", SaveExportRenderBakeDistinctCommands: true))
@@ -37161,20 +37342,44 @@ public sealed class VerificationRunner
         Expect(!badCommand.SaveExportRenderBakeAreDistinctCommands,
             "Unknown active output command was treated as a distinct supported command");
 
+        var receipt = new SculptOutputReceipt(session.SessionId, "job-1", session.Project, "Export",
+            export.ReviewDestination, "output-1", Verified: true);
+        var jobRequest = export with { Action = "Job", JobId = receipt.JobId, JobState = "Complete", Receipt = receipt };
+        foreach (var invalid in new[]
+        {
+            jobRequest with { Receipt = null },
+            jobRequest with { Receipt = receipt with { JobId = "other" } },
+            jobRequest with { Receipt = receipt with { Verified = false } },
+            jobRequest with { Receipt = receipt with { Project = session.Project with { Revision = "rev-11" } } },
+            jobRequest with { Session = session with { IsHeadless = false } },
+            jobRequest with { ReviewDestination = session.Project.NativeFile,
+                Receipt = receipt with { Destination = session.Project.NativeFile } }
+        })
+        {
+            var unverified = await AssetsAsync(invalid).ConfigureAwait(false);
+            Expect(unverified.JobState == "Unverified" && unverified.VerifiedOutputId is null &&
+                   !unverified.OutputHasOwnRecordNotReplaceEditableProject && unverified.ExposesRetryOrRepair,
+                "An unverified, mismatched or source-overwriting output was reported as complete");
+        }
         foreach (var state in new[] { "Pending", "Running", "Failed", "Cancelled", "Complete" })
         {
-            var job = await AssetsAsync(new SculptAssetsRequest("Job", JobState: state,
-                ResourceFailureOrMissingDependenciesPreserveNativeEdits: true,
-                ExposesRetryOrRepair: true,
-                CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources: true,
-                CancelAffectsOtherJobs: true)).ConfigureAwait(false);
+            var job = await AssetsAsync(jobRequest with { JobState = state }).ConfigureAwait(false);
             Expect(job.JobState == state &&
                    job.DistinguishesPendingRunningFailedCancelledAndVerifiedCompletion &&
-                   job.ResourceFailureOrMissingDependenciesPreserveNativeEditsWithRetryRepair &&
-                   job.CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources &&
-                   !job.CancelAffectsOtherJobs,
+                   job.ResourceFailureOrMissingDependenciesPreserveNativeEditsWithRetryRepair == (state == "Failed") &&
+                   job.OutputHasOwnRecordNotReplaceEditableProject == (state == "Complete") &&
+                   job.VerifiedOutputId == (state == "Complete" ? receipt.OutputId : null) &&
+                   job.CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources && !job.CancelAffectsOtherJobs,
                 $"Sculpt job state {state} was not distinct or failed retry/repair/cancel isolation");
         }
+        var unowned = await AssetsAsync(jobRequest with
+        {
+            Session = session with { Owner = owner.Scope with { PrincipalId = "elsewhere" } },
+            CancelAffectsOtherJobs = true
+        }).ConfigureAwait(false);
+        Expect(!unowned.CancelAffectsOnlyOwnedJobAndRetainsCompletedOutputAndSources &&
+               !unowned.CancelAffectsOtherJobs && unowned.VerifiedOutputId is null,
+            "A foreign job exposed a completed output or accepted cancellation");
         var badJobState = await AssetsAsync(new SculptAssetsRequest("Job", JobState: "Paused"))
             .ConfigureAwait(false);
         Expect(!badJobState.DistinguishesPendingRunningFailedCancelledAndVerifiedCompletion,

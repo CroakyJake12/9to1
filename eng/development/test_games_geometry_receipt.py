@@ -73,7 +73,7 @@ class GamesGeometryReceiptTests(unittest.TestCase):
             receipt["cases"][0]["savedAndReopened"] = name in NOOP
             self.rejects(receipt, [name])
 
-    def test_godot_numeric_proposal_representation(self):
+    def test_scene_numeric_proposal_representation(self):
         for name in RESIZE:
             receipt = fixture([name])
             receipt["cases"][0]["proposalCount"] = float(receipt["cases"][0]["proposalCount"])

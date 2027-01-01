@@ -28,12 +28,12 @@ public sealed record GameProjectCreateRequest(
     string Name,
     string Location,
     string? Thumbnail = null,
-    bool LegacyGodotProject = false,
+    string Engine = "UE6",
     string? UpstreamAttribution = null,
     string? EngineCompatibility = null,
     string? DependencyDisclosure = null,
-    bool ProjectValidated = true,
-    bool UnderlyingProjectEstablished = true,
+    bool ProjectValidated = false,
+    bool UnderlyingProjectEstablished = false,
     bool PlaceholderWorkspace = false,
     bool AddBuildProject = false,
     bool AddCustomProject = false);
@@ -47,11 +47,9 @@ public sealed record GameProjectView(
     string SetupState,
     string ProjectFormat,
     bool IsNativeNineToOneGameFormat,
-    bool ExposesProjectGodotAsCanonicalEntry,
     bool Pinned,
     bool IdentityPreserved,
     bool Ue6Donor,
-    bool LegacyGodotAdapterSupported,
     bool UpstreamAttributionPreserved,
     bool EngineCompatibilityDisclosed,
     bool DependenciesAndFailuresDisclosedAccurately,
@@ -59,6 +57,9 @@ public sealed record GameProjectView(
     bool PlaceholderWorkspace,
     bool AddBuildProject,
     bool AddCustomProject,
+    string UpstreamAttribution,
+    string EngineCompatibility,
+    string DependencyDisclosure,
     string Message,
     DateTimeOffset At);
 
@@ -83,9 +84,7 @@ public sealed record GameHomeView(
     string ProjectHomeNavigationId,
     bool ContentsIsSeparateScopedDestination,
     string NativeProjectFormat,
-    bool ExposesProjectGodotAsCanonicalEntry,
     bool Ue6Donor,
-    bool LegacyGodotProjectsSupported,
     bool UpstreamAttributionPreserved,
     bool EngineCompatibilityDisclosed,
     bool DependenciesAndFailuresDisclosedAccurately,
@@ -109,7 +108,6 @@ public sealed record GameProjectHomeView(
     string ManageGameDestinationLabel,
     bool ProjectListAccessAvailable,
     string ProjectFormat,
-    bool ExposesProjectGodotAsCanonicalEntry,
     string? MainSceneId,
     string? ActiveRuntimeLevelId,
     string Message,
@@ -201,6 +199,7 @@ public sealed record GameAssetOpenView(
     bool AvailableThroughSupportedProjectAssetIntegration,
     bool PreservesAssetAndReferences,
     bool DuplicatesOrFlattensResource,
+    string? RequiredBackend,
     string Message,
     DateTimeOffset At);
 
@@ -229,7 +228,6 @@ public sealed record GameSceneCreateRequest(
     string Name,
     string Dimension = "3D",
     bool SetAsMainScene = true,
-    bool LegacyTscn = false,
     bool Loadable = true,
     IReadOnlyList<GameSceneObjectInput>? Objects = null);
 
@@ -364,7 +362,6 @@ public sealed record GameSceneSummaryView(
     string SavingState,
     string SceneFormat,
     bool NativeSceneFormat,
-    bool LegacyTscnAdapter,
     bool Loadable,
     string StableIdentity,
     bool SceneIdentityPreservedAcrossRenameAndReorder,
@@ -382,7 +379,7 @@ public sealed record GameSceneListView(
 public sealed record GameLevelLoadRequest(
     string ProjectId,
     string SceneId,
-    bool EngineConfirmed = true);
+    bool EngineConfirmed = false);
 
 public sealed record GameLevelLoadView(
     string ProjectId,

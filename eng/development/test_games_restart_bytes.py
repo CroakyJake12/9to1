@@ -19,8 +19,8 @@ class RestartEvidenceTests(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.project = self.root / "fixture"
         self.project.mkdir()
-        (self.project / "project.godot").write_text("config_version=5\n")
-        (self.project / "scene.tscn").write_text('[gd_scene format=3]\n[node name="Root" type="Node2D"]\n')
+        (self.project / "project.9to1game").write_text("config_version=5\n")
+        (self.project / "scene.scene").write_text('[gd_scene format=3]\n[node name="Root" type="Node2D"]\n')
         self.t = datetime.now(timezone.utc) - timedelta(minutes=1)
         self.old = self.launch("first", 100, 1000, self.t)
         self.new = self.launch("second", 101, 2000, self.t + timedelta(seconds=30))
@@ -32,7 +32,7 @@ class RestartEvidenceTests(unittest.TestCase):
         self.new_pin = subject.observe(self.new_path, metadata=True)[1]
         self.exit = {"run_id": "first", "process": self.old["process"], "exit_code": 0,
                      "ended_at": (self.t + timedelta(seconds=20)).isoformat()}
-        self.paths = ["scene.tscn", "scripts/new.gd"]
+        self.paths = ["scene.scene", "scripts/new.cs"]
 
     def launch(self, run, pid, ticks, when):
         return {"run_id": run, "process": {"pid": pid, "pgid": pid, "session": pid, "start_ticks": ticks, "state": "S"},
@@ -49,9 +49,9 @@ class RestartEvidenceTests(unittest.TestCase):
 
     def triplet(self):
         before = self.sample(self.old_path, 5)
-        (self.project / "scene.tscn").write_text('[gd_scene format=3]\n[node name="Edited" type="Node2D"]\n')
+        (self.project / "scene.scene").write_text('[gd_scene format=3]\n[node name="Edited" type="Node2D"]\n')
         (self.project / "scripts").mkdir()
-        (self.project / "scripts/new.gd").write_text('extends Node2D\n')
+        (self.project / "scripts/new.cs").write_text('extends Node2D\n')
         saved = self.sample(self.old_path, 10)
         reopened = self.sample(self.new_path, 40)
         return before, saved, reopened
@@ -61,7 +61,7 @@ class RestartEvidenceTests(unittest.TestCase):
 
     def test_changed_scene_and_created_script_bytes_retained(self):
         samples = self.triplet()
-        self.assertIsNone(samples[0]["files"]["scripts/new.gd"])
+        self.assertIsNone(samples[0]["files"]["scripts/new.cs"])
         result = self.compare(samples)
         self.assertEqual(result["status"], "PROJECT_BYTES_RETAINED")
         self.assertEqual(result["changed_files"], self.paths)
@@ -69,7 +69,7 @@ class RestartEvidenceTests(unittest.TestCase):
 
     def test_reopened_content_differs(self):
         before, saved, _ = self.triplet()
-        (self.project / "scene.tscn").write_text("different")
+        (self.project / "scene.scene").write_text("different")
         with self.assertRaisesRegex(ValueError, "bytes differ"):
             self.compare((before, saved, self.sample(self.new_path, 40)))
 
@@ -97,17 +97,17 @@ class RestartEvidenceTests(unittest.TestCase):
 
     def test_bad_snapshot_pins_and_time_refused(self):
         samples = self.triplet()
-        for field, value in (("launch_sha256", "f" * 64), ("root_identity", [0, 0]), ("at", self.t.isoformat()), ("files", {"project.godot": samples[1]["files"]["project.godot"]})):
+        for field, value in (("launch_sha256", "f" * 64), ("root_identity", [0, 0]), ("at", self.t.isoformat()), ("files", {"project.9to1game": samples[1]["files"]["project.9to1game"]})):
             with self.subTest(field=field):
                 bad = {**samples[2], field: value}
                 with self.assertRaises(ValueError):
                     self.compare((*samples[:2], bad))
 
     def test_links_traversal_and_fifo_refused(self):
-        (self.project / "link.gd").symlink_to(self.old_path)
+        (self.project / "link.cs").symlink_to(self.old_path)
         (self.project / "linked").symlink_to(self.root, target_is_directory=True)
         os.mkfifo(self.project / "pipe")
-        for path in ("../old.json", "linked/old.json", "link.gd", ".godot/cache", "pipe"):
+        for path in ("../old.json", "linked/old.json", "link.cs", ".9to1/cache", "pipe"):
             with self.subTest(path=path):
                 with self.assertRaises((OSError, ValueError)):
                     subject.capture(self.project, self.old_path, [path])
@@ -115,7 +115,7 @@ class RestartEvidenceTests(unittest.TestCase):
     def test_disappearing_file_not_reported_as_absent(self):
         with patch.object(subject.os, "stat", side_effect=FileNotFoundError("replaced during read")):
             with self.assertRaises(FileNotFoundError):
-                subject.observe(self.project / "scene.tscn", allow_missing=True)
+                subject.observe(self.project / "scene.scene", allow_missing=True)
 
     def test_cli_compare_pins_all_inputs_and_reports_blocked(self):
         samples = self.triplet()

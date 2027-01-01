@@ -10,6 +10,8 @@ public sealed class SculptWorkspaceService : ISculptWorkspaceService
         CancellationToken ct = default)
     {
         V10Guard.EnsureContext(ctx, ct);
+        V10Guard.NotNull(request, nameof(request));
+        var backend = SculptSession.Resolve(request.Project, request.Session, ctx);
         var action = string.IsNullOrWhiteSpace(request.Action) ? "Open" : request.Action.Trim();
         var scope = (request.RetainedScope ??
             ["modelling", "sculpting", "UV", "material", "rigging", "animation",
@@ -22,11 +24,15 @@ public sealed class SculptWorkspaceService : ISculptWorkspaceService
             ["UV Editing", "Texture Paint", "Animation", "Rendering", "Compositing",
              "Geometry Nodes", "Scripting"])
             .Select(w => w.Trim()).Where(w => w.Length > 0).ToList();
-        var scene = (request.SceneTree ??
-            ["Scene: Island", "Collection: Terrain", "Object: Terrain", "Material: Terrain"])
-            .Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
-        var unsupported = (request.UnsupportedData ?? ["Experimental geometry-node node"])
-            .Select(u => u.Trim()).Where(u => u.Length > 0).ToList();
+        var scene = (request.SceneTree ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToArray();
+        var unsupported = (request.UnsupportedData ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToArray();
+        var nativeVerified = backend is { NativeRoundTripVerified: true } &&
+            request.OpenAndSavePreserveNativeBlendStructureAndLinkedAppendedData &&
+            request.ScenesCollectionsObjectsDataBlocksMaterialsRetainIdentities &&
+            !request.SilentlyDropsUnsupportedDataOnSave &&
+            (unsupported.Length == 0 || request.UnsupportedDataExplicitlyIdentifiedAndRecoverable);
+        var hasSelection = !string.IsNullOrWhiteSpace(request.SelectedObjectId) &&
+            request.SelectedObjectId == request.SelectedOutlinerId;
         var orientations = (request.ViewOrientations ?? ["Front", "Right", "Top", "Isometric"])
             .Select(o => o.Trim()).Where(o => o.Length > 0).ToList();
         var currentOrientation = orientations.Contains(request.CurrentOrientation, StringComparer.OrdinalIgnoreCase)
@@ -44,7 +50,7 @@ public sealed class SculptWorkspaceService : ISculptWorkspaceService
                 request.ScopeExtendsBeyondInitialTabsAndGamesAssets,
             DonorVersion: request.DonorVersion,
             DeliberateDonorAdaptationsRecordedAgainstPinnedVersion:
-                request.DonorAdaptationsRecordedAgainstPinnedVersion,
+                !string.IsNullOrWhiteSpace(request.DonorVersion) && request.DonorAdaptationsRecordedAgainstPinnedVersion,
             InitialWorkspaceTabs: tabs,
             RemainingWorkspaces: remaining,
             WorkspaceSelector: request.WorkspaceSelector,
@@ -54,25 +60,25 @@ public sealed class SculptWorkspaceService : ISculptWorkspaceService
                 request.Layout.Contains("Outliner", StringComparison.OrdinalIgnoreCase) &&
                 request.Layout.Contains("Properties", StringComparison.OrdinalIgnoreCase),
             ProjectName: request.ProjectName,
-            SaveRevisionState: request.SaveRevisionState,
+            SaveRevisionState: nativeVerified ? request.SaveRevisionState : "Save unconfirmed",
             HeaderShowsProjectSaveRevisionCheckpointRestoreAndDestinationLinks:
                 request.HeaderShowsProjectSaveRevisionCheckpointRestoreAndDestinationLinks,
             SceneTree: scene,
-            OpenAndSavePreserveNativeBlendStructureAndLinkedAppendedDataSemantics: true,
-            ScenesCollectionsObjectsDataBlocksMaterialsRetainIdentities: true,
+            OpenAndSavePreserveNativeBlendStructureAndLinkedAppendedDataSemantics: nativeVerified,
+            ScenesCollectionsObjectsDataBlocksMaterialsRetainIdentities: nativeVerified,
             UnsupportedData: unsupported,
-            UnsupportedDataExplicitlyIdentifiedAndRecoverable: true,
+            UnsupportedDataExplicitlyIdentifiedAndRecoverable: nativeVerified && request.UnsupportedDataExplicitlyIdentifiedAndRecoverable,
             SilentlyDropsUnsupportedDataOnSave: false,
             SelectedObjectId: request.SelectedObjectId,
             SelectedOutlinerId: request.SelectedOutlinerId,
             OutlinerShowsHierarchyDisclosureArrowsAndTypeIcons:
                 request.OutlinerShowsHierarchyDisclosureArrowsAndTypeIcons,
-            OutlinerSelectedRowTreatment: request.OutlinerSelectedRowTreatment,
+            OutlinerSelectedRowTreatment: hasSelection && request.OutlinerSelectedRowTreatment,
             SelectingOutlinerSelectsSameObjectInViewportAndProperties:
-                request.SelectedObjectId == request.SelectedOutlinerId &&
+                hasSelection &&
                 request.SelectingOutlinerSelectsSameObjectInViewportAndProperties,
             OutlinerRenameVisibilityHierarchyOperateOnNamedObject:
-                request.OutlinerRenameVisibilityHierarchyCommandsOperateOnNamedObject,
+                hasSelection && request.OutlinerRenameVisibilityHierarchyCommandsOperateOnNamedObject,
             OutlinerHasKeyboardAlternativesToDragging:
                 request.HasKeyboardAlternativesToDragging,
             PropertiesPanelOpen: request.PropertiesPanelOpen,
@@ -91,7 +97,25 @@ public sealed class SculptWorkspaceService : ISculptWorkspaceService
             CurrentOrientation: currentOrientation,
             DisplayControlsAlterDisplayOnly: request.WireAndViewportDisplayControlsAlterDisplayOnly,
             DisplayControlsCreateSourceRevisionsOrChangeTransforms: false,
-            $"Sculpt workspace ({action}): retains full compatible Blender-derived scope [{string.Join(", ", scope)}] extending beyond initial tabs/Games assets ({request.ScopeExtendsBeyondInitialTabsAndGamesAssets}); donor version {request.DonorVersion}, adaptations recorded ({request.DonorAdaptationsRecordedAgainstPinnedVersion}). Initial tabs [{string.Join(", ", tabs)}] directly available; remaining workspaces [{string.Join(", ", remaining)}] reachable via '{request.WorkspaceSelector}'. Layout: {request.Layout}; header shows project '{request.ProjectName}', save/revision '{request.SaveRevisionState}', Checkpoint, Restore and destination links ({request.HeaderShowsProjectSaveRevisionCheckpointRestoreAndDestinationLinks}). Native project Open/Save preserves .blend structure and linked/appended data semantics; scenes/collections/objects/data-blocks/materials retain identities (true/true); unsupported data [{string.Join(", ", unsupported)}] explicitly identified and recoverable, never silently dropped on save (false). Outliner shows hierarchy/disclosure arrows/type icons ({request.OutlinerShowsHierarchyDisclosureArrowsAndTypeIcons}) and selected-row treatment ({request.OutlinerSelectedRowTreatment}); selecting Outliner '{request.SelectedOutlinerId}' selects same viewport/properties object '{request.SelectedObjectId}' ({request.SelectingOutlinerSelectsSameObjectInViewportAndProperties}); rename/visibility/hierarchy commands operate on named object ({request.OutlinerRenameVisibilityHierarchyCommandsOperateOnNamedObject}) with keyboard alternatives to dragging ({request.HasKeyboardAlternativesToDragging}). Properties panel open {request.PropertiesPanelOpen}/Assets open {request.AssetsPanelOpen} show/hide without changing project ({request.PanelControlsShowOrHideWithoutChangingProject}); active states visible ({request.PanelActiveStateVisible}); reopening restores selection/view '{request.ReopenedPanelSelection ?? "none"}'; closing never deletes inspected object/asset (false). View controls expose orientations [{string.Join(", ", orientations)}] with orbit/zoom ({request.OrbitAndZoomAvailable}); compact axis indicator shows orientation ({request.CompactAxisIndicatorShowsOrientation}), current '{currentOrientation}'; wire/viewport display controls alter display only ({request.WireAndViewportDisplayControlsAlterDisplayOnly}) and never create source revisions or change transforms (false).",
+            BackendReady: backend is not null,
+            backend is null ? "Headless Blender is unavailable for this project revision."
+                : $"{request.ProjectName} · Blender {backend.Version} · {backend.Project.Revision}",
             DateTimeOffset.UtcNow));
     }
+}
+
+internal static class SculptSession
+{
+    internal static bool IsNative(SculptProjectReference? project) =>
+        project is not null && !string.IsNullOrWhiteSpace(project.ProjectId) &&
+        !string.IsNullOrWhiteSpace(project.Revision) &&
+        !string.IsNullOrWhiteSpace(project.NativeFile) &&
+        string.Equals(Path.GetExtension(project.NativeFile), ".blend", StringComparison.OrdinalIgnoreCase);
+
+    internal static HeadlessBlenderSession? Resolve(SculptProjectReference? project, HeadlessBlenderSession? session,
+        RequestContext ctx) =>
+        IsNative(project) && session is { IsHeadless: true } && session.Project == project &&
+        session.Owner == ctx.Scope && ctx.Principal.PrincipalId == ctx.Scope.PrincipalId &&
+        !string.IsNullOrWhiteSpace(session.SessionId) && !string.IsNullOrWhiteSpace(session.Version)
+            ? session : null;
 }

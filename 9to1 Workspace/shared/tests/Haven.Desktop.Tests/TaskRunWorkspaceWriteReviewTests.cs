@@ -30,14 +30,14 @@ public sealed partial class TaskRunWorkspaceWriteReviewTests
         Assert.Equal(WorkspaceToolOriginalDigest.Call(call), review.OriginalCallSha256);
         Assert.Equal(rig.Attempt.Lease.Owner, review.Owner);
         Assert.True(file.Existed);
-        Assert.Equal("main.gd", file.RelativePath);
+        Assert.Equal("main.cs", file.RelativePath);
         Assert.Equal(Convert.ToHexString(SHA256.HashData(before)), file.BeforeSha256);
         Assert.Equal(before.LongLength, file.BeforeBytes);
         Assert.Equal(Rig.OriginalSource, file.BeforeText);
         Assert.False(file.BeforeHasUtf8Bom);
         Assert.Equal(before, await File.ReadAllBytesAsync(rig.SourcePath, token));
         Assert.Empty(rig.Policy.Grants);
-        Assert.Equal(new[] { "main.gd" }, Directory.GetFiles(rig.Project).Select(Path.GetFileName));
+        Assert.Equal(new[] { "main.cs" }, Directory.GetFiles(rig.Project).Select(Path.GetFileName));
 
         var decision = await rig.Tasks.RespondOriginalTaskWorkspaceWriteReviewAsync(review, approve: true, token);
         Assert.Equal(TaskRunWorkspaceWriteReviewState.Approved, decision.State);
@@ -234,17 +234,17 @@ public sealed partial class TaskRunWorkspaceWriteReviewTests
         await using var rig = await Rig.CreateAsync(token);
         var call = new OllamaToolCall("write_file", new Dictionary<string, JsonElement>
         {
-            ["path"] = JsonSerializer.SerializeToElement("new.gd"),
-            ["content"] = JsonSerializer.SerializeToElement("extends Node2D\n# reviewed create\n")
+            ["path"] = JsonSerializer.SerializeToElement("new.cs"),
+            ["content"] = JsonSerializer.SerializeToElement("// Workspace source\n// reviewed create\n")
         });
         var run = await rig.StartAsync(call, token);
         var review = await run.ReviewAsync(token);
         var file = Assert.Single(review.Files);
         Assert.False(file.Existed); Assert.Null(file.BeforeSha256); Assert.Equal(0, file.BeforeBytes);
-        Assert.False(File.Exists(Path.Combine(rig.Project, "new.gd")));
+        Assert.False(File.Exists(Path.Combine(rig.Project, "new.cs")));
         _ = await rig.Tasks.RespondOriginalTaskWorkspaceWriteReviewAsync(review, approve: true, token);
         await run.AcknowledgeAsync(token);
-        Assert.Equal(file.AfterText, await File.ReadAllTextAsync(Path.Combine(rig.Project, "new.gd"), token));
+        Assert.Equal(file.AfterText, await File.ReadAllTextAsync(Path.Combine(rig.Project, "new.cs"), token));
         Assert.Equal(Rig.OriginalSource, await File.ReadAllTextAsync(rig.SourcePath, token));
     }
 

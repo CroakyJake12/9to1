@@ -107,7 +107,7 @@ internal sealed partial class GamesWorkspacePage
         public override string ToString() => Name + " · " + Dimension.ToUpperInvariant() + " · " + (Scene.Entities.Length == 1 ? "1 entity" : $"{Scene.Entities.Length} entities");
     }
 
-    private readonly IGamesCanonicalProjectStore _canonicalStore = new GamesCanonicalProjectStore();
+    private readonly IGamesCanonicalProjectStore _canonicalStore;
     private readonly GamesCsharpHostContract _canonicalCsharp = new(
         GamesInteropManifest.Unqualified, new UnsupportedGameEngineTransactionalBridge());
     private string? _canonicalProjectRoot;
@@ -316,7 +316,7 @@ internal sealed partial class GamesWorkspacePage
                 else if (action == "check-tib") CheckCanonicalTib();
                 else if (action == "choose-asset") await ChooseCanonicalAssetAsync();
                 else if (action == "click-hud-button") await ClickCanonicalHudAsync();
-                else if (action == "reset-state") ResetCanonicalRuntimeState();
+                else if (action == "reset-state") await ResetCanonicalRuntimeStateAsync();
                 else await ActCanonicalAsync(action);
             };
         }
@@ -356,7 +356,7 @@ internal sealed partial class GamesWorkspacePage
             }
             _canonicalListings = listings.OrderBy(listing => listing.Name, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(listing => listing.Root, StringComparer.Ordinal).ToList();
-            if (_preferences.CanonicalRoot is { } last)
+            if (_levelDocument is null && _codeDocument is null && _pictureDocument is null && _preferences.CanonicalRoot is { } last)
             {
                 var listing = _canonicalListings.FirstOrDefault(item => SameCanonicalRoot(item.Root, last));
                 if (listing is { IsValid: true })
@@ -404,9 +404,14 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task OpenCanonicalAsync(string root, CancellationToken token, bool savePreference, bool restored)
     {
+        DemandSaved();
+        await _authorize(token);
         var project = await _canonicalStore.OpenProjectAsync(root, token);
+        await _authorize(token);
         var stage = await _canonicalStore.StageAsync(root, token);
         await RefreshCanonicalAsync(root, token);
+        if (_canonicalProject?.Id != project.Id)
+            throw new InvalidDataException("The game changed while it was being opened. Review its manifest first.");
         _canonicalProjectRoot = root;
         _canonicalStage = stage;
         _canonicalNotice = "";
@@ -421,7 +426,6 @@ internal sealed partial class GamesWorkspacePage
         _levelInspector = "Transform";
         _canonicalSelectedEntity = _canonicalEntities.FirstOrDefault();
         OpenLevelPanels();
-        _activeView = "projects";
         PresentProjects();
     }
 
@@ -533,25 +537,24 @@ internal sealed partial class GamesWorkspacePage
 
     private async Task RememberCanonicalAsync(string? root, CancellationToken token)
     {
-        var roots = new List<string>();
-        if (root is not null) roots.Add(CanonicalRootKey(root));
-        foreach (var existing in _preferences.CanonicalProjects ?? [])
-            if (root is null || !SameCanonicalRoot(existing, root)) roots.Add(existing);
-        _preferences = _preferences with
-        {
-            CanonicalProjects = roots.Distinct(OperatingSystem.IsWindows()
-                ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).Take(100).ToArray(),
-            CanonicalRoot = root is null ? null : CanonicalRootKey(root)
-        };
+        var previous = _preferences;
+        _preferences = previous with { CanonicalRoot = root is null ? null : CanonicalRootKey(root) };
+        _selectionPreferenceChanged = true;
         try { await SavePreferencesAsync(token); }
-        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or JsonException)
         {
-            _canonicalNotice += " The canonical project list could not be saved: " + error.Message;
+            _preferences = previous;
+            _canonicalNotice += " The project list could not be saved: " + error.Message;
+            Label("status", _canonicalNotice);
         }
+        catch { _preferences = previous; throw; }
+        finally { _selectionPreferenceChanged = false; }
     }
 
     private async Task CloseCanonicalProjectAsync()
     {
+        if (_ue6Starting || _ue6Closing || _ue6Busy || _loadingProject || !CanLeaveResource()) return;
+        await CloseUe6EditorSessionAsync();
         if (_canonicalProjectRoot is null || _busy || _retiring || _disposed) return;
         _canonicalProjectRoot = null;
         _canonicalProject = null;
@@ -635,6 +638,7 @@ internal sealed partial class GamesWorkspacePage
         GamesCanonicalStageDocument stage;
         try
         {
+            await _authorize(token);
             await GamesUe6ProjectScaffold.EnsureAsync(root, null, token);
             stage = await _canonicalStore.StageAsync(root, token);
         }
@@ -662,7 +666,6 @@ internal sealed partial class GamesWorkspacePage
         _showNewProject = false;
         Input("new-project-name").Text = "";
         Input("project-search").Text = "";
-        _activeView = "projects";
         _managingNative = true;
         _operationLog.Clear();
         _contentDrawer = _showingLog = false;
@@ -680,6 +683,7 @@ internal sealed partial class GamesWorkspacePage
         if (_busy || _retiring || _disposed || _canonicalProjectRoot is null) return;
         try
         {
+            await _authorize(_lifetime.Token);
             var picker = Picker();
             if (!picker.CanOpen)
                 throw new NotSupportedException("The native file picker is unavailable. Type the asset file path in the Import asset field.");
@@ -694,6 +698,7 @@ internal sealed partial class GamesWorkspacePage
                 var path = picked[0].TryGetLocalPath()
                     ?? throw new InvalidDataException("Choose a local asset file. A cloud-only or remote file was not selected.");
                 if (string.IsNullOrWhiteSpace(path)) throw new InvalidDataException("Choose a local asset file.");
+                await _authorize(_lifetime.Token);
                 Input("canonical-asset-path").Text = path;
                 _canonicalNotice = "Selected " + Path.GetFileName(path) + " to import. Choose Import asset to copy it into the project.";
                 Label("status", _canonicalNotice);
@@ -710,6 +715,15 @@ internal sealed partial class GamesWorkspacePage
         }
     }
 
+    private async Task<GamesCanonicalProject> ReadCurrentProjectAsync(string root, CancellationToken token)
+    {
+        var current = await _canonicalStore.OpenProjectAsync(root, token);
+        if (_canonicalProject is null || root != _canonicalProjectRoot ||
+            JsonSerializer.Serialize(current) != JsonSerializer.Serialize(_canonicalProject))
+            throw new GamesCanonicalException("The project changed on disk. Reopen it before continuing.");
+        return current;
+    }
+
     private async Task ActCanonicalAsync(string action)
     {
         if (_busy || _retiring || _disposed || _canonicalProjectRoot is null || _action is { IsCompleted: false }) return;
@@ -719,12 +733,14 @@ internal sealed partial class GamesWorkspacePage
         Present();
         try
         {
-            var project = await _canonicalStore.OpenProjectAsync(root, token);
-            if (project.MainScene is null)
-                throw new GamesCanonicalException("This canonical project has no main scene.");
+            await _authorize(token);
+            var project = await ReadCurrentProjectAsync(root, token);
             var sceneRef = project.Scenes.FirstOrDefault(scene => scene.Id == _canonicalSelectedSceneId)
-                ?? project.Scenes.FirstOrDefault(scene => scene.Id == project.MainScene)
-                ?? throw new GamesCanonicalException("The main scene is missing from this project.");
+                ?? throw new GamesCanonicalException("Select a scene in the current project first.");
+            var snapshot = await _canonicalStore.OpenSceneAsync(root, sceneRef.Path, token);
+            if (_canonicalPreviewScene is null ||
+                JsonSerializer.Serialize(_canonicalPreviewScene) != JsonSerializer.Serialize(snapshot))
+                throw new GamesCanonicalException("The scene changed on disk. Reopen it before applying this edit.");
             string message;
             string? selectComponentId = null;
             var historyInput = _canonicalPreviewScene;
@@ -950,10 +966,12 @@ internal sealed partial class GamesWorkspacePage
                     hudButton.UiPath + "; wired Clicked to " + hudButton.TargetComponentName + "." +
                     hudButton.TargetMethod + ".";
             }
-            else
+            else if (action == "stage")
             {
-                message = "Scene saved and ready for the editor.";
+                message = "Staging files updated. Open the UE6 editor to preview this scene.";
             }
+            else throw new GamesCanonicalException("This editor command is unavailable.");
+            _canonicalStage = null;
             _canonicalStage = await _canonicalStore.StageAsync(root, token);
             await RefreshCanonicalAsync(root, token);
             if (historyInput != null && _canonicalPreviewScene is { } changed &&
@@ -1088,24 +1106,33 @@ internal sealed partial class GamesWorkspacePage
     /// component sessions (running OnExit), then deletes the profile-owned saved
     /// runtime state for this project. Canonical files and staging are untouched;
     /// the next click starts fresh component instances.</summary>
-    private void ResetCanonicalRuntimeState()
+    private async Task ResetCanonicalRuntimeStateAsync()
     {
         if (_busy || _retiring || _disposed || _canonicalProjectRoot is null || _canonicalProject is not { } project) return;
+        _busy = true;
         try
         {
+            var token = _lifetime.Token;
+            await _authorize(token);
+            await ReadCurrentProjectAsync(_canonicalProjectRoot, token);
+            token.ThrowIfCancellationRequested();
             ReleaseCanonicalHudSessions();
             var removed = _canonicalCsharpStateStore?.ResetProjectState(project.Id) ?? 0;
             _canonicalNotice = "Reset runtime C# state for " + project.Name + ": removed " + removed +
                 " saved component state file" + (removed == 1 ? "" : "s") +
                 " from the profile RuntimeState folder. Canonical files and staging were not changed; the next click starts fresh component instances.";
             Label("status", _canonicalNotice);
-            Present();
         }
-        catch (Exception error) when (error is GamesCsharpHostException or IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is GamesCsharpHostException or IOException or UnauthorizedAccessException
+            or OperationCanceledException or GamesCanonicalException)
         {
             _canonicalNotice = "Could not reset runtime C# state: " + error.Message;
             Label("status", _canonicalNotice);
-            Present();
+        }
+        finally
+        {
+            _busy = false;
+            if (!_disposed && !_retiring) Present();
         }
     }
 
@@ -1230,10 +1257,11 @@ internal sealed partial class GamesWorkspacePage
         Present();
         try
         {
+            await _authorize(token);
             var hud = binding ?? _canonicalHud
                 ?? (await _canonicalStore.GetHudButtonsAsync(root, token)).FirstOrDefault()
                 ?? throw new GamesHudWiringException("unwired", "Add a HUD button and its event wiring first.");
-            var project = await _canonicalStore.OpenProjectAsync(root, token);
+            var project = await ReadCurrentProjectAsync(root, token);
             if (project.MainScene is null)
                 throw new GamesHudWiringException("no_main_scene", "The canonical project has no main scene.");
             var sceneRef = project.Scenes.First(scene => scene.Id == project.MainScene);
@@ -1244,6 +1272,8 @@ internal sealed partial class GamesWorkspacePage
                     if (component.Id == hud.TargetComponentId) target = component;
             if (target is null)
                 throw new GamesHudWiringException("unknown_target", "The wired C# component is missing from the scene.");
+            await _authorize(token);
+            token.ThrowIfCancellationRequested();
             if (!_canonicalHudSessions.TryGetValue(target.Id, out var session) || session.IsDisposed)
             {
                 session = new GamesCsharpComponentHost(root, _canonicalCsharpStateStore, project.Id)
@@ -1321,11 +1351,10 @@ internal sealed partial class GamesWorkspacePage
                 _studioCapabilities = null;
                 if (_ue6EditorOpen || _ue6Launch is not null || _ue6Bridge is not null) _ = CloseUe6EditorSessionAsync();
             }
-            _bindings.Set("Games.CreationGallery", _creationGalleryOpen);
+            PresentResource();
             _bindings.Set("Games.ComponentDirectory", _componentDirectoryOpen);
             _bindings.Set("Games.Ue6Editor", _ue6EditorOpen);
             _bindings.Set("Games.CanonicalProject", ShowNativeGame);
-            _bindings.Set("Games.LegacyNavigation", !ShowNativeGame);
             Label("canonical-list-notice", _canonicalListNotice);
 
             var ready = _initialized && !_busy && !_retiring && !_disposed;

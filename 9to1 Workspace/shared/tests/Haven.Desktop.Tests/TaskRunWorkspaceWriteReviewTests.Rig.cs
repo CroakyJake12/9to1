@@ -16,12 +16,12 @@ public sealed partial class TaskRunWorkspaceWriteReviewTests
         {
             "write_file" => new Dictionary<string, JsonElement>
             {
-                ["path"] = JsonSerializer.SerializeToElement("main.gd"),
-                ["content"] = JsonSerializer.SerializeToElement("extends Node2D\nconst EDIT_TARGET = \"changed\"\n")
+                ["path"] = JsonSerializer.SerializeToElement("main.cs"),
+                ["content"] = JsonSerializer.SerializeToElement("// Workspace source\nconst string EDIT_TARGET = \"changed\";\n")
             },
             "replace_in_file" => new Dictionary<string, JsonElement>
             {
-                ["path"] = JsonSerializer.SerializeToElement("main.gd"),
+                ["path"] = JsonSerializer.SerializeToElement("main.cs"),
                 ["old_text"] = JsonSerializer.SerializeToElement("original"),
                 ["new_text"] = JsonSerializer.SerializeToElement("changed")
             },
@@ -29,7 +29,7 @@ public sealed partial class TaskRunWorkspaceWriteReviewTests
             {
                 ["changes_json"] = JsonSerializer.SerializeToElement(JsonSerializer.Serialize(new[]
                 {
-                    new { path = "main.gd", content = "extends Node2D\nconst EDIT_TARGET = \"changed\"\n",
+                    new { path = "main.cs", content = "// Workspace source\nconst string EDIT_TARGET = \"changed\";\n",
                         expectedSha256 = WorkspaceToolOriginalDigest.Text(Rig.OriginalSource) }
                 }))
             },
@@ -40,10 +40,10 @@ public sealed partial class TaskRunWorkspaceWriteReviewTests
 
     private sealed class Rig : IAsyncDisposable
     {
-        internal const string OriginalSource = "extends Node2D\nconst EDIT_TARGET = \"original\"\n";
+        internal const string OriginalSource = "// Workspace source\nconst string EDIT_TARGET = \"original\";\n";
         private readonly string _root = Path.Combine(Path.GetTempPath(), "9to1-reviewed-write-" + Guid.NewGuid().ToString("N"));
         internal string Project { get; }
-        internal string SourcePath => Path.Combine(Project, "main.gd");
+        internal string SourcePath => Path.Combine(Project, "main.cs");
         internal readonly Actors Actors = new();
         internal readonly CatalogueOnlyProvider Provider = new();
         internal readonly ReviewPolicy Policy = new();

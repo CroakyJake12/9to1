@@ -21,6 +21,7 @@ internal sealed partial class GamesWorkspacePage
 
     private void OpenComponentDirectory()
     {
+        if (_loadingProject || _ue6Starting || _ue6Closing || !CanLeaveResource()) return;
         if (_canonicalProjectRoot is null || _canonicalProject is null || _busy || _retiring || _disposed) return;
         _creationGalleryOpen = false;
         _creationGalleryHost.Content = null;

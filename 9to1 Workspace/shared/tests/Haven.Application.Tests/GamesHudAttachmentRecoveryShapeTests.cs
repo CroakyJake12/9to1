@@ -6,7 +6,7 @@ namespace Haven.Application.Tests;
 public sealed class GamesHudAttachmentRecoveryShapeTests
 {
     private static readonly IReadOnlyList<GamesHudRecoveryFileEffect> Expected = GamesHudAttachmentRecoveryShape.ClosedFootprint(
-        "Game.csproj", "scenes/main.tscn", Sha('a'), Sha('b'), Sha('c'), Sha('d'), Sha('e'), Sha('f'));
+        "Game.csproj", "scenes/main.scene", Sha('a'), Sha('b'), Sha('c'), Sha('d'), Sha('e'), Sha('f'));
 
     [Theory]
     [InlineData(0, "1000", GamesHudRecoveryProgress.OneUnrecordedEffectToInvestigate)]
@@ -40,7 +40,7 @@ public sealed class GamesHudAttachmentRecoveryShapeTests
         unknown[0] = unknown[0] with { Kind = GamesHudRecoveryObservedKind.Unavailable };
         Assert.Equal(GamesHudRecoveryProgress.Hold, GamesHudAttachmentRecoveryShape.Inspect(Expected, new(0, false), unknown));
         Assert.Throws<InvalidDataException>(() => GamesHudAttachmentRecoveryShape.ClosedFootprint(
-            "Game.csproj", "../other.tscn", Sha('a'), Sha('b'), Sha('c'), Sha('d'), Sha('e'), Sha('f')));
+            "Game.csproj", "../other.scene", Sha('a'), Sha('b'), Sha('c'), Sha('d'), Sha('e'), Sha('f')));
     }
 
     private static GamesHudRecoveryObservedFile[] Observe(string shape) => Expected.Select((item, index) =>

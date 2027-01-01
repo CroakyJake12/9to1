@@ -122,21 +122,21 @@ public sealed partial class FilesNativeBrowserMutationTests
         Assert.Single(inner.Items, item => item.Name == "inner");
 
         // B-03: physical project FILES inside adopted folders are adopted too
-        // (Games/Build write project.godot etc. directly on disk; previously
+        // (Games/Build write project.9to1game etc. directly on disk; previously
         // only directories were registered, so project folders looked empty).
-        File.WriteAllText(Path.Combine(binding.Value.DirectoryPath, "QA Garden", "project.godot"), "config_version=5\n");
-        File.WriteAllText(Path.Combine(binding.Value.DirectoryPath, "QA Garden", "inner", "main.tscn"), "[gd_scene]\n");
+        File.WriteAllText(Path.Combine(binding.Value.DirectoryPath, "QA Garden", "project.9to1game"), "{\"schema\":\"9to1.game-project\"}\n");
+        File.WriteAllText(Path.Combine(binding.Value.DirectoryPath, "QA Garden", "inner", "main.scene"), "{\"name\":\"Main\"}\n");
         var gardenPage = await h.Browser.ListAsync(h.Workspace.Actor, adopted.Id.Value, token: token);
-        var projectFile = Assert.Single(gardenPage.Items, item => item.Name == "project.godot");
+        var projectFile = Assert.Single(gardenPage.Items, item => item.Name == "project.9to1game");
         Assert.Equal(HostedItemKind.File, projectFile.Kind);
-        Assert.Equal((long)"config_version=5\n".Length, projectFile.SizeBytes);
+        Assert.Equal((long)"{\"schema\":\"9to1.game-project\"}\n".Length, projectFile.SizeBytes);
         Assert.False(string.IsNullOrWhiteSpace(projectFile.ContentHash));
         var innerItem = Assert.Single(gardenPage.Items, item => item.Name == "inner");
         var innerPage = await h.Browser.ListAsync(h.Workspace.Actor, innerItem.Id.Value, token: token);
-        Assert.Single(innerPage.Items, item => item.Name == "main.tscn");
+        Assert.Single(innerPage.Items, item => item.Name == "main.scene");
         // Idempotent: relisting does not duplicate the adopted file.
         var gardenAgain = await h.Browser.ListAsync(h.Workspace.Actor, adopted.Id.Value, token: token);
-        Assert.Single(gardenAgain.Items, item => item.Name == "project.godot");
+        Assert.Single(gardenAgain.Items, item => item.Name == "project.9to1game");
 
         // Top-level workspace folders created on disk by other apps (Build's Projects)
         // are adopted at the root listing, and their children on listing too.

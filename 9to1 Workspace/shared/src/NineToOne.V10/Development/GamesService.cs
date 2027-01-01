@@ -3,12 +3,11 @@ using NineToOne.V10.Support;
 
 namespace NineToOne.V10.Development;
 
-/// <summary>Games owns scene, runtime and asset semantics over the existing
-/// project/source/data/sites services; new projects use the native .9to1game
-/// format while existing compatible Godot projects go through the legacy adapter.</summary>
+/// <summary>UE6 project metadata, native scenes and project-bound editor state.</summary>
 public sealed class GamesService : IGamesService
 {
     private readonly JsonState<GamesStore> _state;
+    private readonly Guid _runtimeInstance = Guid.NewGuid();
     private readonly ISourceWorkspace _sources;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -39,7 +38,7 @@ public sealed class GamesService : IGamesService
         return Task.FromResult(new GamesSectionView(
             "games",
             "Games",
-            "Games owns scene, runtime and asset semantics over the existing project, CUI/9UI, Build, Source, Data and Sites services; UE6 is the donor for new Games development and compatible Godot projects remain supported through the legacy adapter.",
+            "Games uses UE6 and opens native .9to1game projects and .scene files.",
             capabilities,
             GamesOwnsSceneRuntimeAndAssetSemantics: true,
             ReusesHomeNav01AndUiBuildEditing: true,
@@ -59,6 +58,9 @@ public sealed class GamesService : IGamesService
             throw V10Guard.Validation("games.project_invalid", "F-DEV",
                 "Creating a Games project requires a name and location.");
         }
+
+        if (!string.Equals(request.Engine?.Trim(), "UE6", StringComparison.OrdinalIgnoreCase))
+            throw V10Guard.Unsupported("games.engine_unsupported", "F-DEV", "Games requires a UE6 project.");
 
         if (!request.ProjectValidated || !request.UnderlyingProjectEstablished || request.PlaceholderWorkspace)
         {
@@ -81,20 +83,15 @@ public sealed class GamesService : IGamesService
                     Thumbnail = string.IsNullOrWhiteSpace(request.Thumbnail) ? null : request.Thumbnail.Trim(),
                     SaveState = "Saved",
                     SetupState = "Ready",
-                    Format = request.LegacyGodotProject ? "Legacy Godot project (adapted)" : ".9to1game",
-                    LegacyGodot = request.LegacyGodotProject,
+                    Format = ".9to1game",
                     UpstreamAttribution = string.IsNullOrWhiteSpace(request.UpstreamAttribution)
-                        ? request.LegacyGodotProject
-                            ? "Godot upstream attribution preserved; legacy adapter supported."
-                            : "9to1 Games identity with UE6 donor attribution preserved."
+                        ? "Unreal Engine 6"
                         : request.UpstreamAttribution.Trim(),
                     EngineCompatibility = string.IsNullOrWhiteSpace(request.EngineCompatibility)
-                        ? request.LegacyGodotProject
-                            ? "Godot legacy adapter; compatible existing projects only."
-                            : "UE6 donor for new Games development; actual engine compatibility disclosed."
+                        ? "UE6 runtime compatibility has not been checked."
                         : request.EngineCompatibility.Trim(),
                     DependencyDisclosure = string.IsNullOrWhiteSpace(request.DependencyDisclosure)
-                        ? "Dependencies and failures are disclosed accurately."
+                        ? "Dependencies have not been checked."
                         : request.DependencyDisclosure.Trim(),
                     AddBuildProject = request.AddBuildProject,
                     AddCustomProject = request.AddCustomProject,
@@ -146,6 +143,7 @@ public sealed class GamesService : IGamesService
         {
             var cards = state.Projects.Values
                 .Where(project => string.Equals(project.OwnerId, ctx.Principal.PrincipalId, StringComparison.Ordinal))
+                .Where(IsNativeProject)
                 .Where(project => search is null ||
                     project.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                     project.Location.Contains(search, StringComparison.OrdinalIgnoreCase) ||
@@ -170,16 +168,14 @@ public sealed class GamesService : IGamesService
                 ProjectHomeNavigationId: "NAV-01",
                 ContentsIsSeparateScopedDestination: true,
                 NativeProjectFormat: ".9to1game",
-                ExposesProjectGodotAsCanonicalEntry: false,
                 Ue6Donor: true,
-                LegacyGodotProjectsSupported: true,
                 UpstreamAttributionPreserved: true,
                 EngineCompatibilityDisclosed: true,
                 DependenciesAndFailuresDisclosedAccurately: true,
                 CreationAndOpeningEstablishValidatedProject: true,
                 PlaceholderOnly: false,
                 SearchAndPinningPreserveIdentity: true,
-                "Games opens its Unreal-style 9UI Home with an embedded Project Browser (not a pop-out) providing search, pinning, project creation/opening and adding Build or custom projects. Each project card retains identity, name, location, thumbnail where available and save/setup state; new Games projects use the native .9to1game format and never expose project.godot as a canonical entry. Compatible Godot projects remain supported through the legacy adapter; upstream attribution, actual engine compatibility, dependencies and failures are disclosed accurately. Creation/opening actually establishes and validates the underlying project, and search/pinning preserve project identity.",
+                "Search, pin or open a UE6 project in the embedded project browser.",
                 DateTimeOffset.UtcNow);
         }, ct).ConfigureAwait(false);
     }
@@ -208,10 +204,9 @@ public sealed class GamesService : IGamesService
                 ManageGameDestinationLabel: "Manage Game",
                 ProjectListAccessAvailable: true,
                 project.Format,
-                ExposesProjectGodotAsCanonicalEntry: false,
                 project.MainSceneId,
                 project.ActiveRuntimeLevelId,
-                $"Open project enters Games project Home for {project.Name} under NAV-01; Contents remains a separate scoped destination beside Manage Game and project-list access. The native .9to1game format is canonical for new projects and project.godot is never exposed as the Games entry.",
+                $"Open Contents or Manage Game for {project.Name}.",
                 DateTimeOffset.UtcNow);
         }, ct).ConfigureAwait(false);
     }
@@ -296,19 +291,33 @@ public sealed class GamesService : IGamesService
                     (string.IsNullOrWhiteSpace(request.AssetId) &&
                      string.Equals(asset.Name, name, StringComparison.OrdinalIgnoreCase) &&
                      string.Equals(asset.Kind, kind, StringComparison.OrdinalIgnoreCase)));
+                var extension = string.IsNullOrWhiteSpace(request.AssetExtension)
+                    ? null : request.AssetExtension.Trim().ToLowerInvariant();
+                if (editor == "Scene" && extension is not (null or ".scene"))
+                    throw V10Guard.Validation("games.asset_route", "F-DEV", "Open native .scene files in the Scene editor.");
+                if (extension == ".blend" && editor != "Sculpt")
+                    throw V10Guard.Validation("games.asset_route", "F-DEV", "Open .blend files in Sculpt.");
+                if (existing is null && !string.IsNullOrWhiteSpace(request.AssetId) &&
+                    !(editor == "CUI Visual Builder" && project.UiAssets.Any(ui =>
+                        ui.AssetId == request.AssetId.Trim() && ui.AssetName == name)))
+                    throw V10Guard.NotFound("games.asset_not_found", "F-DEV",
+                        "Select an asset from this project.");
+                if (existing is not null &&
+                    (existing.OwningEditor != editor || !string.Equals(name, existing.Name, StringComparison.OrdinalIgnoreCase) ||
+                     (extension is not null && !string.Equals(extension, existing.Extension, StringComparison.OrdinalIgnoreCase))))
+                    throw V10Guard.Conflict("games.asset_identity", "F-DEV",
+                        "This asset has changed. Refresh Contents before reopening it.");
+
                 var asset = existing ?? new StoredGameAsset
                 {
-                    AssetId = string.IsNullOrWhiteSpace(request.AssetId) ? $"asset-{Guid.NewGuid():N}" : request.AssetId.Trim()
+                    AssetId = string.IsNullOrWhiteSpace(request.AssetId) ? $"asset-{Guid.NewGuid():N}" : request.AssetId.Trim(),
+                    Name = name,
+                    Kind = kind,
+                    Extension = extension,
+                    OwningEditor = editor
                 };
-                if (existing is null)
-                {
-                    project.Assets.Add(asset);
-                }
+                if (existing is null) project.Assets.Add(asset);
 
-                asset.Name = name;
-                asset.Kind = kind;
-                asset.Extension = string.IsNullOrWhiteSpace(request.AssetExtension) ? null : request.AssetExtension.Trim();
-                asset.OwningEditor = editor;
                 project.RecentAssetIds.Remove(asset.AssetId);
                 project.RecentAssetIds.Insert(0, asset.AssetId);
                 if (project.RecentAssetIds.Count > 64)
@@ -335,7 +344,8 @@ public sealed class GamesService : IGamesService
                     AvailableThroughSupportedProjectAssetIntegration: true,
                     PreservesAssetAndReferences: true,
                     DuplicatesOrFlattensResource: false,
-                    $"Asset {asset.Name} ({asset.Kind}) opens in the integrated {editor} in an ordinary Haven tab with project {project.Name} context and stable original asset identity {stableIdentity}. HUDs/menus/widgets use the shared CUI Visual Builder with a recognisably Unreal workflow; graphs use the shared graph editor; scripts/shaders open in Code; images/sprites/textures in the integrated Frame/Picture image editor; meshes/models in Sculpt; music/SFX in Wave; and cutscenes/videos in Motion. Changes persist through the owning integrated editor and become available through supported project asset integration; no separate unmodified donor editor is used, genuine engine/capability limitations remain visible, and the resource/references are never duplicated or flattened merely because another editor opens it.",
+                    RequiredBackend: editor == "Sculpt" ? HeadlessBlenderSession.Backend : null,
+                    $"{asset.Name} · {editor} · {project.Name}",
                     DateTimeOffset.UtcNow);
             }, ct).ConfigureAwait(false);
         }
@@ -374,8 +384,7 @@ public sealed class GamesService : IGamesService
                     SceneId = $"scene-{Guid.NewGuid():N}",
                     Name = request.Name.Trim(),
                     Dimension = dimension,
-                    Format = request.LegacyTscn ? ".tscn (legacy adapter)" : ".scene",
-                    LegacyTscn = request.LegacyTscn,
+                    Format = ".scene",
                     Loadable = request.Loadable,
                     SavingState = "Saved",
                     LightingStyle = "In World"
@@ -393,12 +402,17 @@ public sealed class GamesService : IGamesService
                         ];
                 foreach (var input in objectInputs)
                 {
-                    if (string.IsNullOrWhiteSpace(input.ObjectId) || string.IsNullOrWhiteSpace(input.Name) ||
+                    if (input is null || string.IsNullOrWhiteSpace(input.ObjectId) || string.IsNullOrWhiteSpace(input.Name) ||
                         string.IsNullOrWhiteSpace(input.Type))
                     {
                         throw V10Guard.Validation("games.scene_object_invalid", "F-DEV",
                             "Every scene object requires an identity, name and type.");
                     }
+
+                    if (!new[] { input.X, input.Y, input.Z, input.Rotation, input.ScaleX, input.ScaleY, input.ScaleZ,
+                            input.Speed, input.JumpHeight }.All(double.IsFinite))
+                        throw V10Guard.Validation("games.scene_transform_invalid", "F-DEV",
+                            "Scene transforms and movement values must be finite numbers.");
 
                     if (scene.Objects.Any(item => string.Equals(item.ObjectId, input.ObjectId.Trim(), StringComparison.Ordinal)))
                     {
@@ -767,6 +781,16 @@ public sealed class GamesService : IGamesService
                     (string.IsNullOrWhiteSpace(request.AssetId) &&
                      string.Equals(asset.AssetName, request.AssetName.Trim(), StringComparison.OrdinalIgnoreCase) &&
                      string.Equals(asset.AssetKind, kind, StringComparison.Ordinal)));
+                if (existing is null && !string.IsNullOrWhiteSpace(request.AssetId) &&
+                    !project.Assets.Any(item => item.AssetId == request.AssetId.Trim() &&
+                        item.OwningEditor == "CUI Visual Builder" &&
+                        string.Equals(item.Name, request.AssetName.Trim(), StringComparison.OrdinalIgnoreCase)))
+                    throw V10Guard.NotFound("games.ui_asset_not_found", "F-DEV",
+                        "The Game UI asset is not available in this project.");
+                if (existing is not null && (existing.AssetKind != kind ||
+                    !string.Equals(existing.AssetName, request.AssetName.Trim(), StringComparison.OrdinalIgnoreCase)))
+                    throw V10Guard.Conflict("games.asset_identity", "F-DEV",
+                        "The UI asset has changed. Refresh Contents before reopening it.");
                 var asset = existing ?? new StoredGameUiAsset
                 {
                     AssetId = string.IsNullOrWhiteSpace(request.AssetId)
@@ -782,20 +806,25 @@ public sealed class GamesService : IGamesService
                 asset.AssetKind = kind;
                 if (request.Elements is { Count: > 0 })
                 {
+                    var elementIds = new HashSet<string>(StringComparer.Ordinal);
                     asset.Elements = request.Elements.Select(input =>
                     {
-                        if (string.IsNullOrWhiteSpace(input.ElementId) || string.IsNullOrWhiteSpace(input.Name) ||
+                        if (input is null || string.IsNullOrWhiteSpace(input.ElementId) || string.IsNullOrWhiteSpace(input.Name) ||
                             string.IsNullOrWhiteSpace(input.Kind) || input.Label is null)
                         {
                             throw V10Guard.Validation("games.ui_element_invalid", "F-DEV",
                                 "Every UI element requires identity, name, kind and label.");
                         }
 
-                        if (asset.Elements.Any(item => string.Equals(item.ElementId, input.ElementId.Trim(), StringComparison.Ordinal)))
+                        if (!elementIds.Add(input.ElementId.Trim()))
                         {
                             throw V10Guard.Validation("games.ui_element_duplicate", "F-DEV",
                                 "UI element identities must be unique within an asset.");
                         }
+
+                        if (!new[] { input.X, input.Y, input.Width, input.CanvasAvailableWidth }.All(double.IsFinite))
+                            throw V10Guard.Validation("games.ui_layout_invalid", "F-DEV",
+                                "UI positions and widths must be finite numbers.");
 
                         var canvas = input.CanvasAvailableWidth > 0 ? input.CanvasAvailableWidth : 1920;
                         var anchor = input.EdgeAnchored ? ValidateUiAnchor(input.Anchor ?? "Top left") : null;
@@ -881,6 +910,11 @@ public sealed class GamesService : IGamesService
                     string.Equals(item.ElementId, request.ElementId.Trim(), StringComparison.Ordinal))
                     ?? throw V10Guard.NotFound("games.ui_element_not_found", "F-DEV",
                         "The Game UI element is not available in this asset.");
+                if (request.X is { } x && !double.IsFinite(x) || request.Y is { } y && !double.IsFinite(y) ||
+                    request.Width is { } width && !double.IsFinite(width))
+                    throw V10Guard.Validation("games.ui_layout_invalid", "F-DEV",
+                        "UI positions and widths must be finite numbers.");
+
                 if (request.Label is not null)
                 {
                     element.Label = request.Label;
@@ -1139,6 +1173,20 @@ public sealed class GamesService : IGamesService
             DateTimeOffset.UtcNow));
     }
 
+    private static bool RuntimeConfirmed(StoredGameProject project, StoredGameScene scene,
+        string? availability, GamePreviewConfirmation? confirmation)
+    {
+        if (project.Preview is { RuntimeAvailability: "Available" } || project.EditorPreview is { Active: true })
+            throw V10Guard.Conflict("games.preview_active", "F-DEV", "Stop the active preview before starting another.");
+        if (!scene.Loadable)
+            throw V10Guard.Validation("games.level_unloadable", "F-DEV", "This scene cannot be loaded for preview.");
+        if (confirmation is not null && (confirmation.ProjectId != project.ProjectId ||
+                confirmation.SceneId != scene.SceneId || string.IsNullOrWhiteSpace(confirmation.SessionId)))
+            throw V10Guard.Conflict("games.preview_confirmation", "F-DEV",
+                "The UE6 session does not match this project and scene. Request a new preview.");
+        return confirmation is not null && string.Equals(availability?.Trim(), "Available", StringComparison.OrdinalIgnoreCase);
+    }
+
     public async Task<GamePreviewSessionView> StartPreviewAsync(GamePreviewStartRequest request,
         RequestContext ctx, CancellationToken ct = default)
     {
@@ -1169,28 +1217,25 @@ public sealed class GamesService : IGamesService
                 }
 
                 var scene = RequireScene(project, sceneId);
-                var runtimeAvailable = string.Equals(request.RuntimeAvailability?.Trim(), "Available",
-                    StringComparison.OrdinalIgnoreCase);
+                var runtimeAvailable = RuntimeConfirmed(project, scene, request.RuntimeAvailability, request.Confirmation);
                 var player = GetPreviewPlayer(scene);
                 var hud = project.UiAssets.FirstOrDefault(asset =>
                     string.Equals(asset.AssetKind, "HUD", StringComparison.Ordinal));
                 var now = DateTimeOffset.UtcNow;
                 var session = new StoredPreviewSession
                 {
-                    PreviewSessionId = $"preview-{Guid.NewGuid():N}",
+                    PreviewSessionId = runtimeAvailable ? request.Confirmation!.SessionId.Trim() : $"preview-{Guid.NewGuid():N}",
                     ProjectId = project.ProjectId,
                     SceneId = scene.SceneId,
                     Mode = request.GameLevelPlay ? "GameLevelPlay" : "ScenePreview",
                     State = runtimeAvailable ? "Playing" : "Unavailable",
                     PreviewX = player?.X ?? 0,
                     PreviewY = player?.Y ?? 0,
-                    RuntimeAvailability = string.IsNullOrWhiteSpace(request.RuntimeAvailability)
-                        ? "Available"
-                        : request.RuntimeAvailability.Trim(),
+                    RuntimeAvailability = runtimeAvailable ? "Available" : "Unavailable",
                     RuntimeDiagnostics = string.IsNullOrWhiteSpace(request.RuntimeDiagnostics)
-                        ? ["No runtime diagnostics reported."]
+                        ? [runtimeAvailable ? "No runtime diagnostics reported." : "A UE6 preview session has not been confirmed."]
                         : [request.RuntimeDiagnostics.Trim()],
-                    HudAssetId = hud?.AssetId,
+                    HudAssetId = request.IncludeAuthoredHud ? hud?.AssetId : null,
                     StartedAt = now,
                     LastMoveSucceeded = false,
                     KeyboardMovementIgnored = false,
@@ -1403,13 +1448,17 @@ public sealed class GamesService : IGamesService
                     "No preview session is active for this project.");
                 var scene = RequireScene(project, session.SceneId);
                 var player = GetPreviewPlayer(scene);
+                if (project.EditorPreview is { Active: true })
+                    throw V10Guard.Conflict("games.editor_preview_active", "F-DEV",
+                        "Exit the editor preview to restore its panels and selection.");
                 var inspectAvailable = player is not null;
                 var inspectOpened = request.InspectPlayer && inspectAvailable;
                 var hudAssetId = project.UiAssets.FirstOrDefault(asset =>
                     string.Equals(asset.AssetKind, "HUD", StringComparison.Ordinal))?.AssetId;
                 project.Preview = null;
                 project.At = DateTimeOffset.UtcNow;
-                var unavailable = !request.RuntimeExecutionVerified ||
+                var executionVerified = session.RuntimeAvailability == "Available" && request.RuntimeExecutionVerified;
+                var unavailable = !executionVerified ||
                     !request.DiagnosticsVerified || !request.PackagingVerified;
                 return new GamePreviewStoppedView(
                     Stopped: true,
@@ -1431,13 +1480,13 @@ public sealed class GamesService : IGamesService
                     ScenePreviewAloneIsNotEvidenceOfPackagedBuild: true,
                     NotEvidenceOfGenuineEnginePhysics: true,
                     NotEvidenceOfSuccessfulDiagnostics: true,
-                    RuntimeExecutionVerified: request.RuntimeExecutionVerified,
+                    RuntimeExecutionVerified: executionVerified,
                     DiagnosticsVerified: request.DiagnosticsVerified,
                     PackagingVerified: request.PackagingVerified,
                     VerifiesActualRuntimeExecutionDiagnosticsAndPackagingSeparately: true,
                     DisclosesUnavailableResults: unavailable,
                     SimulatesUnavailableSuccess: false,
-                    $"Stopped preview and {(request.BackToScene ? "Back to scene" : "Stop preview")} returned to the authored Scene editor for {scene.Name}, retaining project {project.ProjectId} identity and authored HUD {(hudAssetId ?? "none")}.{(inspectOpened ? $" Inspect Player opened the actual Scene inspector for {player!.Name} ({player.ObjectId})." : request.InspectPlayer ? " Inspect Player was requested but no controllable Player object is present." : string.Empty)} Temporary preview session state was cleared without discarding authored changes. A scene preview alone is not evidence of a packaged build, genuine engine physics or successful diagnostics; runtime execution ({request.RuntimeExecutionVerified}), diagnostics ({request.DiagnosticsVerified}) and packaging ({request.PackagingVerified}) are verified separately and unavailable results are disclosed rather than simulated.",
+                    $"Stopped preview and {(request.BackToScene ? "Back to scene" : "Stop preview")} returned to the authored Scene editor for {scene.Name}, retaining project {project.ProjectId} identity and authored HUD {(hudAssetId ?? "none")}.{(inspectOpened ? $" Inspect Player opened the actual Scene inspector for {player!.Name} ({player.ObjectId})." : request.InspectPlayer ? " Inspect Player was requested but no controllable Player object is present." : string.Empty)} Temporary preview session state was cleared without discarding authored changes. A scene preview alone is not evidence of a packaged build, genuine engine physics or successful diagnostics; runtime execution ({executionVerified}), diagnostics ({request.DiagnosticsVerified}) and packaging ({request.PackagingVerified}) are verified separately and unavailable results are disclosed rather than simulated.",
                     DateTimeOffset.UtcNow);
             }, ct).ConfigureAwait(false);
         }
@@ -5247,10 +5296,10 @@ public sealed class GamesService : IGamesService
         var ext = (extension ?? string.Empty).ToLowerInvariant();
         return ext switch
         {
-            ".scene" or ".tscn" => "Scene",
-            ".cs" or ".shader" or ".gd" => "Script",
+            ".scene" => "Scene",
+            ".cs" or ".shader" => "Script",
             ".png" or ".jpg" or ".jpeg" or ".bmp" or ".svg" or ".webp" => "Texture",
-            ".obj" or ".fbx" or ".glb" or ".gltf" => "Model",
+            ".blend" or ".obj" or ".fbx" or ".glb" or ".gltf" => "Model",
             ".mat" => "Material",
             ".wav" or ".mp3" or ".ogg" or ".flac" => "Audio",
             ".mp4" or ".mov" or ".webm" => "Video",
@@ -5653,26 +5702,24 @@ public sealed class GamesService : IGamesService
                         "Preview requires a scene.");
                 }
 
-                var rawAction = string.IsNullOrWhiteSpace(request.Action) ? "Start" : request.Action.Trim();
-                var normalized = rawAction.ToLowerInvariant();
+                var normalized = request.Action?.Trim().ToLowerInvariant();
                 var action = normalized switch
                 {
                     "start" or "preview" => "Start",
                     "exit" or "exitpreview" => "Exit",
                     "escape" => "Escape",
-                    _ => "Start"
+                    _ => throw V10Guard.Validation("games.preview_action_invalid", "F-DEV",
+                        "Choose Start, Exit or Escape.")
                 };
+                if (project.EditorPreview is { Active: true } active && scene.SceneId != active.SceneId)
+                    throw V10Guard.Conflict("games.preview_scene_mismatch", "F-DEV",
+                        "Return to the scene that owns the preview.");
 
                 if (action == "Start")
                 {
-                    var runtimeAvailability = string.IsNullOrWhiteSpace(request.RuntimeAvailability)
-                        ? "Available"
-                        : request.RuntimeAvailability.Trim();
-                    if (request.SimulateStartFailure ||
-                        string.Equals(runtimeAvailability, "Unavailable", StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(runtimeAvailability, "Failed", StringComparison.OrdinalIgnoreCase))
+                    if (!RuntimeConfirmed(project, scene, request.RuntimeAvailability, request.Confirmation))
                     {
-                        var failure = "The native game-preview runtime failed to start; the editing state, panels and selection were retained.";
+                        var failure = "UE6 did not confirm a preview session. Your panels and selection are unchanged.";
                         project.At = DateTimeOffset.UtcNow;
                         return new GameEditorPreviewView(
                             project.ProjectId,
@@ -5732,7 +5779,7 @@ public sealed class GamesService : IGamesService
                         var player = GetPreviewPlayer(scene);
                         var session = new StoredPreviewSession
                         {
-                            PreviewSessionId = $"preview-{Guid.NewGuid():N}",
+                            PreviewSessionId = request.Confirmation!.SessionId.Trim(),
                             ProjectId = project.ProjectId,
                             SceneId = scene.SceneId,
                             Mode = "ScenePreview",
@@ -6164,7 +6211,8 @@ public sealed class GamesService : IGamesService
         StoredPreviewSession session, bool gameLevelPlay, bool includeAuthoredHud)
     {
         var player = GetPreviewPlayer(scene);
-        var supportsPlayer = player is not null;
+        var available = session.RuntimeAvailability == "Available";
+        var supportsPlayer = available && player is not null;
         var hud = !includeAuthoredHud || session.HudAssetId is null
             ? null
             : project.UiAssets.FirstOrDefault(asset =>
@@ -6181,7 +6229,6 @@ public sealed class GamesService : IGamesService
                 new GameDirectionalButtonView("Right", "arrow-right", "Right", "Move right")
             }
             : [];
-        var available = string.Equals(session.RuntimeAvailability, "Available", StringComparison.OrdinalIgnoreCase);
         var playing = string.Equals(session.State, "Playing", StringComparison.Ordinal);
         var paused = string.Equals(session.State, "Paused", StringComparison.Ordinal);
         var coords = $"X={session.PreviewX:0.##}, Y={session.PreviewY:0.##}";
@@ -6195,7 +6242,7 @@ public sealed class GamesService : IGamesService
             RuntimeAvailability: session.RuntimeAvailability,
             RuntimeAvailable: available,
             ShowsActualRuntimeAvailability: true,
-            GameLevelPlayStartedFromMainScene: gameLevelPlay,
+            GameLevelPlayStartedFromMainScene: available && gameLevelPlay,
             SceneSpecificPreviewIdentifiesChosenScene: !gameLevelPlay,
             project.ProjectId,
             project.Name,
@@ -6205,7 +6252,7 @@ public sealed class GamesService : IGamesService
             session.State,
             Playing: playing,
             Paused: paused,
-            Controls: ["Play/Pause", "Restart", "Stop"],
+            Controls: available ? ["Play/Pause", "Restart", "Stop"] : ["Stop"],
             StartsFromAuthoredState: true,
             IncludesAuthoredHud: includeAuthoredHud && hud is not null,
             AuthoredHudAssetId: hud?.AssetId,
@@ -6234,7 +6281,7 @@ public sealed class GamesService : IGamesService
             KeyboardMovementIgnored: session.KeyboardMovementIgnored,
             TouchMovementStartedFromPaused: session.TouchMovementStartedFromPaused,
             LastMoveDirection: session.LastMoveDirection,
-            $"Preview session {session.PreviewSessionId} is {(gameLevelPlay ? $"game-level play from the configured main scene {scene.Name}" : $"scene-specific preview of {scene.Name}")}, opened as a separate contextual-toolbar action (not a mandatory permanent Games navigation tab) using runtime availability '{session.RuntimeAvailability}'. Project/level identity, state {session.State} (Playing/Paused), Play/Pause, Restart and Stop controls are retained; preview starts from authored state{(includeAuthoredHud && hud is not null ? $" with authored HUD {hud.AssetId}" : " without an authored HUD")} and separates temporary preview changes from saved authoring. {(available ? "The real supported engine/runtime is available" : "The runtime is not available and that limit is exposed")} with current scene {scene.Name} and diagnostics [{string.Join("; ", session.RuntimeDiagnostics)}]. {(supportsPlayer ? $"A short control hint sits beneath the viewport beside directional buttons with arrow icons and accessible labels; arrow keys move Player while Playing, touch buttons can begin movement from paused preview, movement uses authored Speed {player!.Speed} and updates preview position/displayed coordinates {coords}, without writing back to the scene; keyboard movement is ignored while an editable field has focus." : "This scene exposes no supported controllable Player object, so it retains its applicable interaction and does not acquire the example movement controls.")}",
+            $"{scene.Name} · {session.State} · {string.Join(" · ", session.RuntimeDiagnostics)}",
             DateTimeOffset.UtcNow);
     }
 
@@ -6454,12 +6501,11 @@ public sealed class GamesService : IGamesService
             project.MainSceneId,
             scene.SavingState,
             scene.Format,
-            NativeSceneFormat: !scene.LegacyTscn,
-            LegacyTscnAdapter: scene.LegacyTscn,
+            NativeSceneFormat: scene.Format == ".scene",
             scene.Loadable,
             $"{project.ProjectId}/{scene.SceneId}",
             SceneIdentityPreservedAcrossRenameAndReorder: true,
-            $"Scene {scene.Name} uses canonical authored format {scene.Format}; {(scene.LegacyTscn ? "compatible .tscn input is handled through the legacy adapter" : "UE6/legacy engine-native representations remain internal to their adapters and are not canonical authored scenes")}. Stable identity {project.ProjectId}/{scene.SceneId} is retained across rename/reorder; the current main scene is {project.MainSceneId ?? "none"}.",
+            $"{scene.Name} · {scene.Format} · {scene.SavingState}",
             DateTimeOffset.UtcNow);
 
     private static GameProjectView ToProjectView(StoredGameProject project) =>
@@ -6471,12 +6517,10 @@ public sealed class GamesService : IGamesService
             project.SaveState,
             project.SetupState,
             project.Format,
-            IsNativeNineToOneGameFormat: !project.LegacyGodot,
-            ExposesProjectGodotAsCanonicalEntry: false,
+            IsNativeNineToOneGameFormat: IsNativeProject(project),
             project.Pinned,
             IdentityPreserved: true,
             Ue6Donor: true,
-            LegacyGodotAdapterSupported: project.LegacyGodot,
             UpstreamAttributionPreserved: true,
             EngineCompatibilityDisclosed: true,
             DependenciesAndFailuresDisclosedAccurately: true,
@@ -6484,7 +6528,10 @@ public sealed class GamesService : IGamesService
             PlaceholderWorkspace: false,
             project.AddBuildProject,
             project.AddCustomProject,
-            $"Project {project.Name} at {project.Location} is established and validated, with save/setup state '{project.SaveState}'/'{project.SetupState}', format {project.Format} and stable identity {project.ProjectId}. {(project.LegacyGodot ? "Compatible existing Godot project supported through the legacy adapter." : "New Games project uses native .9to1game format.")} {project.UpstreamAttribution} {project.EngineCompatibility} {project.DependencyDisclosure} project.godot is never exposed as the canonical Games entry.",
+            project.UpstreamAttribution,
+            project.EngineCompatibility,
+            project.DependencyDisclosure,
+            $"{project.Name} · {project.Format} · {project.EngineCompatibility} · {project.DependencyDisclosure}",
             project.At);
 
     private static string RouteAssetEditor(string assetKind)
@@ -6515,7 +6562,11 @@ public sealed class GamesService : IGamesService
         return "cube";
     }
 
-    private static StoredGameProject RequireProject(GamesStore state, string projectId, RequestContext ctx)
+    // Keep unsupported data intact. Never reopen it as native project metadata.
+    private static bool IsNativeProject(StoredGameProject project) =>
+        project.Format == ".9to1game" && project.Scenes.All(scene => scene.Format == ".scene");
+
+    private StoredGameProject RequireProject(GamesStore state, string projectId, RequestContext ctx)
     {
         var id = projectId?.Trim() ?? string.Empty;
         if (!state.Projects.TryGetValue(id, out var project) ||
@@ -6523,6 +6574,19 @@ public sealed class GamesService : IGamesService
         {
             throw V10Guard.NotFound("games.project_not_found", "F-DEV",
                 "The Games project is not available.");
+        }
+
+        if (!IsNativeProject(project))
+            throw V10Guard.Unsupported("games.project_format", "F-DEV",
+                "Open a native .9to1game project with .scene files. The original project has been preserved.");
+
+        // Stored authoring data survives a host restart. A live runtime session does not.
+        if (project.RuntimeInstance != _runtimeInstance)
+        {
+            project.ActiveRuntimeLevelId = null;
+            project.Preview = null;
+            project.EditorPreview = null;
+            project.RuntimeInstance = _runtimeInstance;
         }
 
         return project;
@@ -6552,7 +6616,6 @@ public sealed class GamesService : IGamesService
         public string SaveState { get; set; } = "Saved";
         public string SetupState { get; set; } = "Ready";
         public string Format { get; set; } = ".9to1game";
-        public bool LegacyGodot { get; set; }
         public string UpstreamAttribution { get; set; } = string.Empty;
         public string EngineCompatibility { get; set; } = string.Empty;
         public string DependencyDisclosure { get; set; } = string.Empty;
@@ -6561,6 +6624,7 @@ public sealed class GamesService : IGamesService
         public bool AddCustomProject { get; set; }
         public List<StoredGameScene> Scenes { get; set; } = [];
         public string? MainSceneId { get; set; }
+        public Guid RuntimeInstance { get; set; }
         public string? ActiveRuntimeLevelId { get; set; }
         public List<StoredGameAsset> Assets { get; set; } = [];
         public List<string> PinnedAssetIds { get; set; } = [];
@@ -6589,7 +6653,6 @@ public sealed class GamesService : IGamesService
         public string Name { get; set; } = string.Empty;
         public string Dimension { get; set; } = "3D";
         public string Format { get; set; } = ".scene";
-        public bool LegacyTscn { get; set; }
         public bool Loadable { get; set; } = true;
         public string SavingState { get; set; } = "Saved";
         public string LightingStyle { get; set; } = "In World";
@@ -6663,7 +6726,7 @@ public sealed class GamesService : IGamesService
         public string State { get; set; } = "Playing";
         public double PreviewX { get; set; }
         public double PreviewY { get; set; }
-        public string RuntimeAvailability { get; set; } = "Available";
+        public string RuntimeAvailability { get; set; } = "Unavailable";
         public List<string> RuntimeDiagnostics { get; set; } = [];
         public string? HudAssetId { get; set; }
         public DateTimeOffset StartedAt { get; set; }

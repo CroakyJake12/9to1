@@ -329,7 +329,7 @@ def validate_swarm_dispatch(state, request, payload):
 
 GIT_OBJECT = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 GIT_TEXT_SUFFIXES = frozenset({
-    ".md", ".txt", ".py", ".cs", ".gd", ".gdshader", ".tscn", ".tres",
+    ".md", ".txt", ".py", ".cs", ".scene", ".9to1game", ".verse", ".usf",
     ".js", ".ts", ".jsx", ".tsx", ".css", ".html", ".xaml", ".axaml",
     ".c", ".h", ".cpp", ".hpp", ".rs", ".go", ".java", ".sql",
     ".rst", ".sh", ".ps1", ".csproj", ".sln",
@@ -549,4 +549,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

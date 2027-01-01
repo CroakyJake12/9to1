@@ -174,7 +174,7 @@ def product_path(value):
                 (".test.py", ".test.js", ".test.ts", ".spec.js", ".spec.ts", "tests.cs", "test.cs", "_test.py"))
             and PurePosixPath(name).suffix in
             {".py", ".cs", ".axaml", ".xaml", ".js", ".jsx", ".ts", ".tsx", ".c", ".cpp",
-             ".cc", ".h", ".hpp", ".rs", ".go", ".sh", ".gd", ".cui"})
+             ".cc", ".h", ".hpp", ".rs", ".go", ".sh", ".verse", ".ush", ".usf", ".cui"})
 
 
 def validate_facts(criterion, facts, identity):

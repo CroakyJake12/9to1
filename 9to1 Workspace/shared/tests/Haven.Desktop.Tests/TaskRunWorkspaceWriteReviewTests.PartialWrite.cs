@@ -14,23 +14,23 @@ public sealed partial class TaskRunWorkspaceWriteReviewTests
     {
         var token = TestContext.Current.CancellationToken;
         await using var rig = await Rig.CreateAsync(token);
-        const string firstAfter = "extends Node2D\nconst EDIT_TARGET = \"first committed\"\n";
-        const string secondBefore = "extends Node2D\nconst SECOND = \"original\"\n";
-        const string secondAfter = "extends Node2D\nconst SECOND = \"reviewed replacement\"\n";
-        const string externalWinner = "extends Node2D\nconst SECOND = \"external winner\"\n";
-        var secondPath = Path.Combine(rig.Project, "secondary.gd");
+        const string firstAfter = "// Workspace source\nconst string EDIT_TARGET = \"first committed\";\n";
+        const string secondBefore = "// Workspace source\nconst string SECOND = \"original\";\n";
+        const string secondAfter = "// Workspace source\nconst string SECOND = \"reviewed replacement\";\n";
+        const string externalWinner = "// Workspace source\nconst string SECOND = \"external winner\";\n";
+        var secondPath = Path.Combine(rig.Project, "secondary.cs");
         await File.WriteAllTextAsync(secondPath, secondBefore, new UTF8Encoding(false), token);
         var call = new OllamaToolCall("apply_change_set", new Dictionary<string, JsonElement>
         {
             ["changes_json"] = JsonSerializer.SerializeToElement(JsonSerializer.Serialize(new[]
             {
-                new { path = "main.gd", content = firstAfter, expectedSha256 = WorkspaceToolOriginalDigest.Text(Rig.OriginalSource) },
-                new { path = "secondary.gd", content = secondAfter, expectedSha256 = WorkspaceToolOriginalDigest.Text(secondBefore) }
+                new { path = "main.cs", content = firstAfter, expectedSha256 = WorkspaceToolOriginalDigest.Text(Rig.OriginalSource) },
+                new { path = "secondary.cs", content = secondAfter, expectedSha256 = WorkspaceToolOriginalDigest.Text(secondBefore) }
             }))
         });
         var run = await rig.StartAsync(call, token);
         var review = await run.ReviewAsync(token);
-        Assert.Equal(new[] { "main.gd", "secondary.gd" }, review.Files.Select(file => file.RelativePath));
+        Assert.Equal(new[] { "main.cs", "secondary.cs" }, review.Files.Select(file => file.RelativePath));
         Assert.All(review.Files, file => Assert.True(file.Existed));
         Assert.Equal(Rig.OriginalSource, await File.ReadAllTextAsync(rig.SourcePath, token));
         Assert.Equal(secondBefore, await File.ReadAllTextAsync(secondPath, token));
@@ -53,7 +53,7 @@ public sealed partial class TaskRunWorkspaceWriteReviewTests
         Assert.True(run.Execution.IsFaulted);
         Assert.Equal(Encoding.UTF8.GetBytes(firstAfter), await File.ReadAllBytesAsync(rig.SourcePath, token));
         Assert.Equal(Encoding.UTF8.GetBytes(externalWinner), await File.ReadAllBytesAsync(secondPath, token));
-        Assert.Equal(new[] { "main.gd", "secondary.gd" }, Directory.GetFiles(rig.Project)
+        Assert.Equal(new[] { "main.cs", "secondary.cs" }, Directory.GetFiles(rig.Project)
             .Select(Path.GetFileName).OrderBy(name => name, StringComparer.Ordinal));
 
         // Inspect the SAME runtime result and source-issued physical observation retained
