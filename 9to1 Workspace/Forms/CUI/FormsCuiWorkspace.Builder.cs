@@ -48,8 +48,8 @@ public sealed partial class FormsCuiWorkspace
     private bool _assessmentDirty;
     private FormField[] OrderedFields => _project is null ? [] : _project.Pages
         .SelectMany(page => page.Children).Where(child => child.Kind == FormChildKind.Field)
-        .Join(_project.Fields, child => child.ID, field => field.FieldID, (_, field) => field).ToArray();
-    private int Number => Array.FindIndex(OrderedFields, field => field.FieldID == _fieldID) + 1;
+        .Join(_project.Fields, child => child.ID, item => item.FieldID, (_, item) => item).ToArray();
+    private int Number => Array.FindIndex(OrderedFields, item => item.FieldID == _fieldID) + 1;
     private bool ChoiceKey => Field?.Kind is FormFieldKind.SingleChoice or FormFieldKind.Dropdown;
     private bool NumberKey => Field?.Kind is FormFieldKind.Number or FormFieldKind.Decimal or FormFieldKind.Currency or FormFieldKind.Rating;
     private bool TextKey => Field?.Kind is FormFieldKind.ShortText or FormFieldKind.LongText;

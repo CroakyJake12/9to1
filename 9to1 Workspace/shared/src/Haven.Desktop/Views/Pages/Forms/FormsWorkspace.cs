@@ -16,7 +16,7 @@ internal sealed class FormsWorkspace : CuiContainerControl, ILocalWorkspaceConte
 {
     private readonly LocalFormLibrary _library;
     private readonly WorkspaceAction _run;
-    private readonly CuiThemePreferenceContext _theme;
+    private readonly CuiThemePreferenceContext? _theme;
     private readonly Func<FormField, CancellationToken, Task<FormBindingSelection?>>? _pick;
     private readonly CuiControlLoader _loader = new();
     private readonly CuiViewModel _view = new();
@@ -25,7 +25,7 @@ internal sealed class FormsWorkspace : CuiContainerControl, ILocalWorkspaceConte
     private FormHostSession? _session;
     private bool _active, _busy, _disposed;
 
-    internal FormsWorkspace(LocalFormLibrary library, WorkspaceAction run, CuiThemePreferenceContext theme,
+    internal FormsWorkspace(LocalFormLibrary library, WorkspaceAction run, CuiThemePreferenceContext? theme,
         Func<FormField, CancellationToken, Task<FormBindingSelection?>>? pick = null) : base("Overlay")
     {
         _library = library;
@@ -35,7 +35,7 @@ internal sealed class FormsWorkspace : CuiContainerControl, ILocalWorkspaceConte
         _view.Set("status", "Checking this device’s Forms library…");
         _view.Set("ready", false);
         _loader.SetSurface("Forms");
-        _loader.SetThemePreferenceContext(theme);
+        if (theme is not null) _loader.SetThemePreferenceContext(theme);
         _loader.SetBindingContext(_view);
         _loader.SetActionDispatcher(this);
         _setup = _loader.LoadMarkup("""

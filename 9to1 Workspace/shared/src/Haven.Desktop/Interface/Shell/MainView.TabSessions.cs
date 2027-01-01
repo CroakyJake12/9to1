@@ -390,6 +390,15 @@ public sealed partial class MainView
         }
     }
 
+    private static bool CanCloseLocalWorkspace(WorkspaceTabViewModel tab)
+    {
+#if !ANDROID
+        return tab.CaptureOriginalPageCohort().OfType<LocalWorkspaceContent>().All(page => page.CanPrepareOriginalBrowseClose());
+#else
+        return true;
+#endif
+    }
+
     private async Task<bool> TryCloseTabAsync(WorkspaceTabViewModel? tab)
     {
         var closed = await _originalShellWork.RunAsync(async original =>
@@ -399,6 +408,12 @@ public sealed partial class MainView
         if (tab.CaptureOriginalPageCohort().OfType<NewChatPage>().Any(page => page.SavedOrganisationPending))
         {
             _notifications.Show("Chat action in progress", "Wait for the saved chat action to finish before closing this tab.", ToastKind.Warning, TimeSpan.FromSeconds(5));
+            return false;
+        }
+        if (!CanCloseLocalWorkspace(tab))
+        {
+            _notifications.Show("Workspace still in use", "Finish your current edit or review before closing this tab.",
+                ToastKind.Warning, TimeSpan.FromSeconds(5));
             return false;
         }
         var documentPreflight = CaptureOriginalDocumentTabClosePreflight(tab);
@@ -417,13 +432,13 @@ public sealed partial class MainView
             original.DemandPublication();
             if (!OpenTabs.Contains(tab) || !tab.IsCloseable || tab.IsPinned || tab.IsProtected ||
                 tab.CaptureOriginalPageCohort().OfType<NewChatPage>().Any(page => page.SavedOrganisationPending) ||
-                (documentPreflight.HasDocuments && !documentPreflight.IsCurrentAndPrepared)) return false;
+                !CanCloseLocalWorkspace(tab) || (documentPreflight.HasDocuments && !documentPreflight.IsCurrentAndPrepared)) return false;
             if (ReferenceEquals(_secondaryTab, tab)) RemoveSplitView();
             // Detachment callbacks can begin accepted work or change a retained draft.
             // Revalidate after that real callback, before the permanent tab seal.
             original.DemandPublication();
             if (tab.CaptureOriginalPageCohort().OfType<NewChatPage>().Any(page => page.SavedOrganisationPending) ||
-                (documentPreflight.HasDocuments && !documentPreflight.IsCurrentAndPrepared)) return false;
+                !CanCloseLocalWorkspace(tab) || (documentPreflight.HasDocuments && !documentPreflight.IsCurrentAndPrepared)) return false;
             actualClose = tab.CloseAndDrainAsync(); // SAME owner seals and publishes its actual full close.
             return true;
         });

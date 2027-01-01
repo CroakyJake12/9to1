@@ -13,13 +13,13 @@ namespace Haven.Desktop.Views.Pages.Forms;
 public sealed class FormsPage : CuiContainerControl
 {
     private readonly FormHostSession _session;
-    private readonly CuiThemePreferenceContext _theme;
+    private readonly CuiThemePreferenceContext? _theme;
     private readonly CuiControlLoader _builderLoader = new();
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Control _builder;
     private bool _disposed;
 
-    public FormsPage(FormHostSession session, CuiThemePreferenceContext theme, Func<Guid?> selectedForm,
+    public FormsPage(FormHostSession session, CuiThemePreferenceContext? theme, Func<Guid?> selectedForm,
         Func<string, bool> available, Func<FormField, CancellationToken, Task<FormBindingSelection?>>? pickBinding = null,
         IFormDataReferenceLookupSource? lookup = null,
         Func<string, ReadOnlyMemory<byte>, CancellationToken, Task<bool>>? saveCsv = null) : base("Overlay")
@@ -28,7 +28,7 @@ public sealed class FormsPage : CuiContainerControl
         _theme = theme;
         Workspace = new FormsCuiWorkspace(session.Publications, session.Authoring, selectedForm, available,
             ShowPreviewAsync, session.Responses, ShowResponseAsync, lookup) { PickBinding = pickBinding, SaveCsv = saveCsv };
-        _builderLoader.SetThemePreferenceContext(theme);
+        if (theme is not null) _builderLoader.SetThemePreferenceContext(theme);
         _builder = Workspace.Mount(_builderLoader);
         AddChild(_builder);
     }
@@ -57,7 +57,7 @@ public sealed class FormsPage : CuiContainerControl
         var registry = new CuiControlRegistry();
         register(registry);
         using var loader = new CuiControlLoader(registry);
-        loader.SetThemePreferenceContext(_theme);
+        if (_theme is not null) loader.SetThemePreferenceContext(_theme);
         loader.SetBindingContext(bindings);
         loader.SetActionDispatcher(actions);
         var body = loader.Load(document) ?? throw new InvalidDataException("The form could not be displayed.");
@@ -66,7 +66,7 @@ public sealed class FormsPage : CuiContainerControl
         panel.SetScrolling(false, true);
         panel.SetCellGap(12);
         using var navigation = new CuiControlLoader();
-        navigation.SetThemePreferenceContext(_theme);
+        if (_theme is not null) navigation.SetThemePreferenceContext(_theme);
         if (navigation.LoadMarkup("""<Cui><Button Content="Back to builder" /></Cui>""").Root is not Button back)
             throw new InvalidDataException("The builder cannot be displayed.");
         var backLabel = response?.ReturnToAttempts == true ? "Back to responses" : "Back to builder";

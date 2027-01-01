@@ -595,6 +595,10 @@ public sealed partial class App
                 NativeAppContentRegistry.NativeAppContentRegistrations.Build(files, spaces, stacks.Alongside(build), boards, canvas, present, write, mesh, games)
                     .Append(DataBrowseAppContentFactory.Registration(data))
                     .Append(AutomationsBrowseAppContentFactory.Registration(automations))
+                    .Append(ModelWorkspaceAppContentFactory.Local(_services, _home, _appLifetime, _windowLifetime,
+                        "forms", "Forms", HavenAppRouteKind.Forms, (actor, run) =>
+                            new Views.Pages.Forms.FormsWorkspace(new LocalFormLibrary(_services, _home, actor),
+                                run, actualTheme.Context)))
                     .Append(ModelWorkspaceAppContentFactory.Planner(_services, _home, _appLifetime, _windowLifetime,
                         (actor, run, taskId) =>
                             new Views.Pages.Plan.PlannerWorkspace(_services.GetRequiredService<IPlannerRepository>(),
