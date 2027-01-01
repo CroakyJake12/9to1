@@ -1,0 +1,19 @@
+<Solution>
+  <Project Path="../../../9to1 Workspace/shared/tests/Haven.Desktop.Tests/Haven.Desktop.Tests.csproj">
+    <Platform Project="x64" />
+  </Project>
+  <Project Path="../../../9to1 Workspace/shared/tests/Haven.Infrastructure.Tests/Haven.Infrastructure.Tests.csproj">
+    <Platform Project="x64" />
+  </Project>
+  <Project Path="../../../9to1 Workspace/shared/tests/Haven.Application.Tests/Haven.Application.Tests.csproj" />
+  <Project Path="../../../9to1 Workspace/shared/tests/Haven.Core.Tests/Haven.Core.Tests.csproj" />
+  <Project Path="../../../9to1 Workspace/shared/src/NineToOne.V10/Host/NineToOne.V10.Host.csproj" />
+  <Project Path="../../../9to1 Workspace/Data/App/HavenOS.Data.App.csproj" />
+  <Project Path="../../../9to1 Workspace/Files/NativeUI.Tests/HavenOS.Files.NativeUI.Tests.csproj" />
+  <Project Path="../../../9to1 Workspace/Files/CUI.Tests/HavenOS.Files.CUI.Tests.csproj" />
+  <Project Path="../../../9to1 Workspace/Home/Tests/HavenOS.Home.Tests.csproj" />
+  <Project Path="../../../9to1 Workspace/Home/ThemeIntegration.Tests/HavenOS.Home.ThemeIntegration.Tests.csproj" />
+  <Project Path="../../../9to1 Workspace/Accounts/Tests/Accounts.Specs.csproj" />
+  <Project Path="../../../9to1 Workspace/Accounts/Remote/Tests/NineToOne.Accounts.Remote.Specs.csproj" />
+  <Project Path="../../../apps/Web/Files/Tests/FilesBrowser.Tests.csproj" />
+</Solution>

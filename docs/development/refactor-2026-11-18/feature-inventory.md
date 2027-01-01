@@ -6,6 +6,10 @@ The original 18 November handoff identified this register as HANDOFF-007. Record
 **Conforming** · **Adaptation** (keep behaviour, change presentation/placement) · **Conflict** (cite the specific requirement being violated) · **Additional compatible feature** (preserve) · **Incomplete** (specified, not implemented).
 Evidence levels: `code` (source inspected) · `test` (focused check passes) · `native` (running dev copy observed) · `not observed`.
 
+## Phase B on Linux · 1 January 2027
+
+**Adaptation · code and headless tests.** The [Phase B handoff](../v10.1/phase-b-headless-20261231.md) records the base, commits, V8 sections and routes for Play, Planner, Data, Files, Settings, Maps, Voice, Train, Games, Sculpt and Account. It includes the 9UI and Canvas integration points and the unsigned Debian package checks. Desktop interaction, external services, engines and GPU acceptance remain open.
+
 ## Chat model participants and preview boundaries · 31 December 2026
 
 **Adaptation.** See the [route register](../v10.1/9UI-ROUTES-20261231.md) for the full static replacement list, including compatibility hosts. The 30 December review and live owner decisions apply. The withdrawn visual reference is excluded. These entries record development observations. Use the guarded publish and installed launch evidence for release acceptance.
