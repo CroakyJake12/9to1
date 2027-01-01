@@ -12,7 +12,7 @@ using Haven.UI;
 using Xunit;
 using HavenButton = Haven.UI.Components.Button;
 using HavenContainer = Haven.UI.Components.Container;
-using HavenPopup = Haven.UI.Components.PopupMenu;
+using Avalonia.VisualTree;
 using HavenText = Haven.UI.Components.Text;
 
 namespace Haven.Desktop.Tests;
@@ -142,7 +142,14 @@ public sealed partial class ChatCloudPermissionCallerTests
             // Keep the exact issued dialog and click its real native confirmation surface.
             AssertBranchReviewDescription(page, source, history);
             await CaptureBranchReviewAsync(scope.Window, "spaces-branch-review-stale-" + change, token);
-            await ClickBranchReviewAsync(page, scope.Window, BranchReviewButton(page, "Create branch"), token);
+            var confirm = ClickBranchReviewAsync(page, scope.Window, BranchReviewButton(page, "Create branch"), token);
+            if (change == "stored_scope")
+            {
+                var denied = await Assert.ThrowsAsync<UnauthorizedAccessException>(() => confirm);
+                Assert.Equal("The admitted persisted conversation scope changed.", denied.Message);
+                await SettleBranchReviewAsync(scope.Window, token);
+            }
+            else await confirm;
 
             Assert.Equal(source.Id, page.ConversationId);
             Assert.Single(await database.Conversations.GetRecentAsync(source.Mode, 20, token));
@@ -152,6 +159,20 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Equal(BranchReviewDraft, page.ComposerInput.Text);
             Assert.Equal(BranchReviewDraft, (await database.Production.GetDraftAsync(source.Id, sourceBranch.Id, token))!.Content);
             Assert.Empty(wire); Assert.Empty(client.CompactionRequests); Assert.Equal(0, rig.ToolOwner.Preparations);
+            if (change is "page_scope" or "stored_scope")
+            {
+                // The closing draft writer checks the same persisted owner.
+                // Changing the scope must reject its write without losing the source draft.
+                var close = page.CloseAndDrainAsync();
+                var refusal = await Record.ExceptionAsync(() => close.WaitAsync(TimeSpan.FromSeconds(15), token));
+                Assert.NotNull(refusal);
+                Assert.True(close.IsFaulted);
+                Assert.All(close.Exception!.Flatten().InnerExceptions, cause =>
+                    Assert.Equal("The admitted persisted conversation scope changed.",
+                        Assert.IsType<UnauthorizedAccessException>(cause).Message));
+                scope.ObservedCloseFailure = refusal;
+                Assert.Equal(BranchReviewDraft, (await database.Production.GetDraftAsync(source.Id, sourceBranch.Id, token))!.Content);
+            }
         }
         catch (Exception error) { scope.TestFailure = error; throw; }
     }
@@ -236,21 +257,33 @@ public sealed partial class ChatCloudPermissionCallerTests
         ChatMessage through, CancellationToken token)
     {
         var scene = MessageActionScene(page);
-        var row = scene.Messages.GetItem(through.Id.ToString("N"));
-        await ClickBranchReviewAsync(page, window, row.GetComponent<HavenButton>("MessageMenu"), token);
-        await ClickBranchReviewAsync(page, window, BranchReviewMenuButton(page, "Branch"), token);
-        await ClickBranchReviewAsync(page, window, BranchReviewMenuButton(page, "Branch in new chat"), token);
+        await SettleBranchReviewAsync(window, token);
+        var row = TranscriptControls.Message(scene, through.Id);
+        var branch = TranscriptControls.Action(row, "branch");
+        await ClickChoiceAsync(branch);
+        var newChat = Assert.Single(window.GetVisualDescendants().OfType<Button>(),
+            button => Equals(button.Content, "Branch in new chat"));
+        await ClickChoiceAsync(newChat);
         Assert.NotNull(BranchReviewButton(page, "Create branch"));
-    }
 
-    private static HavenButton BranchReviewMenuButton(NewChatPage page, string label)
-    {
-        var popup = Assert.Single(page.Scene.Root!.Children.OfType<HavenPopup>());
-        return Assert.Single(popup.Card.DescendantsAndSelf().OfType<HavenButton>(), button => button.Content == label);
+        async Task ClickChoiceAsync(Button button)
+        {
+            button.BringIntoView();
+            await SettleBranchReviewAsync(window, token);
+            Assert.True(button.IsEffectivelyEnabled && button.IsEffectivelyVisible);
+            var point = TranscriptControls.Bounds(button, window).Center;
+            Assert.True(new Rect(window.ClientSize).Contains(point));
+            window.MouseMove(point);
+            window.MouseDown(point, MouseButton.Left);
+            window.MouseUp(point, MouseButton.Left);
+            await SettleBranchReviewAsync(window, token);
+            await page.JoinAdmittedOriginalWorkAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+        }
     }
 
     private static HavenContainer BranchReviewCard(NewChatPage page) =>
-        Assert.Single(page.Scene.Root!.DescendantsAndSelf().OfType<HavenContainer>(), item => item.Name == "ChatModalCard");
+        Assert.Single(TranscriptControls.Modal(Assert.IsType<Window>(TopLevel.GetTopLevel(page))).DescendantsAndSelf()
+            .OfType<HavenContainer>(), item => item.Name == "ChatModalCard");
 
     private static HavenButton BranchReviewButton(NewChatPage page, string label) =>
         Assert.Single(BranchReviewCard(page).DescendantsAndSelf().OfType<HavenButton>(), button => button.Content == label);
@@ -271,12 +304,13 @@ public sealed partial class ChatCloudPermissionCallerTests
     private static async Task ClickBranchReviewAsync(NewChatPage page, Window window, HavenElement element, CancellationToken token)
     {
         await SettleBranchReviewAsync(window, token);
+        var host = TranscriptControls.ModalHost(window);
         var bounds = element.Bounds;
         Assert.True(bounds.Width > 0 && bounds.Height > 0);
-        Assert.True(bounds.X >= 0 && bounds.Y >= 0 && bounds.Right <= page.Scene.Bounds.Width + .5 && bounds.Bottom <= page.Scene.Bounds.Height + .5);
+        Assert.True(bounds.X >= 0 && bounds.Y >= 0 && bounds.Right <= host.Bounds.Width + .5 && bounds.Bottom <= host.Bounds.Height + .5);
         var point = new HavenPoint(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2);
-        Assert.Same(element, new HavenInputRouter(page.Scene.Root!).HitTest(point));
-        var native = page.Scene.TranslatePoint(new Point(point.X, point.Y), window);
+        Assert.Same(element, new HavenInputRouter(host.Root!).HitTest(point));
+        var native = host.TranslatePoint(new Point(point.X, point.Y), window);
         Assert.NotNull(native);
         window.MouseMove(native.Value);
         window.MouseDown(native.Value, MouseButton.Left);

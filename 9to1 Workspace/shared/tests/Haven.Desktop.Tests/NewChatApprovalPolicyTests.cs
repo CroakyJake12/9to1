@@ -42,16 +42,18 @@ public sealed partial class ChatCloudPermissionCallerTests
             var owner = scope.Composer.Source.ConversationActions!;
             Assert.True(owner.Current!.SupportsApprovalPolicy);
             Assert.Equal(original.Id, owner.Current.ApprovalPolicy!.ConversationId);
-            Assert.Equal(ConversationApprovalLevel.AskForApproval, owner.Current.ApprovalPolicy.Level);
-            OptionsChatControl<Button>(panel, "approval-ApproveForMe").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(ConversationApprovalLevel.AlwaysAsk, owner.Current.ApprovalPolicy.Level);
+            ChatComposerOptionsAtlasTests.ApprovalChoice(panel, ConversationApprovalLevel.AllowBasicCommands).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await scope.Composer.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(15), token);
             await page.JoinAdmittedOriginalWorkAsync().WaitAsync(TimeSpan.FromSeconds(15), token);
             scope.Window.UpdateLayout(); Dispatcher.UIThread.RunJobs();
             Assert.Null(scope.Composer.OptionsPopup);
-            Assert.Equal(ConversationApprovalLevel.ApproveForMe, (await approval.Owner.ReadAsync(original, token)).Level);
+            Assert.Equal(ConversationApprovalLevel.AllowBasicCommands, (await approval.Owner.ReadAsync(original, token)).Level);
             Assert.Equal(originalMode, page.EffectiveChatActionMode);
             Assert.Equal("Keep the exact native draft.", page.ComposerInput.Text);
-            Assert.Null(await database.Conversations.GetAsync(original.Id, token));
+            var saved = Assert.IsType<Haven.Core.Conversation>(await database.Conversations.GetAsync(original.Id, token));
+            Assert.Equal(original.Id, saved.Id);
+            Assert.False(saved.IsTemporary);
             Assert.Empty(await database.Conversations.GetMessagesAsync(original.Id, token));
 
             var (other, history) = CompactionTestDatabase.History(temporary: false, count: 0);
@@ -59,12 +61,12 @@ public sealed partial class ChatCloudPermissionCallerTests
             await page.LoadConversationAsync(other);
             await page.JoinAdmittedOriginalWorkAsync().WaitAsync(TimeSpan.FromSeconds(15), token);
             Assert.Equal(other.Id, owner.Current!.ApprovalPolicy!.ConversationId);
-            Assert.Equal(ConversationApprovalLevel.AskForApproval, owner.Current.ApprovalPolicy.Level);
+            Assert.Equal(ConversationApprovalLevel.AlwaysAsk, owner.Current.ApprovalPolicy.Level);
             await page.LoadConversationAsync(original);
             await page.JoinAdmittedOriginalWorkAsync().WaitAsync(TimeSpan.FromSeconds(15), token);
             Assert.Equal(original.Id, owner.Current!.ApprovalPolicy!.ConversationId);
-            Assert.Equal(ConversationApprovalLevel.ApproveForMe, owner.Current.ApprovalPolicy.Level);
-            Assert.Equal(ConversationApprovalLevel.ApproveForMe,
+            Assert.Equal(ConversationApprovalLevel.AllowBasicCommands, owner.Current.ApprovalPolicy.Level);
+            Assert.Equal(ConversationApprovalLevel.AllowBasicCommands,
                 (await new SqliteConversationApprovalPolicyStore(database.Database).ReadAsync(original.Id, token)).Level);
             Assert.Empty(approval.Rows.Items);
         }

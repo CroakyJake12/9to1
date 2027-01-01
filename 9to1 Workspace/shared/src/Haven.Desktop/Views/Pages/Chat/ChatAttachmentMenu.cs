@@ -233,7 +233,10 @@ internal sealed class ChatAttachmentMenu(ChatComposerCuiView composer, CuiThemeP
                 _headings.Add("");
             }
         }
-        if (query.Length != 0 && _selected < 0) _selected = _rows.FindIndex(row => row != null);
+        // Typing may highlight the best match. A background refresh must not
+        // transfer an earlier selection to a replacement with the same label.
+        // The user can select again with the arrow keys or by editing the query.
+        if (reset && query.Length != 0 && _selected < 0) _selected = _rows.FindIndex(row => row != null);
         if (reset && _viewport != null) _viewport.Offset = default;
         Render();
     }

@@ -65,7 +65,8 @@ public class ConversationTranscriptView : ContentControl, IDisposable
             return container;
         });
         _host = new CuiSceneHost(registry);
-        if (embedded) SizeChanged += OnEmbeddedSizeChanged;
+        _embedded = embedded;
+        SizeChanged += OnTranscriptSizeChanged;
         Content = _host;
         HorizontalAlignment = HorizontalAlignment.Stretch;
         VerticalAlignment = VerticalAlignment.Stretch;
@@ -124,26 +125,39 @@ public class ConversationTranscriptView : ContentControl, IDisposable
         if (!_closing) _bindings.SetDiagnostics(enabled);
     }
 
+    private readonly bool _embedded;
+    private double _preferredColumn = ChatTranscriptBindings.DefaultContentMaxWidth;
+    private bool _sizePending;
+
     public void SetContentMaxWidth(double maxWidth)
     {
-        if (_closing) return;
-        _bindings.SetContentMaxWidth(maxWidth);
+        if (_closing || !(maxWidth > 0)) return;
+        _preferredColumn = maxWidth;
+        FitReadingColumn();
     }
 
-    // An embedded host already constrains the reading column. Measure this
-    // column after layout, so an old default width cannot cap its wider setting.
-    private bool _embeddedSizePending;
-    private void OnEmbeddedSizeChanged(object? sender, SizeChangedEventArgs args)
+    private void FitReadingColumn()
     {
-        if (_closing || _embeddedSizePending) return;
-        _embeddedSizePending = true;
+        var width = CuiInterfaceScale.LogicalWidth(Bounds.Width, InterfaceScale);
+        if (width <= 0 || !double.IsFinite(width))
+        {
+            _bindings.SetContentMaxWidth(_preferredColumn);
+            return;
+        }
+        // Measure the user bubble against the actual conversation column. Keep
+        // the configured ceiling so that a wider window can restore it later.
+        _bindings.SetContentMaxWidth(_embedded ? width : Math.Min(width, _preferredColumn));
+        if (_embedded) SetCompactActions(width < 640);
+    }
+
+    private void OnTranscriptSizeChanged(object? sender, SizeChangedEventArgs args)
+    {
+        if (_closing || _sizePending) return;
+        _sizePending = true;
         Dispatcher.UIThread.Post(() =>
         {
-            _embeddedSizePending = false;
-            if (_closing || Bounds.Width <= 0 || !double.IsFinite(Bounds.Width)) return;
-            var width = CuiInterfaceScale.LogicalWidth(Bounds.Width, InterfaceScale);
-            SetContentMaxWidth(width);
-            SetCompactActions(width < 640);
+            _sizePending = false;
+            if (!_closing) FitReadingColumn();
         }, DispatcherPriority.Loaded);
     }
 
@@ -173,7 +187,7 @@ public class ConversationTranscriptView : ContentControl, IDisposable
         {
             if (_close is not null) return _close;
             _closing = true;
-            SizeChanged -= OnEmbeddedSizeChanged;
+            SizeChanged -= OnTranscriptSizeChanged;
             _bindings.Retire();
             if (_scroll is not null) _scroll.ScrollChanged -= OnScrollChanged;
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

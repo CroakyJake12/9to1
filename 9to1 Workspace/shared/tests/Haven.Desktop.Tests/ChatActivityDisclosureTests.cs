@@ -18,7 +18,8 @@ using Haven.Desktop.Views.Pages.Chat;
 using Haven.UI;
 using Haven.UI.Components;
 using HavenOS.Home.Core;
-using HavenButton = Haven.UI.Components.Button;
+using Transcript = Haven.Desktop.Tests.TranscriptControls;
+using Avalonia.VisualTree;
 using HavenContainer = Haven.UI.Components.Container;
 using HavenText = Haven.UI.Components.Text;
 
@@ -37,28 +38,29 @@ public sealed class ChatActivityDisclosureTests
             var activity = Activity("Read source", "The selected source was read.");
             var reply = Reply([activity]);
             rig.Scene.SyncMessages([reply]);
-            var message = Message(rig.Scene, reply.Id);
-            var tool = Tool(rig.Scene, activity.Id);
-            var body = message.GetComponent<Markdown>("Body");
             var generated = new HavenContainer { Name = "ActualOwnedGeneratedView" };
             generated.Add(new HavenText { Content = "Retained generated view" });
             rig.Scene.SetGeneratedContent(reply.Id, [generated]);
+            await PumpAsync(rig.Window);
+            var message = Transcript.Message(rig.Scene, reply.Id);
+            var body = Transcript.Body(message);
             var semanticActions = 0;
             rig.Scene.MessageActionRequested += (_, _) => semanticActions++;
             rig.Scene.SendRequested += (_, _) => semanticActions++;
             rig.Scene.StopRequested += (_, _) => semanticActions++;
-            Assert.Equal(HavenVisibility.Collapsed, tool.GetValue(HavenProperties.Visibility));
-            Assert.Equal("1 tool result", message.GetComponent<HavenText>("ActivityOutcome").Content);
-
-            Press(message.GetComponent<HavenButton>("ActivityToggle"));
+            Assert.Empty(Transcript.Tools(message));
+            Assert.Contains("1 tool call", Transcript.Summary(message));
+            Transcript.Press(Transcript.History(message));
             await PumpAsync(rig.Window);
-            Assert.Equal(HavenVisibility.Visible, tool.GetValue(HavenProperties.Visibility));
-            Assert.Same(message, Message(rig.Scene, reply.Id));
-            Assert.Same(body, message.GetComponent<Markdown>("Body"));
-            Assert.Same(generated, Assert.Single(message.GetComponent<HavenContainer>("GeneratedContent").Children));
-            Assert.Same(tool, Tool(rig.Scene, activity.Id));
-            Press(message.GetComponent<HavenButton>("ActivityToggle"));
-            Assert.Equal(HavenVisibility.Collapsed, tool.GetValue(HavenProperties.Visibility));
+            var tool = Transcript.Tool(message, activity.Title);
+            Assert.Contains("Completed", Transcript.Text(tool));
+            Assert.Contains(activity.Detail, Transcript.Text(tool));
+            Assert.Same(message, Transcript.Message(rig.Scene, reply.Id));
+            Assert.Same(body, Transcript.Body(message));
+            Assert.Same(generated, Assert.Single(Transcript.Generated(message).Children));
+            Transcript.Press(Transcript.History(message));
+            await PumpAsync(rig.Window);
+            Assert.Empty(Transcript.Tools(message));
             Assert.Equal(0, semanticActions);
         });
 
@@ -70,23 +72,24 @@ public sealed class ChatActivityDisclosureTests
             var secondActivity = Activity("Second response", "Second exact observation.");
             var first = Reply([firstActivity]); var second = Reply([secondActivity]);
             rig.Scene.SyncMessages([first, second]);
-            var firstItem = Message(rig.Scene, first.Id); var secondItem = Message(rig.Scene, second.Id);
-            var firstTool = Tool(rig.Scene, firstActivity.Id);
-            Press(firstItem.GetComponent<HavenButton>("ActivityToggle"));
+            await PumpAsync(rig.Window);
+            var firstItem = Transcript.Message(rig.Scene, first.Id);
+            var secondItem = Transcript.Message(rig.Scene, second.Id);
+            Transcript.Press(Transcript.History(firstItem));
+            await PumpAsync(rig.Window);
+            var firstTool = Transcript.Tool(firstItem, firstActivity.Title);
             rig.Scene.SyncMessages([second, first]);
             var later = Activity("Later result", "A later observation for the same first response.");
             rig.Scene.UpdateMessage(first with { IsStreaming = true, Content = "More text", ToolActivities = [firstActivity, later] });
             await PumpAsync(rig.Window);
-
-            Assert.Same(firstItem, Message(rig.Scene, first.Id));
-            Assert.Same(secondItem, Message(rig.Scene, second.Id));
-            Assert.Same(firstTool, Tool(rig.Scene, firstActivity.Id));
-            Assert.Equal(HavenVisibility.Visible, firstTool.GetValue(HavenProperties.Visibility));
-            Assert.Equal(HavenVisibility.Visible, Tool(rig.Scene, later.Id).GetValue(HavenProperties.Visibility));
-            Assert.Equal(HavenVisibility.Collapsed, Tool(rig.Scene, secondActivity.Id).GetValue(HavenProperties.Visibility));
-            Assert.Equal(new[] { second.Id.ToString("N"), "tool-" + secondActivity.Id.ToString("N"),
-                first.Id.ToString("N"), "tool-" + firstActivity.Id.ToString("N"), "tool-" + later.Id.ToString("N") },
-                rig.Scene.Messages.Items.Select(item => item.InstanceID));
+            Assert.Same(firstItem, Transcript.Message(rig.Scene, first.Id));
+            Assert.Same(secondItem, Transcript.Message(rig.Scene, second.Id));
+            Assert.Same(firstTool, Transcript.Tool(firstItem, firstActivity.Title));
+            Assert.Collection(Transcript.Tools(firstItem),
+                tool => Assert.Contains(firstActivity.Title, Transcript.Text(tool)),
+                tool => Assert.Contains(later.Title, Transcript.Text(tool)));
+            Assert.Empty(Transcript.Tools(secondItem));
+            Assert.Equal(new[] { second.Id, first.Id }, Transcript.Rows(rig.Scene).Select(Transcript.MessageId));
         });
 
     [AvaloniaFact]
@@ -96,18 +99,21 @@ public sealed class ChatActivityDisclosureTests
             var completed = Activity("Inspect source", "Source inspected.");
             var reply = Reply([completed]) with { IsStreaming = true };
             rig.Scene.SyncMessages([reply]);
-            var item = Message(rig.Scene, reply.Id);
-            Assert.Equal(HavenVisibility.Visible, Tool(rig.Scene, completed.Id).GetValue(HavenProperties.Visibility));
-            Press(item.GetComponent<HavenButton>("ActivityToggle"));
+            await PumpAsync(rig.Window);
+            var item = Transcript.Message(rig.Scene, reply.Id);
+            Transcript.Press(Transcript.History(item));
+            await PumpAsync(rig.Window);
+            Assert.Single(Transcript.Tools(item));
+            Transcript.Press(Transcript.History(item));
             var failed = Activity("Run check", "The check returned an error.", succeeded: false);
             rig.Scene.UpdateMessage(reply with { IsStreaming = false, ToolActivities = [completed, failed] });
             await PumpAsync(rig.Window);
-
-            Assert.Equal(HavenVisibility.Collapsed, Tool(rig.Scene, failed.Id).GetValue(HavenProperties.Visibility));
-            Assert.Equal("Failed", Tool(rig.Scene, failed.Id).GetComponent<HavenText>("Status").Content);
-            Assert.Equal("2 tool results · 1 failed", item.GetComponent<HavenText>("ActivityOutcome").Content);
-            Assert.Contains("1 failed", item.GetComponent<HavenButton>("ActivityToggle").Accessibility.AccessibleName);
-            Assert.Equal(HavenVisibility.Visible, item.GetComponent<HavenContainer>("ActivitySummary").GetValue(HavenProperties.Visibility));
+            Assert.Empty(Transcript.Tools(item));
+            Assert.Contains("2 tool calls · 1 failed", Transcript.Summary(item));
+            Assert.True(Transcript.History(item).IsEffectivelyVisible);
+            Transcript.Press(Transcript.History(item));
+            await PumpAsync(rig.Window);
+            Assert.Contains("Failed", Transcript.Text(Transcript.Tool(item, failed.Title)));
         });
 
     [AvaloniaFact]
@@ -117,18 +123,22 @@ public sealed class ChatActivityDisclosureTests
             var activity = Activity("Read input", "The input was read.");
             var reply = Reply([activity]) with { IsStreaming = true };
             rig.Scene.SyncMessages([reply]);
-            Assert.Equal(HavenVisibility.Visible, Tool(rig.Scene, activity.Id).GetValue(HavenProperties.Visibility));
+            await PumpAsync(rig.Window);
+            var item = Transcript.Message(rig.Scene, reply.Id);
+            Transcript.Press(Transcript.History(item));
+            await PumpAsync(rig.Window);
+            Assert.Contains(activity.Title, Transcript.Text(item));
             rig.Scene.UpdateMessage(reply with { IsStreaming = false });
-            Assert.Equal(HavenVisibility.Collapsed, Tool(rig.Scene, activity.Id).GetValue(HavenProperties.Visibility));
-
+            await PumpAsync(rig.Window);
+            Assert.Contains("Completed", Transcript.Text(Transcript.Tool(item, activity.Title)));
             var deferred = Activity("Owned continuation", "A continuation was registered for the failed result.", succeeded: false)
                 with { HasDeferredInvocations = true };
             rig.Scene.UpdateMessage(reply with { IsStreaming = false, ToolActivities = [deferred] });
             await PumpAsync(rig.Window);
-            Assert.Equal(HavenVisibility.Visible, Tool(rig.Scene, deferred.Id).GetValue(HavenProperties.Visibility));
-            Assert.Equal("Failed · follow-up registered", Tool(rig.Scene, deferred.Id).GetComponent<HavenText>("Status").Content);
-            Assert.Equal("1 tool result · 1 failed · 1 follow-up registered", Message(rig.Scene, reply.Id).GetComponent<HavenText>("ActivityOutcome").Content);
-            Assert.DoesNotContain(rig.Scene.Messages.Items, item => item.InstanceID == "tool-" + activity.Id.ToString("N"));
+            Assert.Contains("Failed · follow-up registered", Transcript.Text(Transcript.Tool(item, deferred.Title)));
+            Assert.Contains("1 tool call · 1 failed · 1 follow-up registered", Transcript.Summary(item));
+            Assert.DoesNotContain(activity.Title, Transcript.Text(item));
+            Assert.DoesNotContain("Completed", Transcript.Text(item));
         });
 
     [AvaloniaFact]
@@ -138,20 +148,27 @@ public sealed class ChatActivityDisclosureTests
             var activity = Activity("Old result", "Retained source.");
             var reply = Reply([activity]);
             rig.Scene.SyncMessages([reply]);
-            var old = Message(rig.Scene, reply.Id).GetComponent<HavenButton>("ActivityToggle");
-            Press(old);
-            rig.Scene.SyncMessages([]);
-            rig.Scene.SyncMessages([reply]);
-            var replacement = Message(rig.Scene, reply.Id).GetComponent<HavenButton>("ActivityToggle");
-            Assert.NotSame(old, replacement);
-            Press(old);
-            Assert.Equal(HavenVisibility.Collapsed, Tool(rig.Scene, activity.Id).GetValue(HavenProperties.Visibility));
-            Press(replacement);
-            Assert.Equal(HavenVisibility.Visible, Tool(rig.Scene, activity.Id).GetValue(HavenProperties.Visibility));
-            rig.Scene.Dispose();
-            Press(replacement);
-            Assert.Equal(HavenVisibility.Visible, Tool(rig.Scene, activity.Id).GetValue(HavenProperties.Visibility));
             await PumpAsync(rig.Window);
+            var old = Transcript.History(Transcript.Message(rig.Scene, reply.Id));
+            Transcript.Press(old);
+            await PumpAsync(rig.Window);
+            rig.Scene.SyncMessages([]);
+            await PumpAsync(rig.Window);
+            rig.Scene.SyncMessages([reply]);
+            await PumpAsync(rig.Window);
+            var row = Transcript.Message(rig.Scene, reply.Id);
+            var replacement = Transcript.History(row);
+            Assert.NotSame(old, replacement);
+            Transcript.Press(old);
+            await PumpAsync(rig.Window);
+            Assert.Empty(Transcript.Tools(row));
+            Transcript.Press(replacement);
+            await PumpAsync(rig.Window);
+            Assert.Single(Transcript.Tools(row));
+            rig.Scene.Dispose();
+            Transcript.Press(replacement);
+            await PumpAsync(rig.Window);
+            Assert.False(replacement.IsAttachedToVisualTree());
         });
 
     [AvaloniaTheory]
@@ -165,35 +182,28 @@ public sealed class ChatActivityDisclosureTests
             var completed = Activity("Inspect selected source", "Read the selected source and recorded its current state.");
             var failed = Activity("Run the selected check", "The check returned an error. Its original result is retained.", succeeded: false);
             var reply = Reply([completed, failed]);
-            rig.Scene.SyncMessages([new(Guid.NewGuid(), MessageRole.User, "Check the source and explain the result.", "", false, ""), reply]);
+            rig.Scene.SyncMessages([new(Guid.NewGuid(), MessageRole.User, "Check the source and explain the result.", "", false, default), reply]);
             rig.Scene.Input.Text = "Keep this draft while I inspect the results.";
             await PumpAsync(rig.Window);
-            var item = Message(rig.Scene, reply.Id);
-            var toggle = item.GetComponent<HavenButton>("ActivityToggle");
-            Assert.True(rig.Host.FocusElement(toggle));
-            rig.Window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.None, null);
-            rig.Window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.None, null);
-            await PumpAsync(rig.Window);
-            Assert.Equal(HavenVisibility.Collapsed, Tool(rig.Scene, failed.Id).GetValue(HavenProperties.Visibility));
-            Assert.True(toggle.Bounds.Width > 0 && toggle.Bounds.Height >= 36);
-            Assert.InRange(toggle.Bounds.X, 0, width);
-            Assert.True(toggle.Bounds.Right <= width + .5);
-            Assert.Contains("1 failed", item.GetComponent<HavenText>("ActivityOutcome").Content);
-            Assert.Equal("Worked for 12 seconds", item.GetComponent<HavenText>("Thinking").Content);
+            var item = Transcript.Message(rig.Scene, reply.Id);
+            var toggle = Transcript.History(item);
+            Assert.Empty(Transcript.Tools(item));
+            Assert.Contains("2 tool calls · 1 failed", Transcript.Summary(item));
             Capture(rig.Window, $"spaces-activity-collapsed-{theme}-{width}x{height}.png");
-
-            Assert.True(rig.Host.FocusElement(toggle));
-            rig.Window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.None, null);
-            rig.Window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.None, null);
+            Assert.True(toggle.Focus());
+            rig.Window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            rig.Window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
             await PumpAsync(rig.Window);
-            rig.Scene.ScrollToEnd(); await PumpAsync(rig.Window);
-            var lastRow = Tool(rig.Scene, failed.Id).GetComponent<HavenContainer>("ToolRow");
-            var viewport = rig.Scene.ConversationViewport.Bounds;
-            Assert.Equal(HavenVisibility.Visible, Tool(rig.Scene, failed.Id).GetValue(HavenProperties.Visibility));
-            Assert.True(lastRow.Bounds.Width > 0 && lastRow.Bounds.Height > 0);
-            Assert.InRange(lastRow.Bounds.Y, viewport.Y, viewport.Bottom);
-            Assert.True(lastRow.Bounds.Bottom <= viewport.Bottom + .5);
-            Assert.InRange(rig.Scene.ConversationViewport.MaxScrollX, 0, .5);
+            rig.Scene.ScrollToEnd();
+            await PumpAsync(rig.Window);
+            var last = Transcript.Tool(item, failed.Title);
+            var lastRow = Transcript.Bounds(last, rig.Window);
+            var scroll = Transcript.Scroll(rig.Scene);
+            var viewport = Transcript.Bounds(scroll, rig.Window);
+            Assert.True(lastRow.Width > 0 && lastRow.Height > 0);
+            Assert.InRange(lastRow.Top, viewport.Top, viewport.Bottom);
+            Assert.True(lastRow.Bottom <= viewport.Bottom + .5);
+            Assert.InRange(scroll.Extent.Width - scroll.Viewport.Width, -.5, .5);
             Assert.True(rig.Scene.ComposerHost.Bounds.Bottom <= rig.Host.SurfaceMetrics.Viewport.Height + .5);
             Assert.Equal("Keep this draft while I inspect the results.", rig.Scene.Input.Text);
             Assert.Equal(CuiThemeCatalog.Parse(theme), CuiSurfacePaletteCatalog.ActiveTheme);
@@ -205,14 +215,7 @@ public sealed class ChatActivityDisclosureTests
         new(Guid.NewGuid(), title, detail, succeeded, TimeSpan.FromMilliseconds(850), DateTimeOffset.UnixEpoch);
     private static ChatSceneMessage Reply(IReadOnlyList<ToolActivity> activities) =>
         new(Guid.NewGuid(), MessageRole.Assistant, "The observed results are recorded below.", "Assistant", false,
-            ChatProgressText.Format(false, 12, "Provider detail remains in the source owner."), activities, "Observed model");
-    private static DynamicUIItem Message(ChatHavenScene scene, Guid id) => scene.Messages.GetItem(id.ToString("N"));
-    private static DynamicUIItem Tool(ChatHavenScene scene, Guid id) => scene.Messages.GetItem("tool-" + id.ToString("N"));
-    private static void Press(HavenButton button)
-    {
-        Assert.True(button.KeyDown(new(HavenKey.Space, HavenKeyModifiers.None)));
-        Assert.True(button.KeyUp(new(HavenKey.Space, HavenKeyModifiers.None)));
-    }
+            new(ChatProgressText.Format(false, 12, "Provider detail remains in the source owner."), null, null), activities, "Observed model");
     private sealed record SceneCase(ChatHavenScene Scene, HavenSceneControl Host, Window Window);
 
     private async Task InSceneAsync(Func<SceneCase, Task> body, string theme = "Professional", int width = 1000, int height = 720)

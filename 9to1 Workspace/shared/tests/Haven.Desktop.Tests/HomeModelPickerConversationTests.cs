@@ -15,6 +15,7 @@ using CakeOS.Cui.Language;
 using CakeOS.Cui.Runtime;
 using CakeOS.Cui.Themes;
 using Haven.Desktop.Services;
+using Haven.Desktop.Views.Pages.Home;
 using HavenOS.Home;
 using HavenOS.Home.Core;
 using Xunit;
@@ -172,8 +173,7 @@ public sealed class HomeModelPickerConversationTests
         using var theme = new CuiThemePreferenceContext(new PickerTheme(themeName));
         // Mirror the production picker loader: the authored footer glyphs (canonical settings gear
         // and chevron) resolve through the shared vector catalogue, as in the shipped host.
-        var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
-        NineToOne.Web.BrowserCanonicalIcons.Register(registry, Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve);
+        var registry = HomeAppsCuiDocument.CreateControlRegistry();
         using var loader = new CuiControlLoader(registry);
         loader.SetThemePreferenceContext(theme);
         loader.SetBindingContext(new HomeModelPickerConversationBindings(controller.Surface, () => true));
@@ -260,8 +260,7 @@ public sealed class HomeModelPickerConversationTests
         var controller = new HomeModelPickerCuiController(new HomeModelPickerRouteEditor(routes),
             HomeModelPickerCuiSurface.LoadDefault(), conversationSource: source);
         using var theme = new CuiThemePreferenceContext(new PickerTheme("Glow"));
-        var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
-        NineToOne.Web.BrowserCanonicalIcons.Register(registry, Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve);
+        var registry = HomeAppsCuiDocument.CreateControlRegistry();
         using var loader = new CuiControlLoader(registry);
         loader.SetThemePreferenceContext(theme);
         loader.SetBindingContext(new HomeModelPickerConversationBindings(controller.Surface, () => true));
@@ -325,8 +324,7 @@ public sealed class HomeModelPickerConversationTests
         var controller = new HomeModelPickerCuiController(
             new HomeModelPickerRouteEditor(new Routes()), HomeModelPickerCuiSurface.LoadDefault());
         using var theme = new CuiThemePreferenceContext(new PickerTheme("Glow"));
-        var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
-        NineToOne.Web.BrowserCanonicalIcons.Register(registry, Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve);
+        var registry = HomeAppsCuiDocument.CreateControlRegistry();
         using var loader = new CuiControlLoader(registry);
         loader.SetThemePreferenceContext(theme);
         loader.SetBindingContext(new HomeModelPickerConversationBindings(controller.Surface, () => true));
@@ -362,8 +360,7 @@ public sealed class HomeModelPickerConversationTests
         var controller = new HomeModelPickerCuiController(
             new HomeModelPickerRouteEditor(new Routes()), HomeModelPickerCuiSurface.LoadDefault());
         using var theme = new CuiThemePreferenceContext(new PickerTheme("Glow"));
-        var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
-        NineToOne.Web.BrowserCanonicalIcons.Register(registry, Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve);
+        var registry = HomeAppsCuiDocument.CreateControlRegistry();
         using var loader = new CuiControlLoader(registry);
         var dispatch = new RecordingDispatcher();
         loader.SetThemePreferenceContext(theme);
@@ -419,8 +416,7 @@ public sealed class HomeModelPickerConversationTests
                 HomeModelPickerCuiSurface.LoadDefault(),
                 actor: new Haven.Application.AuthenticatedResourceActor("actor", "profile", null, null, "auth-1"),
                 contextPolicyRepository: new HomeModelContextPolicyRepository(new FileHomeCoreStateStore(path)));
-            var registry = new CuiControlRegistry { ScaleAuthoredInterfaceMetrics = true };
-            NineToOne.Web.BrowserCanonicalIcons.Register(registry, Haven.Desktop.HavenUI.Backend.HavenPackagedSvgResolver.Resolve);
+            var registry = HomeAppsCuiDocument.CreateControlRegistry();
             using var loader = new CuiControlLoader(registry);
             loader.SetThemePreferenceContext(theme);
             loader.SetBindingContext(new HomeModelPickerConversationBindings(controller.Surface, () => true));

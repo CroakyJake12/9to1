@@ -3147,7 +3147,7 @@ public sealed partial class UnifiedHomeContentTests
         var scene = typeof(BrowseNativeWindow).GetField("_originalScene", BindingFlags.Instance | BindingFlags.NonPublic)!
             .GetValue(window) as CuiNativeScene;
         Assert.NotNull(scene);
-        scene!.ControlRegistry!.RegisterImageSourceResolver(HavenPackagedSvgResolver.Resolve);
+        App.UnifiedWorkspaceHost.RegisterBrowseImages(scene!.ControlRegistry!);
     }
 
     private static readonly object CaptureGate = new();

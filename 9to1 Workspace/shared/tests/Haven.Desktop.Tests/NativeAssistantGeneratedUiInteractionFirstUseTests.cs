@@ -127,7 +127,7 @@ public sealed partial class AssistantOriginalMemoryTests
     [Haven.Desktop.Tests.FilesDeveloperOriginalDirectorySetupProducerTests.LinuxDirectoryFact]
     public async Task Actual_atomic_publication_fault_keeps_the_same_raw_OCE_IO_graph_and_process_dependencies()
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(Haven.Desktop.Tests.TestAppBuilder));
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(Haven.Desktop.Tests.TestAppBuilder));
         Assert.True(await session.Dispatch<bool>(async () =>
         {
             var rig = new Rig(originalAdditionalPolicy: new HomeCanonicalGeneratedUiInteractionActionPolicySource());
@@ -165,7 +165,12 @@ public sealed partial class AssistantOriginalMemoryTests
                     Assert.True(actualGraph.Writer.IsOriginalAtomicSaveTask(intent, sameAtomic));
                     causes.Add(driver.Exception!); causes.Add(sameAtomic.Exception!);
                     diagnostic?.Checkpoint("before-cause-proof", driver);
-                    AssertKnownGeneratedCauseGraph(driver.Exception!, new[] { originalFault, sameAtomic.Exception! });
+                    // The Home writer also retains a recovery refusal when
+                    // the exact SQL operation faults without its acknowledgement.
+                    var recovery = Assert.Single(driver.Exception!.Flatten().InnerExceptions.Distinct(),
+                        error => error is InvalidOperationException && error.Message ==
+                            "The retained actual SQL child did not issue a healthy SAME acknowledgment; preserve its operation/payload for recovery.");
+                    AssertKnownGeneratedCauseGraph(driver.Exception!, new[] { originalFault, sameAtomic.Exception!, recovery });
                     Assert.Contains(ProtectedGeneratedCauses(driver.Exception!), cause => ReferenceEquals(cause, cancellation));
                     Assert.Contains(ProtectedGeneratedCauses(driver.Exception!), cause => ReferenceEquals(cause, io));
                     diagnostic?.Checkpoint("after-cause-proof", driver);
@@ -202,7 +207,7 @@ public sealed partial class AssistantOriginalMemoryTests
     }
     private static async Task RunProtectedGeneratedControl(Func<Rig, List<ProtectedGeneratedGraph>, Task> body)
     {
-        using var session = HeadlessUnitTestSession.StartNew(typeof(Haven.Desktop.Tests.TestAppBuilder));
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(Haven.Desktop.Tests.TestAppBuilder));
         Assert.True(await session.Dispatch<bool>(async () =>
         {
             var rig = new Rig(originalAdditionalPolicy: new HomeCanonicalGeneratedUiInteractionActionPolicySource());

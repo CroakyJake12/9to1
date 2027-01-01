@@ -945,9 +945,7 @@ public sealed partial class App
             _workspace.PropertyChanged += OnSelectedAppPresentationChanged;
             var controlRegistry = scene.ControlRegistry
                 ?? throw new InvalidOperationException("The original Browse CUI control registry is unavailable.");
-            NineToOne.Web.BrowserCanonicalIcons.Register(controlRegistry, (source, target) =>
-                source == HavenTabLogo && HomeAppBrandingIcons.PackagedBitmap.TryResolve(source, out var logo)
-                    ? logo : HomeAppBrandingIcons.Resolve(source, target) ?? HavenPackagedSvgResolver.Resolve(source, target));
+            RegisterBrowseImages(controlRegistry);
             _scene = new CuiSceneHost(controlRegistry, _chrome.IsVerifiedSettledActionFailure);
             _scene.SetValue(CuiSceneHost.ActionNoticeProperty, (Action<CuiActionFailure>)OnSceneActionNotice);
             _workspace.TabCloseDeclined += OnTabCloseDeclined;
@@ -1134,6 +1132,13 @@ public sealed partial class App
                 string.Empty,
                 false);
         }
+
+        // Keep the registered 9UI icon vocabulary and the two packaged image
+        // owners together for every desktop Browse scene.
+        internal static void RegisterBrowseImages(CuiControlRegistry controlRegistry) =>
+            NineToOne.Web.BrowserCanonicalIcons.Register(controlRegistry, (source, target) =>
+                source == HavenTabLogo && HomeAppBrandingIcons.PackagedBitmap.TryResolve(source, out var logo)
+                    ? logo : HomeAppBrandingIcons.Resolve(source, target) ?? HavenPackagedSvgResolver.Resolve(source, target));
 
         private const string HavenTabLogo = "avares://HavenOS.Apps.Browse.NativeUI/Assets/9to1-logo.png";
         private const string LocationIcons = "avares://HavenOS.Apps.Browse.NativeUI/Assets/chrome-";

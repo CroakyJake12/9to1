@@ -86,7 +86,7 @@ public sealed class BoardsSectionIconSuggestionServiceTests
     [Theory]
     [InlineData("actor")]
     [InlineData("route")]
-    public async Task Generation_refuses_if_the_home_actor_or_route_changes_during_the_request(string change)
+    public async Task Generation_refuses_actor_changes_but_keeps_the_admitted_model_across_preference_changes(string change)
     {
         var actor = Actor();
         var route = Route();
@@ -99,7 +99,16 @@ public sealed class BoardsSectionIconSuggestionServiceTests
         using var tabLifetime = new CancellationTokenSource();
         var service = CreateService(client, () => actor, () => route, appLifetime.Token, tabLifetime.Token);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => service.GenerateAsync("Statistics", TestContext.Current.CancellationToken));
+        if (change == "actor")
+            await Assert.ThrowsAsync<InvalidOperationException>(() => service.GenerateAsync("Topic", TestContext.Current.CancellationToken));
+        else
+        {
+            // A subsequent preference does not own a result already requested by this actor.
+            var result = await service.GenerateAsync("Topic", TestContext.Current.CancellationToken);
+            Assert.Equal("local-a", result.ProviderId);
+            Assert.Equal("m1", result.ModelId);
+            Assert.Single(result.Candidates);
+        }
 
         Assert.NotNull(client.Request); // exactly one explicit local fake request; no fallback attempt
         Assert.False(client.Request!.Options!.RequestedRoutingConstraints!.AllowFallback);

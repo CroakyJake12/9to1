@@ -341,4 +341,19 @@
   <!-- Haven.Desktop already supplies the admitted native Canvas library as
        transitive content. A second copy from the historical target directory
        can shadow the current ABI in tests. -->
+  <!-- Full Linux desktop interactions review the actual Office snapshot.
+       Use the runtime producer's verified package, never an installed Office. -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' and '$(HavenDesktopTestScope)' != 'PhaseB'
+      and $([MSBuild]::IsOSPlatform('Linux')) and '$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)' == 'X64'
+      and ('$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'linux-x64')">
+    <DesktopTestOfficeTool>$(MSBuildThisFileDirectory)../../../../eng/development/build_office_linux_x64.py</DesktopTestOfficeTool>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(DesktopTestOfficeTool)' != ''">
+    <Content Include="../../src/Haven.Desktop/Assets/Fonts/MontserratStatic/*.ttf;../../src/Haven.Desktop/Assets/Fonts/OFL-Montserrat.txt;../../src/Haven.Desktop/Assets/Fonts/Carlito/*.ttf;../../src/Haven.Desktop/Assets/Fonts/Carlito/LICENSE"
+             Link="Tools/OfficeFonts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="StageDesktopOfficeReview" AfterTargets="Build"
+          Condition="'$(DesktopTestOfficeTool)' != '' and Exists('$(MSBuildThisFileDirectory)../../obj/office-linux-x64')">
+    <Exec Command="python3 -B &quot;$(DesktopTestOfficeTool)&quot; --verify --stage &quot;$(TargetDir)Tools/Office&quot;" />
+  </Target>
 </Project>

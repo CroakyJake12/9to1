@@ -1,11 +1,11 @@
 using Avalonia.Headless.XUnit;
-using System.Reflection;
+using Avalonia.Controls;
+using Avalonia.Automation;
+using Avalonia.VisualTree;
 using Haven.Application;
 using Haven.Core;
 using Haven.Desktop.ViewModels;
 using Haven.Desktop.Views.Pages.Mesh;
-using Haven.UI;
-using Haven.UI.Components;
 
 namespace Haven.Desktop.Tests;
 
@@ -15,7 +15,7 @@ public sealed class MeshHavenSceneTests
     public async Task Actual_Mesh_page_starts_explicitly_and_closes_its_view_without_stopping_the_shared_coordinator()
     {
         var store = new EmptyStateStore(); var transport = new EmptyTransport();
-        var coordinator = new MeshCoordinator(store, new EmptySecrets(), transport, new EmptyCapabilities(), new EmptyMerge());
+        var coordinator = new MeshCoordinator(store, new SessionSecrets(), transport, new EmptyCapabilities(), new EmptyMerge());
         var viewModel = new MeshPageViewModel(coordinator);
         var page = new MeshPage(viewModel);
         Assert.Equal(0, store.ReadCalls);
@@ -23,7 +23,15 @@ public sealed class MeshHavenSceneTests
         page.DemandOriginalInitializedDocument();
         Assert.Equal(1, store.ReadCalls);
         Assert.NotNull(page.Content);
-        Assert.True(await page.PrepareToCloseAsync("Finish Mesh"));
+        // Starting the shared transport can publish one follow-up refresh.
+        // Its original dispatcher work must settle before taking the close fence.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!await page.PrepareToCloseAsync("Finish Mesh", deadline.Token))
+        {
+            if (page.LatestOriginalAction is { } action) await action.WaitAsync(deadline.Token);
+            await Task.Delay(10, deadline.Token);
+        }
         var fence = page.CaptureOriginalBrowseCloseFence(); Assert.NotNull(fence);
         await page.BeginOriginalPreparedBrowseClose(fence!);
         Assert.Null(page.Content);
@@ -32,120 +40,147 @@ public sealed class MeshHavenSceneTests
         Assert.Equal(1, transport.StopCalls);
     }
 
-    [Fact]
-    public void Scene_exposes_pairing_and_switches_to_work_mode_team_surface()
+    [AvaloniaFact]
+    public async Task Pairing_requires_an_explicit_offer_and_never_starts_a_connection_on_open()
     {
-        var coordinator = new MeshCoordinator(new EmptyStateStore(), new EmptySecrets(), new EmptyTransport(), new EmptyCapabilities(), new EmptyMerge());
-        using var scene = new MeshHavenScene(new MeshPageViewModel(coordinator));
-
-        AssertNamed(scene.Root, "Mesh.Pairing.Generate");
-        AssertNamed(scene.Root, "Mesh.Pairing.IncomingOffer");
-        AssertNamed(scene.Root, "Mesh.Pairing.Accept");
-        Assert.Equal(ButtonVariant.Primary, scene.DevicesTab.Variant);
-        Assert.Equal(ButtonVariant.Ghost, scene.WorkModeTab.Variant);
-
-        Invoke(scene.WorkModeTab);
-
-        Assert.Equal(ButtonVariant.Ghost, scene.DevicesTab.Variant);
-        Assert.Equal(ButtonVariant.Primary, scene.WorkModeTab.Variant);
-        AssertNamed(scene.Root, "Mesh.Work.Creator");
-        AssertNamed(scene.Root, "Mesh.Work.Creator.Runtime");
-        AssertNamed(scene.Root, "Mesh.Work.Team.Input");
-        AssertNamed(scene.Root, "Mesh.Work.Team.Send");
-        AssertNamed(scene.Root, "Mesh.Work.Coordinator.Input");
-        AssertNamed(scene.Root, "Mesh.Work.Coordinator.Run");
-        AssertNamed(scene.Root, "Mesh.Work.Transcript");
-        Assert.DoesNotContain(scene.Root.DescendantsAndSelf(), element => element.Name == "Mesh.Pairing.Generate");
+        await using var rig = await MeshRig.OpenAsync();
+        Assert.True(rig.Named<Button>("Pair device").IsEffectivelyEnabled);
+        await rig.Command("mesh.pair");
+        Assert.Contains("Pair a device", rig.Text);
+        Assert.Contains("Create offer", rig.Text);
+        Assert.Contains("Use offer", rig.Text);
+        await rig.Command("mesh.use");
+        Assert.True(rig.Named<TextBox>("Pairing offer").IsEffectivelyVisible);
+        Assert.Null(rig.Model.ActivePairingOffer);
+        Assert.Empty(rig.Model.Devices);
+        await rig.Command("mesh.cancel");
+        Assert.DoesNotContain("Pair a device", rig.Text);
     }
 
-    [Fact]
-    public void Device_card_exposes_explicit_transfer_actions_and_receive_grants()
+    [AvaloniaFact]
+    public async Task Device_card_exposes_explicit_transfer_actions_and_receive_grants()
     {
-        var coordinator = new MeshCoordinator(new EmptyStateStore(), new EmptySecrets(), new EmptyTransport(), new EmptyCapabilities(), new EmptyMerge());
-        using var viewModel = new MeshPageViewModel(coordinator);
-        var deviceId = Guid.NewGuid();
-        var peer = new MeshPeerRecord(deviceId, "Peer", MeshDeviceClass.Laptop, CapabilityPlatform.Windows, new string('a', 64), MeshPeerTrustState.Trusted, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, null, "192.168.1.2:4242");
-        var presence = new MeshPresenceSnapshot(deviceId, MeshPresenceState.Available, MeshConnectionState.Connected, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, []);
-        viewModel.Devices.Add(new MeshPeerSnapshot(peer, presence));
-        using var scene = new MeshHavenScene(viewModel);
-
-        AssertNamed(scene.Root, $"Mesh.Device.SendClipboard.{deviceId:N}");
-        AssertNamed(scene.Root, $"Mesh.Device.SendFile.{deviceId:N}");
-        AssertNamed(scene.Root, $"Mesh.Grant.{deviceId:N}.{MeshCoordinator.RemoteClipboardCapability}");
-        AssertNamed(scene.Root, $"Mesh.Grant.{deviceId:N}.{MeshCoordinator.RemoteFileCapability}");
+        await using var rig = await MeshRig.OpenAsync();
+        await rig.OpenPeerAsync([]);
+        Assert.True(rig.Named<Button>("Send clipboard").IsEffectivelyVisible);
+        Assert.True(rig.Named<Button>("Send file").IsEffectivelyVisible);
+        await rig.Command("mesh.access");
+        Assert.False(rig.Named<ToggleSwitch>("Receive clipboard items").IsChecked);
+        Assert.False(rig.Named<ToggleSwitch>("Receive direct file transfers").IsChecked);
     }
 
-    [Fact]
-    public void Received_transfers_remain_explicit_and_user_visible()
+    [AvaloniaFact]
+    public async Task Received_transfers_remain_explicit_and_user_visible()
     {
-        var coordinator = new MeshCoordinator(new EmptyStateStore(), new EmptySecrets(), new EmptyTransport(), new EmptyCapabilities(), new EmptyMerge());
-        using var viewModel = new MeshPageViewModel(coordinator);
-        var clipboardId = Guid.NewGuid();
-        var fileId = Guid.NewGuid();
-        viewModel.ReceivedClipboards.Add(new MeshIncomingClipboard(clipboardId, Guid.NewGuid(), "Phone", "hello from phone", DateTimeOffset.UtcNow));
-        viewModel.ReceivedFiles.Add(new MeshReceivedFile(fileId, Guid.NewGuid(), "Laptop", "notes.txt", 42, "C:\\Haven\\mesh-inbox\\notes.txt", DateTimeOffset.UtcNow));
-        using var scene = new MeshHavenScene(viewModel);
-
-        AssertNamed(scene.Root, $"Mesh.Transfer.Clipboard.Copy.{clipboardId:N}");
-        AssertNamed(scene.Root, $"Mesh.Transfer.File.CopyPath.{fileId:N}");
-        Assert.Contains(scene.Root.DescendantsAndSelf().OfType<Text>(), element => element.Content.Contains("not applied automatically", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(scene.Root.DescendantsAndSelf().OfType<Text>(), element => element.Content.Contains("SHA-256 verified", StringComparison.OrdinalIgnoreCase));
+        await using var rig = await MeshRig.OpenAsync();
+        rig.Model.ReceivedClipboards.Add(new(Guid.NewGuid(), Guid.NewGuid(), "Phone", "hello from phone", DateTimeOffset.UtcNow));
+        rig.Model.ReceivedFiles.Add(new(Guid.NewGuid(), Guid.NewGuid(), "Laptop", "notes.txt", 42,
+            Path.Combine(Path.GetTempPath(), "mesh-inbox", "notes.txt"), DateTimeOffset.UtcNow));
+        await rig.RefreshAsync();
+        Assert.Contains("Copy to this device", rig.Text);
+        Assert.Contains("Copy inbox path", rig.Text);
+        Assert.Contains("notes.txt", rig.Text);
+        Assert.Contains("hello from phone", rig.Text);
+        Assert.Contains(rig.Text, text => text.Contains("not applied automatically", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(rig.Text, text => text.Contains("SHA-256 verified", StringComparison.OrdinalIgnoreCase));
     }
 
-    [Fact]
-    public void Device_card_offers_both_synchronization_directions_as_explicit_switches()
+    [AvaloniaFact]
+    public async Task Device_card_offers_both_synchronization_directions_as_explicit_switches()
     {
-        var coordinator = new MeshCoordinator(new EmptyStateStore(), new EmptySecrets(), new EmptyTransport(), new EmptyCapabilities(), new EmptyMerge());
-        using var viewModel = new MeshPageViewModel(coordinator);
-        var deviceId = Guid.NewGuid();
-        var peer = new MeshPeerRecord(deviceId, "Peer", MeshDeviceClass.Desktop, CapabilityPlatform.Linux, new string('a', 64), MeshPeerTrustState.Trusted, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, null, "192.168.1.2:4242");
-        var presence = new MeshPresenceSnapshot(deviceId, MeshPresenceState.Available, MeshConnectionState.Connected, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, []);
-        viewModel.Devices.Add(new MeshPeerSnapshot(peer, presence));
-        using var scene = new MeshHavenScene(viewModel);
-
-        AssertNamed(scene.Root, $"Mesh.Grant.{deviceId:N}.{MeshCoordinator.SyncInboundCapability}");
-        AssertNamed(scene.Root, $"Mesh.Grant.{deviceId:N}.{MeshCoordinator.SyncOutboundCapability}");
+        await using var rig = await MeshRig.OpenAsync();
+        await rig.OpenPeerAsync([MeshCoordinator.SyncInboundCapability]);
+        await rig.Command("mesh.access");
+        Assert.True(rig.Named<ToggleSwitch>("Receive changes").IsChecked);
+        Assert.False(rig.Named<ToggleSwitch>("Send changes").IsChecked);
     }
 
-    [Fact]
-    public void Synchronization_surface_reports_real_per_destination_state_and_never_implies_success()
+    [AvaloniaFact]
+    public async Task Synchronization_surface_reports_real_per_destination_state_and_never_implies_success()
     {
-        var coordinator = new MeshCoordinator(new EmptyStateStore(), new EmptySecrets(), new EmptyTransport(), new EmptyCapabilities(), new EmptyMerge());
-        using var viewModel = new MeshPageViewModel(coordinator);
-        const string BoardType = "9to1.board"; // the Boards Mesh owner advertises exactly this resource type
-        var resourceId = Guid.NewGuid();
+        await using var rig = await MeshRig.OpenAsync();
+        const string boardType = "9to1.board";
+        var resource = Guid.NewGuid();
         var reached = Guid.NewGuid();
         var away = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
-
-        viewModel.SyncDeliveries.Add(new MeshSyncDelivery(Guid.NewGuid(), resourceId, BoardType, 4, reached,
+        rig.Model.SyncDeliveries.Add(new(Guid.NewGuid(), resource, boardType, 4, reached,
             MeshSyncDeliveryState.Acknowledged, "peer accepted the whole state", now));
-        viewModel.PendingSyncs.Add(new MeshSyncIntent(resourceId, BoardType, away,
-            MeshSyncDeliveryState.QueuedOffline, "The device is offline. The operation stays queued and is confirmed only after an acknowledged attempt.", now));
-        viewModel.SyncConflicts.Add(new MeshConflict(Guid.NewGuid(), resourceId, BoardType,
-            new MeshResourceSnapshot(resourceId, BoardType, 5, "localhash0000", Guid.Empty, now, null),
-            new MeshSyncMutation(Guid.NewGuid(), resourceId, BoardType, MeshSyncOperationKind.Replace, 3, 6, "remotehash0000", away, now, "{}"),
+        rig.Model.PendingSyncs.Add(new(resource, boardType, away, MeshSyncDeliveryState.QueuedOffline,
+            "The device is offline. The operation stays queued until acknowledged.", now));
+        rig.Model.SyncConflicts.Add(new(Guid.NewGuid(), resource, boardType,
+            new MeshResourceSnapshot(resource, boardType, 5, "localhash0000", Guid.Empty, now, null),
+            new MeshSyncMutation(Guid.NewGuid(), resource, boardType, MeshSyncOperationKind.Replace, 3, 6, "remotehash0000", away, now, null),
             now, "both devices changed this resource"));
-
-        using var scene = new MeshHavenScene(viewModel);
-        var said = scene.Root.DescendantsAndSelf().OfType<Text>().Select(element => element.Content).ToList();
-
-        Assert.Contains(said, text => text.Contains("Waiting for 1 destination", StringComparison.Ordinal));
-        Assert.Contains(said, text => text.Contains("revision 4", StringComparison.Ordinal) && text.Contains("Acknowledged", StringComparison.Ordinal));
-        Assert.Contains(said, text => text.Contains("offline", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(said, text => text.Contains("both copies kept, neither applied", StringComparison.Ordinal));
-        Assert.Contains(said, text => text.Contains("never an older copy kept here", StringComparison.Ordinal));
-        Assert.DoesNotContain(said, text => text.Contains("up to date", StringComparison.OrdinalIgnoreCase));
+        await rig.RefreshAsync();
+        Assert.Contains("Waiting for 1 destination", rig.Text);
+        Assert.Contains(rig.Text, text => text.Contains("revision 4") && text.Contains("Acknowledged") && text.Contains(reached.ToString("N")[..8]));
+        Assert.Contains(rig.Text, text => text.Contains("offline") && text.Contains(away.ToString("N")[..8]));
+        Assert.Contains(rig.Text, text => text.Contains("local copy unchanged") &&
+            text.Contains("local revision 5") && text.Contains("incoming revision 6"));
+        Assert.DoesNotContain(rig.Text, text => text.Contains("both copies kept"));
+        Assert.DoesNotContain(rig.Text, text => text.Contains("up to date", StringComparison.OrdinalIgnoreCase));
     }
 
-    private static HavenElement AssertNamed(HavenElement root, string name) =>
-        Assert.Single(root.DescendantsAndSelf(), element => element.Name == name);
-
-    private static void Invoke(HavenElement element)
+    private sealed class MeshRig : IAsyncDisposable
     {
-        var method = typeof(HavenElement).GetMethod("Invoke", BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(method);
-        method.Invoke(element, null);
+        private readonly MeshCoordinator _coordinator = new(new EmptyStateStore(), new SessionSecrets(),
+            new EmptyTransport(), new EmptyCapabilities(), new EmptyMerge());
+        private readonly MeshPage _page;
+        private readonly Window _window;
+        internal MeshPageViewModel Model { get; }
+        private MeshRig()
+        {
+            Model = new(_coordinator);
+            _page = new(Model);
+            _window = new() { Width = 1220, Height = 860, Content = _page };
+        }
+
+        internal static async Task<MeshRig> OpenAsync()
+        {
+            var rig = new MeshRig();
+            try
+            {
+                await rig._page.InitializeAsync(TestContext.Current.CancellationToken);
+                rig._window.Show();
+                await rig.SettleAsync();
+                return rig;
+            }
+            catch { await rig.DisposeAsync(); throw; }
+        }
+
+        internal async Task OpenPeerAsync(IReadOnlyList<string> grants)
+        {
+            var id = Guid.NewGuid();
+            var now = DateTimeOffset.UtcNow;
+            var peer = new MeshPeerRecord(id, "Peer", MeshDeviceClass.Laptop, CapabilityPlatform.Linux,
+                new string('a', 64), MeshPeerTrustState.Trusted, now, now, null, null, grants);
+            Model.Devices.Add(new(peer, new(id, MeshPresenceState.Available, MeshConnectionState.Connected, now, now, [])));
+            await RefreshAsync();
+            var tile = Assert.Single(_page.GetVisualDescendants().OfType<Button>(),
+                b => AutomationProperties.GetName(b)?.StartsWith("Device options for Peer") == true);
+            TranscriptControls.Press(tile);
+            await SettleAsync();
+            Assert.Contains("Device options", Text);
+        }
+
+        internal IEnumerable<string> Text => TranscriptControls.Text(_page)
+            .Concat(_page.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && b.Content is string)
+                .Select(b => (string)b.Content!));
+        internal T Named<T>(string label) where T : Control => Assert.Single(_page.GetVisualDescendants().OfType<T>(),
+            control => control.IsEffectivelyVisible && AutomationProperties.GetName(control) == label);
+        internal async Task Command(string command)
+        {
+            await _page.DispatchAsync(command, null, TestContext.Current.CancellationToken);
+            await SettleAsync();
+        }
+        internal Task RefreshAsync() { Model.SetStatus("Reviewing local changes"); return SettleAsync(); }
+        private Task SettleAsync() => ChatConversationPresentationTests.PumpAsync(_window);
+        public async ValueTask DisposeAsync()
+        {
+            try { await _page.CloseAndDrainAsync(); }
+            finally { _window.Close(); await _coordinator.DisposeAsync(); }
+        }
     }
 
     private sealed class EmptyStateStore : IMeshStateStore
@@ -155,11 +190,23 @@ public sealed class MeshHavenSceneTests
         public Task SaveAsync(MeshPersistentState state, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
-    private sealed class EmptySecrets : IMeshIdentitySecretStore
+    private sealed class SessionSecrets : IMeshIdentitySecretStore
     {
-        public Task<string?> GetPrivateKeyAsync(Guid deviceId, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
-        public Task SetPrivateKeyAsync(Guid deviceId, string privateKey, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task DeletePrivateKeyAsync(Guid deviceId, CancellationToken cancellationToken) => Task.CompletedTask;
+        private readonly Dictionary<Guid, string> _values = [];
+        public Task<string?> GetPrivateKeyAsync(Guid deviceId, CancellationToken cancellationToken) =>
+            Task.FromResult(_values.GetValueOrDefault(deviceId));
+        public Task SetPrivateKeyAsync(Guid deviceId, string privateKey, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _values[deviceId] = privateKey;
+            return Task.CompletedTask;
+        }
+        public Task DeletePrivateKeyAsync(Guid deviceId, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _values.Remove(deviceId);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class EmptyTransport : IMeshTransport

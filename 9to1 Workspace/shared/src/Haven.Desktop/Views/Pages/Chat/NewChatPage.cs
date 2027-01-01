@@ -3945,7 +3945,19 @@ public sealed partial class NewChatPage : UserControl, IDisposable, IAsyncDispos
         }
         if (!MayOrganizeSavedChat("branch it into another chat")) return;
         if (!await AwaitChatOriginalAsync(EnsureConversationMayActAsync("chat.branch"))) return;
-        if (!await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync())) return;
+        try
+        {
+            if (!await AwaitChatOriginalAsync(SavePendingAttachmentDraftAsync())) return;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // A scope change can be detected by the durable draft owner before
+            // the later branch review read. Keep the authority failure intact.
+            if (review is not { } pending || pending.Generation == _originalPresentationGeneration &&
+                SameSource(pending.Source, _conversation))
+                SetProjectionStatus("The source draft could not be saved. Reload the chat and review the branch again.");
+            throw;
+        }
         var index = _messages.FindIndex(message => message == throughMessage);
         if (index < 0 || throughMessage.ConversationId != _conversation.Id || _isSending) return;
         var source = _conversation;

@@ -63,7 +63,7 @@ public sealed partial class UnifiedHomeContentTests
                     homeProfileId: scope.OwnerId, cancellationToken: token);
                 var workspace = new BrowseNativeWorkspace(chrome, _ => true);
                 var scene = BrowseNativeSurface.CreateScene(workspace, new LayoutReadiness(), CuiAppearance.Dark, preferences.Context);
-                scene.ControlRegistry!.RegisterImageSourceResolver(HavenPackagedSvgResolver.Resolve);
+                App.UnifiedWorkspaceHost.RegisterBrowseImages(scene.ControlRegistry!);
                 var host = new CuiSceneHost(scene.ControlRegistry);
                 var window = new Window { Width = 980, Height = 750, Content = host };
                 try

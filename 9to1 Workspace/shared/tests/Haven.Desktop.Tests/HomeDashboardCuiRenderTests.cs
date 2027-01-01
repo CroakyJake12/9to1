@@ -417,7 +417,16 @@ public sealed class HomeDashboardCuiRenderTests
             window.Show();
             await page.ActivateAsync(CancellationToken.None);
             window.UpdateLayout();
-            var cards = page.GetVisualDescendants().OfType<CuiContainerControl>().Where(control => control.Name?.StartsWith("dashboard-model-card", StringComparison.Ordinal) == true && control.Name != "dashboard-model-cards").ToArray();
+            Assert.Equal(0, catalogue.Requests);
+            var find = Assert.Single(page.GetVisualDescendants().OfType<Button>(), button =>
+                button.IsEffectivelyVisible && Equals(button.Content, "Find suggestions"));
+            find.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var loader = (CuiControlLoader)typeof(NewDashboardPage).GetField("_dashboardLoader",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(page)!;
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            SettleDashboardLayout(window);
+            var cards = page.GetVisualDescendants().OfType<Button>().Where(button =>
+                button.IsEffectivelyVisible && button.Name == "dashboard-model-review").ToArray();
             Assert.Equal(3, cards.Length);
             foreach (var card in cards)
             {
@@ -429,16 +438,15 @@ public sealed class HomeDashboardCuiRenderTests
             }
             if (width == 1280)
             {
-                var distinctXs = cards.Select(card => Math.Round(card.TranslatePoint(default, page)!.Value.X)).Distinct().Count();
-                Assert.True(distinctXs >= 2, "Recommended model cards must occupy distinct grid columns at 1280px instead of stacking in column 0.");
+                var columns = cards.Select(card => Math.Round(card.TranslatePoint(default, page)!.Value.X)).Distinct().Count();
+                Assert.True(columns >= 2, "Recommended models need separate columns at desktop width.");
             }
-            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), control => control.Text?.Contains("Fixture GPU", StringComparison.Ordinal) == true);
-            var review = cards[0].GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Review & install"));
-            review.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var loader = (CuiControlLoader)typeof(NewDashboardPage).GetField("_dashboardLoader", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(page)!;
-            await loader.WhenActionsIdleAsync();
-            window.UpdateLayout();
-            var files = page.GetVisualDescendants().OfType<ListBox>().Single(control => control.Name == "hf-files");
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), control =>
+                control.IsEffectivelyVisible && control.Text?.Contains("GPU memory free", StringComparison.Ordinal) == true);
+            cards[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await loader.WhenActionsIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            SettleDashboardLayout(window);
+            var files = AuthoredCuiControls.Enumerate(page).OfType<ListBox>().Single(control => control.Name == "hf-files");
             Assert.IsType<HuggingFaceModelFile>(files.SelectedItem);
             Assert.Equal(0, catalogue.InstallCalls);
             Assert.True(page.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "hf-install").IsEnabled);
@@ -467,14 +475,17 @@ public sealed class HomeDashboardCuiRenderTests
     {
         var actor = DeviceActor;
         using var cancellation = new CancellationTokenSource();
-        var catalogue = new DeviceCatalogue { HoldDetails = true };
+        var catalogue = new DeviceCatalogue { HoldPopularity = true };
         var source = new HomeDashboardModelSource(new DeviceProbe(), catalogue,
             _ => ValueTask.FromResult<AuthenticatedResourceActor?>(actor), () => true);
         var loading = source.ReadAsync(cancellation.Token);
-        await catalogue.DetailsEntered.Task;
-        if (cancelled) cancellation.Cancel();
-        else actor = actor with { AuthenticationRevision = "new-authentication" };
-        catalogue.ReleaseDetails.TrySetResult();
+        try
+        {
+            await catalogue.PopularityEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            if (cancelled) cancellation.Cancel();
+            else actor = actor with { AuthenticationRevision = "new-authentication" };
+        }
+        finally { catalogue.ReleasePopularity.TrySetResult(); }
         var error = await Record.ExceptionAsync(() => loading);
         if (cancelled) Assert.IsAssignableFrom<OperationCanceledException>(error);
         else Assert.IsType<UnauthorizedAccessException>(error);
@@ -509,20 +520,36 @@ public sealed class HomeDashboardCuiRenderTests
     private sealed class DeviceCatalogue : IHuggingFaceModelService
     {
         internal int Requests, InstallCalls;
-        internal bool HoldDetails;
-        internal TaskCompletionSource DetailsEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal TaskCompletionSource ReleaseDetails = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal bool HoldPopularity;
+        internal TaskCompletionSource PopularityEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource ReleasePopularity = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<IReadOnlyList<HuggingFaceModelSummary>> SearchAsync(string profile, string query, CancellationToken token)
         {
             Requests++;
             return Task.FromResult<IReadOnlyList<HuggingFaceModelSummary>>(Enumerable.Range(0, 3).Select(index =>
                 new HuggingFaceModelSummary("fixture/model-" + index, 100 - index, 0, false)).ToArray());
         }
-        public async Task<HuggingFaceModelDetails> GetDetailsAsync(string profile, string id, CancellationToken token)
+        public async Task<IReadOnlyList<HuggingFaceModelSummary>> ReadPopularityAsync(string profile, CancellationToken token)
         {
-            Requests++; DetailsEntered.TrySetResult();
-            if (HoldDetails) await ReleaseDetails.Task; // Deliberately late, uncancellable provider reply.
-            return new(id, new string('b', 40), "MIT", false, [new("model.Q4_K_M.gguf", LocalModelMemoryEstimator.GiB, new string('a', 64))]);
+            Assert.Equal(DeviceActor.ProfileId, profile);
+            Requests++;
+            PopularityEntered.TrySetResult();
+            if (HoldPopularity) await ReleasePopularity.Task; // Deliberately late provider reply.
+            return ApprovedLocalModels.ForDevice(DeviceProbe.Hardware, 3, null)
+                .Select(model => new HuggingFaceModelSummary(model.Repository.RepositoryId, model.Downloads, 0, false))
+                .ToArray();
+        }
+
+        public Task<HuggingFaceModelDetails> GetDetailsAsync(string profile, string id, CancellationToken token) =>
+            throw new InvalidOperationException("Public metadata cannot replace a reviewed release.");
+
+        public Task<HuggingFaceModelDetails> GetRecommendationAsync(string profile, LocalModelRecommendation recommendation,
+            CancellationToken token)
+        {
+            Assert.Equal(DeviceActor.ProfileId, profile);
+            Assert.True(ApprovedLocalModels.Contains(recommendation.Repository, recommendation.File));
+            Requests++;
+            return Task.FromResult(recommendation.Repository);
         }
         public Task<HuggingFaceInstallResult> InstallAsync(string profile, HuggingFaceModelDetails model, HuggingFaceModelFile file,
             IProgress<HuggingFaceInstallProgress>? progress, CancellationToken token)

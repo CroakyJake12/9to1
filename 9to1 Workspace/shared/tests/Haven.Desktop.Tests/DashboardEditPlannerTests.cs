@@ -102,20 +102,34 @@ public sealed class DashboardEditPlannerTests
         Assert.Equal(0, model.CatalogueCalls);
     }
 
-    [Fact]
-    public async Task Planner_rejects_the_plan_if_the_Home_route_changes_during_generation()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Planner_keeps_the_admitted_model_but_refuses_loss_of_route_access(bool revoke)
     {
         var selection = new SelectionFixture();
         var model = new FakeModelClient("""
             {"summary":"Move Plan","operations":[{"action":"move","key":"plan","column":1,"row":1}]}
-            """, () => selection.ChangeModel("other-model"));
+            """, () =>
+            {
+                if (revoke) selection.RemoveRoute();
+                else selection.ChangeModel("other-model");
+            });
         var planner = new DashboardEditPlanner(model, selection.Source);
 
         var result = await planner.PlanAsync("Move Plan", "Home", Views(), Layout(), CancellationToken.None);
 
-        Assert.False(result.Succeeded);
-        Assert.Null(result.Plan);
-        Assert.Contains("route changed", result.Message, StringComparison.OrdinalIgnoreCase);
+        if (revoke)
+        {
+            Assert.False(result.Succeeded);
+            Assert.Null(result.Plan);
+            Assert.Contains("profile changed", result.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        else
+        {
+            Assert.True(result.Succeeded, result.Message);
+            Assert.NotNull(result.Plan);
+        }
         Assert.Equal("test-provider:route-model", model.LastRequest?.Model);
     }
 
@@ -166,6 +180,7 @@ public sealed class DashboardEditPlannerTests
         internal IModelProviderRegistry Providers { get; }
         internal FakeProvider Provider { get; }
 
+        internal void RemoveRoute() => _route = null;
         internal void ChangeModel(string modelId) => _route = CreateRoute(modelId, revision: 2);
 
         private ConfiguredModelRoute CreateRoute(string modelId, long revision) =>

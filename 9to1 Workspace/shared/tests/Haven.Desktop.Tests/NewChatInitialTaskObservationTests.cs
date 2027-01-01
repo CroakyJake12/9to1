@@ -1796,10 +1796,11 @@ public sealed partial class ChatCloudPermissionCallerTests
         internal IConversationProductionRepository Source { get; }
         internal NativeComposerDraftStore() => Source = NativeComposerProxy<IConversationProductionRepository>((name, args) => name switch
         {
+            "get_SupportsUnsentChatDraft" => false,
             "GetCurrentBranchAsync" => Task.FromResult<ConversationBranch?>(_branches.GetValueOrDefault((Guid)args![0]!)),
             "EnsureRootBranchAsync" => Task.FromResult(Root((Guid)args![0]!)),
             "GetDraftAsync" => Task.FromResult(Last),
-            "SaveDraftAsync" => Save((ConversationDraft)args![0]!),
+            "SaveDraftAsync" or "SaveInlineDraftAsync" => Save((ConversationDraft)args![0]!),
             "DeleteDraftAsync" => Delete(),
             _ => throw new InvalidOperationException("Unexpected draft operation: " + name)
         });

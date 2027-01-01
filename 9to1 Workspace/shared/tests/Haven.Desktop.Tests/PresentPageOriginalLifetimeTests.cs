@@ -263,7 +263,7 @@ public sealed class PresentPageOriginalLifetimeTests
         page.Route.DeckTitleInput.Text = "Save continuation guard";
         var priorContext = ExecutionContext.Capture()!;
         var refused = false;
-        page.Route.StatusText.Invalidated += (_, _) => ExecutionContext.Run(priorContext, _ =>
+        page.Route.SaveStateDot.Invalidated += (_, _) => ExecutionContext.Run(priorContext, _ =>
         {
             Assert.Throws<InvalidOperationException>(() => { _ = page.CloseAndDrainAsync(); });
             refused = true;
@@ -319,6 +319,8 @@ public sealed class PresentPageOriginalLifetimeTests
         var original = rig.Page.Document!;
         var expected = JsonSerializer.Serialize(original, ExportJson);
         var destination = Path.Combine(rig.Paths.DataDirectory, nativePackage ? "snapshot.9to1p" : "snapshot.pptx");
+        var review = !nativePackage && OfficeLayoutSession.Supported;
+        await using var mounted = review ? new MountedOfficeOwner(rig.Page) : null;
         var export = rig.Track(rig.Page.ExportToPathAsync(destination, ExportToken));
         await exporter.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), ExportToken);
         Assert.NotSame(original, exporter.Captured);
@@ -332,6 +334,19 @@ public sealed class PresentPageOriginalLifetimeTests
         original.Metadata["fixture"] = "later metadata";
         exporter.Release.TrySetResult();
 
+        if (mounted is not null)
+        {
+            // The preview was rendered from the earlier snapshot. A newer edit
+            // prevents that review from authorising a file publication.
+            await PresentPageTests.ConfirmPptxReviewAsync(mounted.Window, export, destination, ExportToken);
+            Assert.False(await export.WaitAsync(TimeSpan.FromSeconds(10), ExportToken));
+            Assert.False(File.Exists(destination));
+            Assert.Same(original, rig.Page.Document);
+            Assert.True(rig.Page.IsDirty);
+            Assert.Equal(expected, JsonSerializer.Serialize(exporter.Captured, ExportJson));
+            Assert.Contains("presentation changed", rig.Page.Route.StatusText.Content, StringComparison.Ordinal);
+            return;
+        }
         Assert.True(await export);
         Assert.Same(original, rig.Page.Document);
         Assert.True(rig.Page.IsDirty);
@@ -513,6 +528,27 @@ public sealed class PresentPageOriginalLifetimeTests
             return await Inner.ExportWithReportAsync(document, destinationPath, token);
         }
     }
+    private sealed class MountedOfficeOwner : IAsyncDisposable
+    {
+        private readonly PresentPage _page;
+        internal Window Window { get; }
+        internal MountedOfficeOwner(PresentPage page)
+        {
+            _page = page;
+            Window = new Window { Content = page, Width = 1200, Height = 840 };
+            Window.Show();
+            Window.UpdateLayout();
+        }
+        public async ValueTask DisposeAsync()
+        {
+            Window.Content = null;
+            Window.Close();
+            // Detachment owns an autosave. Join it before asking for a second close.
+            if (_page.LatestOriginalAction is { } detached)
+                await detached.WaitAsync(TimeSpan.FromSeconds(15), ExportToken);
+        }
+    }
+
     private sealed class ExportRig : IAsyncDisposable
     {
         internal TemporaryPaths Paths { get; } = new();

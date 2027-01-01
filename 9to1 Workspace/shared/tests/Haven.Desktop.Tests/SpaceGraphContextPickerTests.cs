@@ -189,7 +189,7 @@ public sealed class SpaceGraphContextPickerTests
 
     private static async Task OpenGraphAsync(SpaceBuilderPage page, Guid appendNode)
     {
-        await ClickAsync(page, "space-builder-view-expert");
+        await SpaceSavedFilesReferenceTests.SelectSetupLevelAsync(page, "Expert");
         await ClickAsync(page, "space-builder-expert-user-message");
         page.OriginalGraphEditor!.Editor.SelectNode(appendNode); Dispatcher.UIThread.RunJobs();
     }

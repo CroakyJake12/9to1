@@ -1,3 +1,4 @@
+using Avalonia.VisualTree;
 using System.Reflection;
 using System.Text.Json;
 using Avalonia.Headless.XUnit;
@@ -219,14 +220,18 @@ public sealed partial class ChatCloudPermissionCallerTests
         var store = new RegenerationStore(latest: true);
         var directory = Directory.CreateTempSubdirectory("native-visible-retry-").FullName;
         var page = CreateRegenerationPage(rig, store, directory);
+        var window = new Avalonia.Controls.Window { Width = 1080, Height = 760, Content = page };
         try
         {
+            window.Show();
             await page.OriginalInitialization.WaitAsync(TimeSpan.FromSeconds(10), token);
             await page.LoadConversationAsync(store.Conversation);
             page.SelectModel(model);
             var scene = MessageActionScene(page);
-            var row = scene.Messages.GetItem(store.Response.Id.ToString("N"));
-            PressNativeMessageAction(row.GetComponent<Haven.UI.Components.Button>("MessageRetry"));
+            await Task.WhenAll(scene.HeaderInitialization, scene.ComposerInitialization);
+            await ChatConversationPresentationTests.PumpAsync(window);
+            var row = TranscriptControls.Message(scene, store.Response.Id);
+            TranscriptControls.Press(TranscriptControls.Action(row, "retry"));
             await page.JoinAdmittedOriginalWorkAsync().WaitAsync(TimeSpan.FromSeconds(15), token);
             Assert.Equal(ResponseRegenerationMode.NewBranch, store.PreparedMode);
             Assert.Equal(store.OriginalBranch.Id, store.PreparedBranch.ParentBranchId);
@@ -241,6 +246,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         {
             page.RequestRetirement();
             await page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            window.Content = null; window.Close();
             Directory.Delete(directory, true);
         }
     }
@@ -306,26 +312,31 @@ public sealed partial class ChatCloudPermissionCallerTests
         var store = new RegenerationStore(latest: true);
         var directory = Directory.CreateTempSubdirectory("native-message-sources-").FullName;
         var page = CreateRegenerationPage(rig, store, directory);
+        var window = new Avalonia.Controls.Window { Width = 1080, Height = 760, Content = page };
         try
         {
+            window.Show();
             await page.OriginalInitialization.WaitAsync(TimeSpan.FromSeconds(10), token);
             await page.LoadConversationAsync(store.Conversation);
             store.HeldSourceRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
             var scene = MessageActionScene(page);
-            var row = scene.Messages.GetItem(store.Response.Id.ToString("N"));
-            Assert.False(row.GetComponent<Haven.UI.Components.Button>("MessageRead").GetValue(Haven.UI.HavenProperties.Enabled));
-            PressNativeMessageAction(row.GetComponent<Haven.UI.Components.Button>("MessageMenu"));
-            var popup = Assert.Single(scene.Root.Children.OfType<Haven.UI.Components.PopupMenu>());
-            PressNativeMessageAction(popup.Card.DescendantsAndSelf().OfType<Haven.UI.Components.Button>().Single(button => button.Content == "Sources"));
+            await Task.WhenAll(scene.HeaderInitialization, scene.ComposerInitialization);
+            await ChatConversationPresentationTests.PumpAsync(window);
+            var row = TranscriptControls.Message(scene, store.Response.Id);
+            Assert.Empty(TranscriptControls.All(row, "chat-action-read"));
+            TranscriptControls.Press(TranscriptControls.Action(row, "sources"));
             await store.SourceReadEntered.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
             if (navigate) await page.StartFreshConversationAsync();
             store.HeldSourceRead.TrySetResult(store.Attachments.Where(item => item.MessageId == store.Input.Id).ToArray());
             await page.JoinAdmittedOriginalWorkAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
             if (navigate)
-                Assert.DoesNotContain(scene.Root.DescendantsAndSelf(), element => element.Name == "ChatModalOverlay");
+                Assert.DoesNotContain(window.GetVisualDescendants().OfType<Haven.Desktop.HavenUI.Backend.HavenSceneControl>(),
+                    host => host.Root?.Name == "ChatModalOverlay");
             else
             {
-                var card = Assert.Single(scene.Root.DescendantsAndSelf().OfType<Haven.UI.Components.Container>(), element => element.Name == "ChatModalCard");
+                await ChatConversationPresentationTests.PumpAsync(window);
+                var card = Assert.Single(TranscriptControls.Modal(window).DescendantsAndSelf()
+                    .OfType<Haven.UI.Components.Container>(), element => element.Name == "ChatModalCard");
                 var description = string.Join("\n", card.DescendantsAndSelf().OfType<Haven.UI.Components.Text>().Select(text => text.Content));
                 Assert.Contains("ORIGINAL_ATTACHMENT.txt", description, StringComparison.Ordinal);
                 Assert.DoesNotContain("PENDING_ATTACHMENT", description, StringComparison.Ordinal);
@@ -339,6 +350,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             store.HeldSourceRead?.TrySetResult(store.Attachments.Where(item => item.MessageId == store.Input.Id).ToArray());
             page.RequestRetirement();
             await page.CloseAndDrainAsync().WaitAsync(TimeSpan.FromSeconds(10), token);
+            window.Content = null; window.Close();
             Directory.Delete(directory, true);
         }
     }
@@ -346,12 +358,6 @@ public sealed partial class ChatCloudPermissionCallerTests
     private static ChatHavenScene MessageActionScene(NewChatPage page) =>
         (ChatHavenScene)typeof(NewChatPage).GetField("_scene", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
 
-    private static void PressNativeMessageAction(Haven.UI.Components.Button button)
-    {
-        var keyboard = Assert.IsAssignableFrom<Haven.UI.IHavenKeyboardInputTarget>(button);
-        Assert.True(keyboard.KeyDown(new Haven.UI.HavenKeyInput(Haven.UI.HavenKey.Enter, Haven.UI.HavenKeyModifiers.None)));
-        Assert.True(keyboard.KeyUp(new Haven.UI.HavenKeyInput(Haven.UI.HavenKey.Enter, Haven.UI.HavenKeyModifiers.None)));
-    }
 
     private static Task InvokeNativeRegeneration(NewChatPage page, ChatMessage response, ResponseRegenerationMode mode) =>
         (Task)typeof(NewChatPage).GetMethod("RegenerateResponseAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, [response, mode])!;
@@ -417,10 +423,11 @@ public sealed partial class ChatCloudPermissionCallerTests
             Drafts[_current] = new(Conversation.Id, _current, "NEXT_DRAFT", JsonSerializer.Serialize(new[] { PendingAttachment.Id }), now);
             Production = NativeComposerProxy<IConversationProductionRepository>((name, args) => name switch
             {
+                "get_SupportsUnsentChatDraft" => false,
                 "GetCurrentBranchAsync" => Task.FromResult<ConversationBranch?>((Guid)args![0]! == Conversation.Id ? CurrentBranch() : null),
                 "EnsureRootBranchAsync" => Task.FromResult(CurrentBranch()),
                 "GetDraftAsync" => Task.FromResult(Drafts.GetValueOrDefault(((Guid?)args![1])!.Value)),
-                "SaveDraftAsync" => SaveDraft((ConversationDraft)args![0]!),
+                "SaveDraftAsync" or "SaveInlineDraftAsync" => SaveDraft((ConversationDraft)args![0]!),
                 "DeleteDraftAsync" => DeleteDraft(((Guid?)args![1])!.Value),
                 "GetAttachmentsAsync" => ReadAttachments(args![1] as Guid?),
                 "UpsertAttachmentAsync" => Associate((MessageAttachment)args![0]!),

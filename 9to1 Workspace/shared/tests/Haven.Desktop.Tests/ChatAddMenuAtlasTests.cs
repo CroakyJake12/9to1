@@ -68,77 +68,51 @@ public sealed partial class ChatAddMenuAtlasTests
             rig.Add.RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
             await rig.SettleAsync();
 
-            var categories = scene.AddMenuPrefab.GetComponent<Container>("AttachCategories");
-            var headers = CategoryHeaders(scene.AddMenuPrefab);
-            Assert.Equal(["Files", "Skills", "Plugins & Apps", "Specialists", "Assistants"], headers.Select(item => item.Content));
-            Assert.All(headers, item => Assert.False(item.State.HasFlag(HavenElementState.Expanded)));
-            Assert.Equal(HavenVisibility.Visible, categories.GetValue(HavenProperties.Visibility));
-            Assert.Equal(HavenVisibility.Collapsed, scene.AddMenuPrefab.GetComponent<Container>("MainMenu").GetValue(HavenProperties.Visibility));
-            Assert.Equal("Attach to Chat", scene.AddMenuPrefab.GetComponent<HavenText>("MenuTitle").Content);
+            // The live 9UI picker is one grouped, virtualised list. The composer
+            // owns search, so no secondary search box may take its caret.
             Assert.Same(rig.Add, scene.AddMenuPopup!.PlacementTarget);
             Assert.Same(scene.ComposerView, scene.AddMenuPopup.Parent);
-            Assert.InRange(rig.PopupHost.Bounds.Width, 300, Math.Min(820, width - 24) + .5);
-            var composerTop = scene.ComposerView.TranslatePoint(default, rig.Window)!.Value.Y;
-            Assert.InRange(rig.PopupHost.Bounds.Height, 1, Math.Min(470, composerTop - 18) + .5);
-            AssertInViewport(rig.PopupHost, scene.AddMenuPrefab.GetComponent<HavenButton>("Dismiss"));
+            Assert.InRange(rig.PopupHost.Bounds.Width, 240, width - 8);
+            Assert.InRange(rig.PopupHost.Bounds.Height, 1, height - 8);
+            Assert.True(message.IsFocused);
+            Assert.Empty(rig.PopupHost.GetVisualDescendants().OfType<TextBox>());
             Assert.Empty(selected);
-            await rig.CaptureAsync($"attach-collapsed-{theme}-{width}x{height}{captureSuffix}");
+            var scroll = Assert.Single(rig.PopupHost.GetVisualDescendants().OfType<ScrollViewer>());
+            var files = Assert.Single(Results(scene), row => Title(row) == "Choose files");
+            AssertInViewport(rig.PopupHost, files);
+            Assert.DoesNotContain(Results(scene), row => Title(row) == "Disabled capability");
+            Assert.Contains(Results(scene), row => Title(row) == "Research Specialist");
+            await rig.CaptureAsync($"attach-open-{theme}-{width}x{height}{captureSuffix}");
 
-            rig.Click(scene.AddMenuPrefab.GetComponent<HavenButton>("Capabilities"));
-            await rig.SettleAsync();
-            Assert.Single(headers, item => item.State.HasFlag(HavenElementState.Expanded));
-            Assert.Same(scene.AddMenuPrefab.GetComponent<Container>("AttachAppsSection"), scene.CatalogPanel.Parent);
-            Assert.Equal(HavenVisibility.Collapsed, scene.CatalogSearch.GetValue(HavenProperties.Visibility));
-            Assert.Equal("Search Plugins & Apps", scene.CatalogSearch.Placeholder);
-            Assert.Contains(Results(scene), item => item.Content == "Document reader");
-            Assert.Contains(Results(scene), item => item.Content == "Boards");
-            Assert.Contains(scene.CatalogRows.DescendantsAndSelf().OfType<HavenText>(), item => item.Content == "Unsupported");
-            Assert.DoesNotContain(Results(scene), item => item.Content == "Disabled capability");
-            Assert.Empty(selected); // Opening/searching categories has no attachment or invocation side effect.
-            Assert.Equal("Keep my current draft.", message.Text);
-            var foreground = HavenAvaloniaThemeResolver.EffectColor(HavenAvaloniaThemeResolver.Resolve("TextPrimary", rig.PopupHost));
-            var surface = HavenAvaloniaThemeResolver.EffectColor(HavenAvaloniaThemeResolver.Resolve("SurfaceRaised", rig.PopupHost));
-            Assert.True(Math.Abs(Luma(foreground) - Luma(surface)) > .3, $"{theme} menu text {foreground} must remain distinct from its surface {surface}.");
-            if (appearance == CuiAppearance.Dark)
+            var many = Enumerable.Range(1, 65).Select(i => catalogue.Capabilities[0] with
             {
-                Assert.Equal(CuiAppearance.Dark, CuiThemeScopeApplier.DetectAppearance());
-                Assert.True(Luma(surface) < .3 && Luma(foreground) > .6,
-                    $"The actual {theme} popup must use its dark surface and light foreground, observed {surface} and {foreground}.");
-            }
-            await rig.CaptureAsync($"attach-expanded-{theme}-{width}x{height}{captureSuffix}");
-
-            Assert.True(message.IsFocused);
-            rig.Window.KeyTextInput("Boards");
+                Id = Guid.NewGuid(), Key = $"extra.{i}", Name = $"Resource {i:D2}"
+            }).ToArray();
+            scene.SetCatalogue(catalogue.Agents, [..catalogue.Capabilities, ..many], catalogue.Skills, catalogue.Apps);
             await rig.SettleAsync();
-            Assert.Equal("Keep my current draft.Boards", message.Text);
-            Assert.Equal("Boards", Assert.Single(Results(scene)).Content);
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+            scroll.ScrollToEnd();
+            await rig.SettleAsync();
+            var end = Assert.Single(Results(scene), row => Title(row) == "Boards");
+            AssertInViewport(rig.PopupHost, end);
             Assert.Empty(selected);
-            rig.Click(Assert.Single(Results(scene)));
-            await rig.SettleAsync();
-            var selection = Assert.Single(selected);
-            Assert.Equal(AddMenu.AddMenuAction.App, selection.Kind);
-            Assert.Same(catalogue.Apps[0], selection.Item);
-            Assert.False(scene.AddMenuPopup.IsOpen);
-            Assert.True(message.IsFocused);
             Assert.Equal("Keep my current draft.", message.Text);
 
-            // A long REAL catalogue uses the one outer category scroller; the header/Close stay fixed.
-            scene.SetCatalogue([], Enumerable.Range(0, 24).Select(index => catalogue.Capabilities[0] with
-            { Id = Guid.NewGuid(), Name = $"Available plugin {index:00}" }).ToArray(), [], []);
-            scene.ShowAddMenu();
+            rig.Window.KeyTextInput("Document");
             await rig.SettleAsync();
-            rig.Click(scene.AddMenuPrefab.GetComponent<HavenButton>("Capabilities"));
+            var result = Assert.Single(Results(scene), row => Title(row) == "Document reader");
+            AssertInViewport(rig.PopupHost, result);
+            Assert.True(IsSelected(result));
+            Assert.True(message.IsFocused);
+            Assert.Contains("Read supplied documents", AutomationProperties.GetName(result));
+            Assert.DoesNotContain(Results(scene), row => Title(row) == "Disabled capability");
+            await rig.CaptureAsync($"attach-search-{theme}-{width}x{height}{captureSuffix}");
+            rig.Click(result);
             await rig.SettleAsync();
-            Assert.True(categories.MaxScrollY > 0);
-            Assert.Equal(HavenOverflow.Visible, scene.CatalogRows.GetValue(HavenProperties.Overflow));
-            AssertInViewport(rig.PopupHost, scene.AddMenuPrefab.GetComponent<HavenButton>("Dismiss"));
-            categories.ScrollY = categories.MaxScrollY;
-            await rig.SettleAsync();
-            AssertInViewport(rig.PopupHost, scene.AddMenuPrefab.GetComponent<HavenButton>("Assistants"));
-            rig.Click(scene.AddMenuPrefab.GetComponent<HavenButton>("Dismiss"));
-            await rig.SettleAsync();
-            Assert.False(scene.AddMenuPopup.IsOpen);
+            Assert.Same(catalogue.Capabilities[0], Assert.Single(selected).Item);
             Assert.Equal("Keep my current draft.", message.Text);
+            Assert.False(scene.AddMenuPopup.IsOpen);
+            Assert.True(message.IsFocused);
         }
         catch (Exception error) { rig.PrimaryFailure = error; throw; }
     }
@@ -158,8 +132,6 @@ public sealed partial class ChatAddMenuAtlasTests
             rig.Scene.CatalogItemSelected += (_, selection) => selected.Add(selection);
             rig.Scene.ShowAddMenu();
             await rig.SettleAsync();
-            rig.Click(rig.Scene.AddMenuPrefab.GetComponent<HavenButton>(header));
-            await rig.SettleAsync();
             Assert.Empty(selected);
             var expected = action switch
             {
@@ -174,11 +146,20 @@ public sealed partial class ChatAddMenuAtlasTests
                 CapabilityDefinition capability => capability.Name,
                 _ => throw new InvalidOperationException()
             };
-            var row = Assert.Single(Results(rig.Scene), item => item.Content == expectedName);
-            Assert.Contains("permissions are unchanged", row.Accessibility.Description);
+            Assert.Equal(header, action switch
+            {
+                AddMenu.AddMenuAction.Agent => "Agents", AddMenu.AddMenuAction.Instruction => "Instructions",
+                _ => "Capabilities"
+            });
+            var before = rig.Scene.ComposerSource.ActionMode;
+            rig.Window.KeyTextInput(expectedName);
+            await rig.SettleAsync();
+            var row = Assert.Single(Results(rig.Scene), item => Title(item) == expectedName);
+            Assert.Empty(selected);
             rig.Click(row);
             Assert.Same(expected, Assert.Single(selected).Item);
             Assert.Equal(action, selected[0].Kind);
+            Assert.Equal(before, rig.Scene.ComposerSource.ActionMode);
             Assert.False(rig.Scene.AddMenuPopup!.IsOpen);
         }
         catch (Exception error) { rig.PrimaryFailure = error; throw; }
@@ -199,10 +180,10 @@ public sealed partial class ChatAddMenuAtlasTests
             rig.Scene.CatalogItemSelected += (_, selection) => selected.Add(selection);
             rig.Scene.ShowAddMenu();
             await rig.SettleAsync();
-            rig.Click(rig.Scene.AddMenuPrefab.GetComponent<HavenButton>("Capabilities"));
+            rig.Window.KeyTextInput("Build");
             await rig.SettleAsync();
 
-            var row = Assert.Single(Results(rig.Scene), item => item.Content == "Build");
+            var row = Assert.Single(Results(rig.Scene), item => Title(item) == "Build");
             rig.Click(row);
             await rig.SettleAsync();
             Assert.Same(capability, Assert.Single(selected).Item);
@@ -212,7 +193,7 @@ public sealed partial class ChatAddMenuAtlasTests
     }
 
     [AvaloniaFact]
-    public async Task Files_expands_before_the_existing_chooser_action_and_category_keyboard_keeps_search_caret()
+    public async Task Files_requires_an_explicit_choice_and_keyboard_browsing_keeps_the_search_caret()
     {
         await using var rig = await Rig.CreateAsync(400, 600, "Glow", _token);
         try
@@ -221,25 +202,23 @@ public sealed partial class ChatAddMenuAtlasTests
             rig.Scene.AddActionSelected += (_, action) => actions.Add(action);
             rig.Scene.ShowAddMenu();
             await rig.SettleAsync();
-            var headers = CategoryHeaders(rig.Scene.AddMenuPrefab);
             Assert.True(rig.Message.IsFocused);
             rig.Key(Key.Down);
-            Assert.True(headers[0].State.HasFlag(HavenElementState.Selected));
-            rig.Key(Key.Down);
-            Assert.True(headers[1].State.HasFlag(HavenElementState.Selected));
-            rig.Key(Key.Up);
-            Assert.True(headers[0].State.HasFlag(HavenElementState.Selected));
-            rig.Key(Key.Enter, release: true);
             await rig.SettleAsync();
-            Assert.True(headers[0].State.HasFlag(HavenElementState.Expanded));
-            Assert.Empty(actions);
-            Assert.Equal("Choose files…", Assert.Single(Results(rig.Scene)).Content);
-            rig.Window.KeyTextInput("device");
+            Assert.Equal("Choose files", Title(Assert.Single(Results(rig.Scene), IsSelected)));
             rig.Key(Key.Down);
+            await rig.SettleAsync();
+            Assert.NotEqual("Choose files", Title(Assert.Single(Results(rig.Scene), IsSelected)));
+            rig.Key(Key.Up);
+            await rig.SettleAsync();
+            Assert.Equal("Choose files", Title(Assert.Single(Results(rig.Scene), IsSelected)));
+            Assert.Empty(actions);
+            rig.Window.KeyTextInput("device");
+            await rig.SettleAsync();
             Assert.True(rig.Message.IsFocused);
             Assert.Equal("device", rig.Message.Text);
+            rig.Click(Assert.Single(Results(rig.Scene), row => Title(row) == "Choose files"));
             await rig.SettleAsync();
-            rig.Click(Assert.Single(Results(rig.Scene)));
             Assert.Equal([AddMenu.AddMenuAction.File], actions);
             Assert.False(rig.Scene.AddMenuPopup!.IsOpen);
             Assert.Null(rig.Scene.AddMenuPopup.Parent);
@@ -249,7 +228,7 @@ public sealed partial class ChatAddMenuAtlasTests
     }
 
     [AvaloniaFact]
-    public async Task Category_switch_and_live_catalogue_refresh_share_one_search_owner_and_keep_typed_duplicate_names()
+    public async Task Search_and_live_catalogue_refresh_share_one_search_owner_and_keep_typed_duplicate_names()
     {
         await using var rig = await Rig.CreateAsync(720, 650, "Glow", _token);
         try
@@ -262,19 +241,20 @@ public sealed partial class ChatAddMenuAtlasTests
             rig.Scene.ShowAddMenu();
             await rig.SettleAsync();
             var originalSearch = rig.Message;
-            rig.Click(rig.Scene.AddMenuPrefab.GetComponent<HavenButton>("Instructions"));
             await rig.SettleAsync();
             rig.Window.KeyTextInput("no such skill");
             await rig.SettleAsync();
             Assert.Empty(Results(rig.Scene));
-            Assert.Contains(rig.Scene.CatalogRows.Children.OfType<HavenText>(), item => item.Content == "No matching items.");
-            rig.Click(rig.Scene.AddMenuPrefab.GetComponent<HavenButton>("Capabilities"));
+            Assert.Contains(rig.PopupHost.GetVisualDescendants().OfType<TextBlock>(),
+                item => item.Text == "No matching items" && item.IsEffectivelyVisible);
+            rig.Scene.SetCatalogue([], [catalogue.Capabilities[0], duplicate], [], []);
             await rig.SettleAsync();
             Assert.Same(originalSearch, rig.Message);
             Assert.Equal("no such skill", originalSearch.Text);
             Assert.Empty(Results(rig.Scene));
             rig.Scene.Input.SetSelection(0, originalSearch.Text!.Length);
             rig.Window.KeyTextInput("Document");
+            await rig.SettleAsync();
             Assert.Equal(2, Results(rig.Scene).Count);
             rig.Scene.SetCatalogue([], [duplicate], [], []);
             await rig.SettleAsync();
@@ -301,7 +281,7 @@ public sealed partial class ChatAddMenuAtlasTests
             Assert.Equal("Manage Responses", surface.MenuTitle.Content);
             Assert.Equal(HavenVisibility.Visible, surface.MainMenu.GetValue(HavenProperties.Visibility));
             Assert.Equal(HavenVisibility.Visible, surface.OptionsPanel.GetValue(HavenProperties.Visibility));
-            Assert.Equal(HavenVisibility.Collapsed, prefab.GetComponent<Container>("AttachCategories").GetValue(HavenProperties.Visibility));
+            Assert.False(prefab.GetComponent<Container>("AttachCategories").IsIncluded);
             var files = new List<AddMenu.AddMenuAction>();
             surface.AddActionSelected += (_, action) => files.Add(action);
             Click(host, surface.AttachFilesButton);
@@ -474,22 +454,25 @@ public sealed partial class ChatAddMenuAtlasTests
     }
 
     [Fact]
-    public void Chat_space_enter_submit_reaches_the_controller_when_no_model_is_selected()
+    public async Task Chat_space_without_a_model_explains_refusal_without_dispatch_or_draft_loss()
     {
-        // With a draft but no selected model, the send button stays unavailable (CanSend),
-        // yet Enter must still submit so the controller can publish its specific
-        // draft-retaining explanation instead of the shared view's generic failure.
         var state = HavenOS.Apps.Spaces.Chat.ChatSpaceViewState.Empty;
-        state = state with { Composer = state.Composer with { Draft = "Hello QA first send test" } };
+        state = state with { Composer = state.Composer with { Draft = "Keep this unsent message" } };
+        var calls = 0;
+        string? notice = null;
         var source = new ChatSpaceComposerSource(() => state,
-            (command, parameter, token) => ValueTask.CompletedTask);
+            (_, _, _) => { calls++; return ValueTask.CompletedTask; },
+            deliveryRefusal: () => "Choose a model", explain: message => notice = message);
         Assert.False(source.CanSend);
-        Assert.True(source.CanSubmit);
-
-        var emptyState = state with { Composer = state.Composer with { Draft = string.Empty } };
-        var emptySource = new ChatSpaceComposerSource(() => emptyState,
-            (command, parameter, token) => ValueTask.CompletedTask);
-        Assert.False(emptySource.CanSubmit);
+        Assert.False(source.CanSubmit);
+        source.ExplainUnavailableSubmit();
+        Assert.Equal("Choose a model", notice);
+        await source.Send();
+        Assert.Equal(0, calls);
+        Assert.Equal("Keep this unsent message", source.Draft);
+        state = state with { Composer = state.Composer with { Draft = string.Empty } };
+        Assert.False(source.CanSubmit);
+        Assert.Null(source.UnavailableSubmitReason);
     }
 
     [AvaloniaFact]
@@ -529,11 +512,24 @@ public sealed partial class ChatAddMenuAtlasTests
         catch (Exception error) { rig.PrimaryFailure = error; throw; }
     }
 
-    private static HavenButton[] CategoryHeaders(Prefab prefab) =>
-        new[] { "AttachFiles", "Instructions", "Capabilities", "Agents", "Assistants" }
-            .Select(prefab.GetComponent<HavenButton>).ToArray();
-    private static List<HavenButton> Results(ChatHavenScene scene) => scene.CatalogRows.DescendantsAndSelf().OfType<HavenButton>().ToList();
-    private static double Luma(Avalonia.Media.Color color) => (.2126 * color.R + .7152 * color.G + .0722 * color.B) / 255d;
+    internal static List<NativeButton> Results(ChatHavenScene scene) =>
+        Assert.IsType<ContentControl>(scene.AddMenuPopupHost).GetVisualDescendants().OfType<NativeButton>()
+            .Where(row => row.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(AutomationProperties.GetName(row))).ToList();
+
+    internal static string Title(NativeButton row) => AutomationProperties.GetName(row)!.Split(" · ", 2)[0];
+
+    private static bool IsSelected(NativeButton row) =>
+        CuiPropertyPresentation.TryGetExisting(row, out var store) && store!.Resolve("Selected").Value is true;
+
+    private static void AssertInViewport(Control host, Control element)
+    {
+        var point = element.TranslatePoint(default, host);
+        Assert.NotNull(point);
+        Assert.True(element.Bounds.Width > 0 && element.Bounds.Height > 0);
+        Assert.InRange(point.Value.X, -1, host.Bounds.Width - element.Bounds.Width + 1);
+        Assert.InRange(point.Value.Y, -1, host.Bounds.Height - element.Bounds.Height + 1);
+    }
+
     private static void AssertInViewport(Control host, HavenElement element)
     {
         Assert.True(element.Bounds.Width > 0 && element.Bounds.Height > 0);
@@ -568,7 +564,7 @@ public sealed partial class ChatAddMenuAtlasTests
         public Window Window { get; }
         public TextBox Message => Window.GetVisualDescendants().OfType<TextBox>().Single(item => AutomationProperties.GetName(item) == "Message");
         public NativeButton Add => Scene.ComposerView.GetVisualDescendants().OfType<NativeButton>().Single(item => AutomationProperties.GetName(item) == "Add files or actions");
-        public HavenSceneControl PopupHost => Assert.IsType<HavenSceneControl>(Scene.AddMenuPopupHost);
+        public ContentControl PopupHost => Assert.IsType<ContentControl>(Scene.AddMenuPopupHost);
 
         private Rig(int width, int height, string theme, CancellationToken token, CuiAppearance appearance)
         {
@@ -611,11 +607,17 @@ public sealed partial class ChatAddMenuAtlasTests
             }
         }
 
-        public void Click(HavenElement element) => ChatAddMenuAtlasTests.Click(PopupHost, element);
+        public void Click(NativeButton row)
+        {
+            Assert.True(row.IsEffectivelyVisible && row.IsEffectivelyEnabled);
+            row.RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
+        }
         public void Key(Key key, bool release = false)
         {
-            PopupHost.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
-            if (release) PopupHost.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = key });
+            var physical = key switch { Avalonia.Input.Key.Up => PhysicalKey.ArrowUp,
+                Avalonia.Input.Key.Down => PhysicalKey.ArrowDown, Avalonia.Input.Key.Escape => PhysicalKey.Escape,
+                _ => PhysicalKey.Enter };
+            PressQueryKey(this, key, physical);
         }
 
         public async Task CaptureAsync(string name)

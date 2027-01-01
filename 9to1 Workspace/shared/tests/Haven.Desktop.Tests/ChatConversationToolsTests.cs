@@ -100,7 +100,7 @@ public sealed class ChatConversationToolsTests
         Assert.DoesNotContain(image, panel.GetVisualDescendants());
         Assert.Null(TopLevel.GetTopLevel(image));
         Assert.Same(ChatActionGraphImage.Empty, image.Source);
-        Assert.Equal("Advanced Options", Find<TextBlock>(panel, "conversation-tools-text-005").Text);
+        Assert.Equal("More options", Find<TextBlock>(panel, "conversation-tools-text-005").Text);
         var graphButton = Find<Button>(panel, "chat-conversation-graph");
         Assert.True(graphButton.IsEffectivelyVisible);
         Assert.Same(TopLevel.GetTopLevel(panel), TopLevel.GetTopLevel(graphButton));
@@ -314,7 +314,7 @@ public sealed class ChatConversationToolsTests
     }
 
     [Fact]
-    public Task Old_options_close_cannot_reclaim_focus_from_synchronously_reopened_options() =>
+    public Task Options_ignore_reentry_while_detaching_then_reopen_without_losing_the_new_focus() =>
         WithRealRenderer(async token =>
         {
             await using var rig = await ToolsRig.CreateAsync(1000, 760, 1, token);
@@ -329,8 +329,6 @@ public sealed class ChatConversationToolsTests
             var insideOldClose = false;
             var reopened = false;
             Task? originalReopen = null;
-            Popup? replacement = null;
-            Button? replacementClose = null;
             void ReopenDuringDismissal(bool open)
             {
                 if (open || reopened) return;
@@ -342,14 +340,8 @@ public sealed class ChatConversationToolsTests
                     opener, rig.Scene.ToolsView.WorkspaceBounds).AsTask();
                 originalReopen = actual;
                 Assert.True(actual.IsCompletedSuccessfully,
-                    "The replacement must open inside the old Closed callback, without a queued continuation.");
-                replacement = Assert.IsType<Popup>(composer.OptionsPopup);
-                Assert.NotSame(oldPopup, replacement);
-                Assert.Same(retainedPanel, replacement.Child);
-                Assert.True(replacement.IsOpen);
-                replacementClose = Find<Button>(retainedPanel, "options-close");
-                Assert.True(replacementClose.IsFocused,
-                    "The replacement must own focus before the old Closed callback resumes.");
+                    "Re-entry during native detach must settle without a queued retry.");
+                Assert.Null(composer.OptionsPopup);
             }
             bindings.OptionsVisibilityChanged += ReopenDuringDismissal;
             try
@@ -364,10 +356,14 @@ public sealed class ChatConversationToolsTests
                 insideOldClose = true;
                 try { oldPopup.Close(); }
                 finally { insideOldClose = false; }
-                // Assert before any await, dispatcher pump or layout pass.
                 Assert.True(reopened);
-                var currentPopup = Assert.IsType<Popup>(replacement);
-                var currentClose = Assert.IsType<Button>(replacementClose);
+                Assert.Null(composer.OptionsPopup);
+                await composer.OpenOptionsFromAsync(opener, rig.Scene.ToolsView.WorkspaceBounds);
+                var currentPopup = Assert.IsType<Popup>(composer.OptionsPopup);
+                Assert.NotSame(oldPopup, currentPopup);
+                Assert.Same(retainedPanel, currentPopup.Child);
+                Assert.True(currentPopup.IsOpen);
+                var currentClose = Find<Button>(retainedPanel, "options-close");
                 Assert.Same(currentPopup, composer.OptionsPopup);
                 Assert.True(currentClose.IsFocused,
                     "The old popup must not take focus back from its replacement.");
@@ -393,13 +389,12 @@ public sealed class ChatConversationToolsTests
         var context = new object();
         var bindings = new ChatConversationHeaderBindings
         {
-            IsCurrentContext = value => ReferenceEquals(context, value),
-            ToggleTemporary = _ => ValueTask.CompletedTask
+            IsCurrentContext = value => ReferenceEquals(context, value)
         };
         bindings.UpdateConversation(context, "Existing conversation", "Observed model");
-        bindings.SetTemporary(true, false);
-        var view = new ChatConversationHeaderCuiView(bindings) { Width = 720, Height = 240 };
-        var window = new Window { Width = 720, Height = 240, Content = view };
+        bindings.SetReadingEarlier(true);
+        var view = new ChatConversationHeaderCuiView(bindings) { Width = 400, Height = 240 };
+        var window = new Window { Width = 400, Height = 240, Content = view };
         try
         {
             ApplyScale(1d);
@@ -411,14 +406,15 @@ public sealed class ChatConversationToolsTests
             var controls = Find<Control>(view, "chat-conversation-controls");
             var identity = Find<Control>(view, "chat-conversation-identity");
             var originalBounds = view.Bounds;
-            Assert.InRange(originalBounds.Width, 719.5, 720.5);
+            Assert.InRange(originalBounds.Width, 399.5, 400.5);
             Assert.Equal(1d, CuiInterfaceScale.For(host));
             Assert.Equal(0, Grid.GetRow(controls));
             Assert.Equal(1, Grid.GetColumn(controls));
             var physicalSizeChanges = 0;
             view.SizeChanged += (_, _) => physicalSizeChanges++;
 
-            // 720 physical pixels / 1.125 = the existing 640 logical boundary.
+            // At 400 physical pixels these scales straddle the 335 logical
+            // pixel boundary for a header without a mode switcher.
             // None of these resource changes may rely on a SizeChanged notification.
             await ChangeScaleAsync(1.125d, row: 0, column: 1);
             await ChangeScaleAsync(1.25d, row: 1, column: 0);
@@ -910,23 +906,24 @@ public sealed class ChatConversationToolsTests
             _previousAppearance = CuiThemeScopeApplier.DetectAppearance();
             _previousAccessibility = CuiThemeResourceApplier.PublishedAccessibility;
             CuiThemeScopeApplier.ApplyGlobalTheme(CuiTheme.Professional,
-                accessibility: new() { DisplayScale = scale }, appearanceOverride: CuiAppearance.Dark);
+                // Compare settled bounds across popup transitions. The input
+                // normally expands on a timer as soon as it receives focus.
+                accessibility: new() { DisplayScale = scale, ReduceMotion = true }, appearanceOverride: CuiAppearance.Dark);
             var resolver = new ChatGenUiNativeControlResolver();
             Scene = new ChatHavenScene(resolver);
             Host = new HavenSceneControl(new HavenDesktopImageResolver(), resolver) { Root = Scene.Root };
             Window = new Window { Width = width, Height = height, Content = Host, Background = Brushes.Black };
             _footer = Scene.Root.DescendantsAndSelf().OfType<HavenContainer>().Single(item => item.Name == "Footer");
             var context = new object();
-            Scene.BindHeaderActions(value => ReferenceEquals(value, context), _ => ValueTask.CompletedTask);
+            Scene.BindHeaderActions(value => ReferenceEquals(value, context));
             Scene.SetConversationHeader(context, "Existing conversation", "Observed model");
             Scene.ComposerSource.ActionContextIdentity = () => context;
             Scene.ComposerSource.ConversationActions = OptionsOwner;
-            Scene.SetTemporaryControl(true, false);
             var task = RecordedTask(Guid.NewGuid(), 40);
             Scene.BindScopedTaskSummary(() => task);
             Scene.SyncMessages(Enumerable.Range(0, 12).Select(index => new ChatSceneMessage(Guid.NewGuid(),
                 MessageRole.Assistant, $"Existing reply {index + 1}.\n\n" + new string('x', 100),
-                "Assistant", false, "")).ToArray());
+                "Assistant", false, default)).ToArray());
         }
 
         internal static async Task<ToolsRig> CreateAsync(int width, int height, double scale, CancellationToken token)

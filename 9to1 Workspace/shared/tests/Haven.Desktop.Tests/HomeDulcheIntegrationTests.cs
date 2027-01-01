@@ -780,26 +780,26 @@ public sealed partial class HomeDulcheIntegrationTests
     }
 
     [AvaloniaFact]
-    public async Task AtlasSettingsSearchRoutesToLiveMaskedProviderControls()
+    public async Task HomeSettingsSearchRoutesToLiveMaskedProviderControls()
     {
         var root=Directory.CreateTempSubdirectory("dulche-settings-");
         using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(9));
-        using var theme=new CakeOS.Cui.Themes.CuiThemePreferenceContext(new ThemeSource());
-        var handler=new ProviderHandler();
-        using var shell=new HomeAtlasSettingsView(new Border(),new Border(),
-            new DulcheLocalClient(new UserPreferencesService(new Paths(root.FullName)),handler),
-            ()=>throw new InvalidOperationException("Unexpected legacy destination."),
-            (op,token)=>op(token),theme);
+        await using var theme = new NativeHomeThemePreferences(Path.Combine(root.FullName, "preferences.json"),
+            new(HavenOS.Home.Core.HomeDataScope.DeviceLocal, "provider-test"), UserPreferencesService.ProjectLegacyHomeTheme,
+            _ => ValueTask.FromResult(true), action => Avalonia.Threading.Dispatcher.UIThread.Post(action));
+        var handler = new ProviderHandler();
+        var shell = new HomeSettingsDestinationPage(theme, _ => Task.CompletedTask,
+            new DulcheLocalClient(new UserPreferencesService(new Paths(root.FullName)), handler));
         var window=new Window {Width=1280,Height=900,Content=shell};window.Show();
         try
         {
-            shell.Activate();
+            await shell.ActivateAsync(deadline.Token);
             T Named<T>(string label) where T:Control => shell.GetVisualDescendants().OfType<T>().Single(c=>AutomationProperties.GetName(c)==label);
             Button ByText(string name)=>shell.GetVisualDescendants().OfType<Button>().Single(b=>b.Content?.ToString()==name);
             var search=Named<TextBox>("Search settings");search.Text="Providers";
-            while(!shell.GetVisualDescendants().OfType<Button>().Any(b=>AutomationProperties.GetName(b)=="Global › AI › Providers"))
+            while(!shell.GetVisualDescendants().OfType<Button>().Any(b=>AutomationProperties.GetName(b)=="Model Providers"))
                 await Task.Delay(10,deadline.Token);
-            Named<Button>("Global › AI › Providers").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Named<Button>("Model Providers").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             while(!shell.GetVisualDescendants().OfType<ComboBox>().Any(c=>AutomationProperties.GetName(c)=="External inference model IDs"))
                 await Task.Delay(10,deadline.Token);
             var ids=Named<ComboBox>("External inference model IDs");
@@ -814,7 +814,12 @@ public sealed partial class HomeDulcheIntegrationTests
             shell.Deactivate();Assert.Equal("",token.Text);Assert.False(token.RevealPassword);
             Assert.Equal(1,handler.Issuances);
         }
-        finally { window.Close();root.Delete(true); }
+        finally
+        {
+            await shell.CloseAndDrainAsync();
+            window.Close();
+            root.Delete(true);
+        }
     }
 
     private sealed class ThemeSource : CakeOS.Cui.Themes.ICuiThemePreferenceSource

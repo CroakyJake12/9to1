@@ -85,14 +85,14 @@ public sealed partial class ChatCloudPermissionCallerTests
             // Observe the actual completed response row while the page still owns its
             // asynchronous cleanup. The scene's sending gate has not yet been republished.
             var response = Assert.Single(rig.Conversations.Messages, message => message.Role == MessageRole.Assistant);
-            var retry = MessageActionScene(page).Messages.GetItem(response.Id.ToString("N"))
-                .GetComponent<HavenButton>("MessageRetry");
-            Assert.False(retry.GetValue(HavenProperties.Enabled));
+            scope.Window.UpdateLayout();
+            var retry = TranscriptControls.Action(TranscriptControls.Message(MessageActionScene(page), response.Id), "retry");
+            Assert.False(retry.IsEffectivelyEnabled);
             var publications = new ConcurrentQueue<(int Thread, bool SceneAccess, bool GlobalAccess, bool SendCompleted)>();
             var observed = 0;
-            retry.Invalidated += (_, _) =>
+            retry.PropertyChanged += (_, _) =>
             {
-                if (!retry.GetValue(HavenProperties.Enabled) || Interlocked.Exchange(ref observed, 1) != 0) return;
+                if (!retry.IsEffectivelyEnabled || Interlocked.Exchange(ref observed, 1) != 0) return;
                 publications.Enqueue((Environment.CurrentManagedThreadId, page.Scene.Dispatcher.CheckAccess(),
                     Dispatcher.UIThread.CheckAccess(), sending.IsCompleted));
             };
@@ -114,8 +114,8 @@ public sealed partial class ChatCloudPermissionCallerTests
                 $"Row invalidation ran on thread {publication.Thread}; scene owner {sceneThread}; global dispatcher access {publication.GlobalAccess}.");
             Assert.Equal(sceneThread, publication.Thread);
             Assert.False(publication.SendCompleted);
-            Assert.True(retry.GetValue(HavenProperties.Enabled));
-            Assert.False(retry.State.HasFlag(HavenElementState.Disabled));
+            Assert.True(retry.IsEffectivelyEnabled);
+            Assert.True(retry.IsEnabled);
             Assert.False(page.IsSending);
             Assert.Equal(nextDraft, page.ComposerInput.Text);
             Assert.Equal(2, rig.Client.Dispatches);

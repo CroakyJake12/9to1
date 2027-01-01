@@ -37,6 +37,7 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
     private bool _closing, _reclaiming;
     private double _workspaceWidth, _workspaceHeight, _lastScale;
     private Rect? _lastWorkspace;
+    private Size _lastToolSize;
     private Exception? _popupFailure;
     internal event EventHandler? LayoutObserved;
     internal Popup? ActivePopup => _popup;
@@ -155,8 +156,11 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
         // Observe only this leaf's geometry. No window/tree scan, timer or transcript rebuild.
         LayoutObserved?.Invoke(this, EventArgs.Empty);
         var current = WorkspaceBounds();
-        if (_lastWorkspace == current) return;
+        // Scaling can resize the tools without moving the right-aligned
+        // conversation boundary. The panel must still clear the taller row.
+        if (_lastWorkspace == current && _lastToolSize == Bounds.Size) return;
         _lastWorkspace = current;
+        _lastToolSize = Bounds.Size;
         if (_popup is not null) FitPanel();
         else if (_initialization?.IsCompletedSuccessfully == true) SynchronizePanel();
         _composer.RefitExternalOptions();
@@ -207,8 +211,8 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
         {
             PlacementTarget = this,
             Placement = PlacementMode.AnchorAndGravity,
-            PlacementAnchor = PopupPositioning.PopupAnchor.TopLeft,
-            PlacementGravity = PopupPositioning.PopupGravity.BottomRight,
+            PlacementAnchor = PopupPositioning.PopupAnchor.BottomRight,
+            PlacementGravity = PopupPositioning.PopupGravity.BottomLeft,
             PlacementConstraintAdjustment = PopupPositioning.PopupPositionerConstraintAdjustment.None,
             IsLightDismissEnabled = true,
             OverlayDismissEventPassThrough = true,
@@ -251,16 +255,14 @@ internal sealed class ChatConversationToolsCuiView : ContentControl, IDisposable
         var scale = InterfaceScale;
         var gap = 8 * scale;
         var width = Math.Max(1, Math.Min(340 * scale, workspace.Width));
-        var verticalOffset = Bounds.Height + gap;
-        var horizontalOffset = Bounds.Width - width;
-        var left = Math.Max(workspace.Left, Math.Min(origin.X + horizontalOffset, workspace.Right - width));
-        var top = Math.Max(workspace.Top, origin.Y + verticalOffset);
+        // The host and its workspace share a right edge. Anchor the
+        // popup there so that a native remeasure cannot reuse an old width.
+        var top = origin.Y + Bounds.Height + gap;
         CuiPropertyPresentation.Set(panel, "Width", width, CuiPropertyLevel.Overlay, "Conversation tools viewport");
         CuiPropertyPresentation.Set(panel, "MaxWidth", width, CuiPropertyLevel.Overlay, "Conversation tools viewport");
         CuiPropertyPresentation.Set(panel, "MaxHeight", Math.Max(1, workspace.Bottom - top), CuiPropertyLevel.Overlay, "Conversation tools viewport");
         popup.PlacementTarget = this;
-        popup.HorizontalOffset = left - origin.X;
-        popup.VerticalOffset = top - origin.Y;
+        popup.VerticalOffset = gap;
     }
 
     private void OnPanelKeyDown(object? sender, KeyEventArgs args)

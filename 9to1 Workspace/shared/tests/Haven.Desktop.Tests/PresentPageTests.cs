@@ -1,4 +1,8 @@
 using Avalonia.Controls;
+using Avalonia.Automation;
+using Avalonia.VisualTree;
+using Haven.Infrastructure;
+using System.IO.Compression;
 using Avalonia.Headless.XUnit;
 using Haven.Application;
 using Haven.Core;
@@ -28,7 +32,9 @@ public sealed class PresentPageTests
         Assert.Equal("Coursework deck", scene.DeckTitleInput.Text);
         Assert.Equal("Evidence", scene.SlideTitleInput.Text);
         Assert.Equal("Main point", scene.BodyInput.Text);
-        Assert.Contains("1 richer 9to1 element preserved in this slide.", scene.RichContentText.Content, StringComparison.Ordinal);
+        Assert.Equal("2 objects on this slide", scene.RichContentText.Content);
+        Assert.Contains(document.Slides[0].Elements, item => item.Kind == PresentElementKind.GenUi &&
+            item.GenUiMarkup == "<Chart />" && item.AlternativeText == "Interactive chart");
         Assert.Equal(HavenAccessibleRole.Input, scene.DeckTitleInput.Accessibility.Role);
         Assert.Equal(HavenAccessibleRole.Input, scene.SlideTitleInput.Accessibility.Role);
         Assert.Equal(HavenAccessibleRole.Input, scene.BodyInput.Accessibility.Role);
@@ -75,12 +81,24 @@ public sealed class PresentPageTests
             Assert.Equal("Opening result", repository.LastSaved?.Slides[0].Title);
             Assert.Equal("Explain the evidence", repository.LastSaved?.Slides[0].SpeakerNotes);
 
-            var destination = Path.Combine(Path.GetTempPath(), "present-focused.pptx");
-            Assert.True(await page.ExportToPathAsync(destination));
-            Assert.Equal(destination, exporter.LastPath);
-            Assert.NotSame(page.Document, exporter.LastDocument);
-            Assert.Equal(System.Text.Json.JsonSerializer.Serialize(page.Document),
-                System.Text.Json.JsonSerializer.Serialize(exporter.LastDocument));
+            var folder = Directory.CreateTempSubdirectory("present-export-");
+            try
+            {
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+                deadline.CancelAfter(TimeSpan.FromSeconds(75));
+                var destination = Path.Combine(folder.FullName, "reviewed.pptx");
+                var export = page.ExportToPathAsync(destination, deadline.Token);
+                if (OfficeLayoutSession.Supported)
+                    await ConfirmPptxReviewAsync(window, export, destination, deadline.Token);
+                Assert.True(await export.WaitAsync(deadline.Token), page.Route.StatusText.Content);
+                Assert.NotSame(page.Document, exporter.LastDocument);
+                Assert.Equal(System.Text.Json.JsonSerializer.Serialize(page.Document),
+                    System.Text.Json.JsonSerializer.Serialize(exporter.LastDocument));
+                using var archive = ZipFile.OpenRead(destination);
+                using var reader = new StreamReader(archive.GetEntry("ppt/slides/slide1.xml")!.Open());
+                Assert.Contains("Key finding", await reader.ReadToEndAsync(deadline.Token));
+            }
+            finally { folder.Delete(true); }
         }
         finally { window.Content = null; window.Close(); }
     }
@@ -110,8 +128,10 @@ public sealed class PresentPageTests
             Assert.NotNull(shape.VectorShape);
 
             var commands = new HavenSceneRenderer().Render(page.SceneRoot);
-            var geometry = commands.OfType<HavenGeometryCommand>().Last(command =>
-                command.Geometry.Path.Figures.SelectMany(figure => figure.Segments).Any(segment => segment is HavenCubicBezierSegment));
+            var geometry = commands.OfType<Haven.Desktop.Views.Pages.Work.WorkVectorCommand>().Last(command =>
+                command.Shape.Paths.SelectMany(path => path.Subpaths).SelectMany(path => path.Nodes)
+                    .Any(node => node.IncomingSegment == DocumentVectorSegmentKind.Cubic &&
+                        node.Control1 is not null && node.Control2 is not null));
             var beforeX = shape.X;
             var shapeId = shape.Id;
             // Drawing commands inside the paper transform use document pixels.
@@ -339,6 +359,42 @@ public sealed class PresentPageTests
         }
     }
 
+    // Follow the same review and commit boundary as the desktop user. A failure
+    // cannot strand the test in an unanswered retry or overwrite a prior export.
+    internal static async Task ConfirmPptxReviewAsync(Window owner, Task<bool> export, string destination, CancellationToken token)
+    {
+        Assert.True(OfficeLayoutSession.Available, "Stage the verified Office package and fonts for desktop tests.");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(60));
+        while (!export.IsCompleted)
+        {
+            owner.UpdateLayout();
+            var review = owner.OwnedWindows.SingleOrDefault(window => window.Title == "Export from Present");
+            if (review is not null)
+            {
+                review.UpdateLayout();
+                var buttons = review.GetVisualDescendants().OfType<Avalonia.Controls.Button>()
+                    .Where(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled).ToArray();
+                Assert.False(File.Exists(destination));
+                if (buttons.Any(button => AutomationProperties.GetName(button) == "Retry file review"))
+                {
+                    var error = string.Join(" ", TranscriptControls.Text(review));
+                    review.Close();
+                    Assert.Fail("Office could not render the presentation. " + error);
+                }
+                if (buttons.SingleOrDefault(button => AutomationProperties.GetName(button) == "Export PPTX") is { } accept)
+                {
+                    Assert.Contains(review.GetVisualDescendants().OfType<Avalonia.Controls.Image>(),
+                        image => image.IsEffectivelyVisible && image.Source is not null);
+                    TranscriptControls.Press(accept);
+                    return;
+                }
+            }
+            await Task.Delay(20, deadline.Token);
+        }
+        Assert.Fail("Export finished without reviewing the presentation.");
+    }
+
     private sealed class FakePresentExporter : IPresentExportService
     {
         public IReadOnlyList<string> ExportExtensions { get; } = [".pptx"];
@@ -346,7 +402,10 @@ public sealed class PresentPageTests
         public PresentDocument? LastDocument { get; private set; }
         public Task<string> ExportAsync(PresentDocument document, string destinationPath, CancellationToken cancellationToken)
         {
-            cancellationToken.ThrowIfCancellationRequested(); LastDocument = document; LastPath = destinationPath; return Task.FromResult(destinationPath);
+            cancellationToken.ThrowIfCancellationRequested();
+            LastDocument = document;
+            LastPath = destinationPath;
+            return new PresentPptxExportService().ExportAsync(document, destinationPath, cancellationToken);
         }
     }
 }

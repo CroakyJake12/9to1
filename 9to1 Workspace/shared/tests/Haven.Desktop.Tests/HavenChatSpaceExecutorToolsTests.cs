@@ -1,21 +1,21 @@
 using System.Text.Json;
 using Haven.Application;
 using Haven.Core;
+using Haven.Infrastructure;
 using Haven.Desktop.Views.Pages.Chat;
 using HavenOS.Apps.Spaces.Chat;
 using Xunit;
 
 namespace Haven.Desktop.Tests;
 
-/// <summary>Spaces executor forwarding proof: the Desktop turn executor passes the request's
-/// tool grant, workspace root, resolved capabilities and the user's permissions into the
-/// canonical chat service, so collaborative sends and supervised assignments execute tools
-/// per participant instead of degrading to text. Real service + real workspace runtime,
-/// fake ollama/conversations at the owned boundaries.</summary>
+/// <summary>Check roster admission on the desktop and the effective tool ceiling
+/// on directed, assignment and procedure calls in the real chat service. Provider
+/// replies and messages are local fixtures. The workspace runtime writes real files.</summary>
 public sealed class HavenChatSpaceExecutorToolsTests
 {
     private sealed record Rig(
         HavenChatSpaceTurnExecutor Executor,
+        ChatSessionService Sessions,
         StubConversations Conversations,
         string WorkspaceRoot,
         Conversation Conversation,
@@ -48,7 +48,7 @@ public sealed class HavenChatSpaceExecutorToolsTests
             CollaborativeParticipant.Create("video-participant", "Video", "worker", "VIDEO-MARKER instructions",
                 "memory-video", modelId: "executor-tools-model"),
         ]);
-        return new Rig(executor, conversations, wsRoot, conversation, collaboration);
+        return new Rig(executor, service, conversations, wsRoot, conversation, collaboration);
     }
 
     private static ChatSpaceCollaborativeTurnRequest Request(Rig rig, string prompt) =>
@@ -82,7 +82,35 @@ public sealed class HavenChatSpaceExecutorToolsTests
     }
 
     [Fact]
-    public async Task Executor_collaborative_send_forwards_tool_context_to_participant()
+    public async Task Executor_refuses_a_missing_or_stale_chat_roster_before_tools_or_messages()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var root = Directory.CreateTempSubdirectory("executor-admission-");
+        try
+        {
+            var rig = CreateRig(root.FullName);
+            var request = Request(rig, "create the file") with
+                { DirectedParticipantIds = ["coder-participant"], DirectedToAllAgents = false };
+            var missing = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                rig.Executor.ExecuteCollaborativeAsync(request, rig.Collaboration, null, token));
+            Assert.Equal("Open the saved roster first.", missing.Message);
+
+            var paths = new Paths(root.FullName);
+            await AssistantTeamStoreTests.InitializeChatAsync(paths, rig.Conversation.Id, token);
+            var saved = await new AssistantTeamStore(paths).SaveAsync(
+                AssistantTeam.Create("Updated team", ["coder-participant", "other-participant"], rig.Conversation.Id), token);
+            var snapshot = new ChatCoordinationSnapshot(rig.Conversation, Guid.NewGuid(), saved, false);
+            var stale = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                rig.Executor.ExecuteCollaborativeAsync(request with { Coordination = snapshot }, rig.Collaboration, null, token));
+            Assert.Contains("Choose and save the participants", stale.Message);
+            Assert.Empty(rig.Conversations.Messages);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(rig.WorkspaceRoot));
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public async Task Directed_collaborative_service_forwards_tool_context_only_to_the_selected_participant()
     {
         var token = TestContext.Current.CancellationToken;
         var root = Directory.CreateTempSubdirectory("executor-collab-");
@@ -95,7 +123,9 @@ public sealed class HavenChatSpaceExecutorToolsTests
                 DirectedToAllAgents = false,
             };
 
-            var outcome = await rig.Executor.ExecuteCollaborativeAsync(request, rig.Collaboration, null, token);
+            var outcome = await rig.Sessions.SendCollaborativeAsync(request.Conversation, rig.Collaboration,
+                request.Prompt, request.Model, EffortLevel.Medium, request.ToolGrant, request.DirectedParticipantIds,
+                request.DirectedToAllAgents, workspaceRoot: request.WorkspaceRoot, cancellationToken: token);
 
             Assert.Equal(["coder-participant"], outcome.RespondedParticipantIds);
             Assert.Equal("created-by-coder", File.ReadAllText(Path.Combine(rig.WorkspaceRoot, "collab-coder.txt")));
@@ -242,7 +272,7 @@ public sealed class HavenChatSpaceExecutorToolsTests
     private sealed class Paths(string root) : IAppPaths
     {
         public string DataDirectory => root;
-        public string DatabasePath => Path.Combine(root, "unused.db");
+        public string DatabasePath => Path.Combine(root, "conversations.db");
         public string BrowserProfileDirectory => Path.Combine(root, "browser");
         public string AttachmentsDirectory => Path.Combine(root, "attachments");
         public string LogsDirectory => Path.Combine(root, "logs");

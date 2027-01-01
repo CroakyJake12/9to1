@@ -405,7 +405,9 @@ public sealed class ConversationCompactionRepositoryTests
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var token = deadline.Token;
         using var database = await CompactionTestDatabase.CreateAsync(token);
-        var (conversation, history) = CompactionTestDatabase.History(temporary: false);
+        // The final user input is still awaiting its first response. A
+        // completed pair must never be admitted again on this branch.
+        var (conversation, history) = CompactionTestDatabase.History(temporary: false, count: 13);
         await database.StoreAsync(conversation, history, token);
         var replacement = await database.CaptureCompactionAsync(conversation.Id, history.Take(8).ToArray(), token);
         await database.Conversations.CommitCompactionAsync(conversation.Id, replacement, token);
@@ -413,7 +415,7 @@ public sealed class ConversationCompactionRepositoryTests
         await using var invocation = tracked.BindInvocation(conversation.Id, replacement.SourceBranchId!.Value);
         var contextSource = Assert.IsAssignableFrom<IConversationBranchPromptContextSource>(invocation);
         await Assert.ThrowsAsync<InvalidOperationException>(() => contextSource.GetPromptContextAsync(token));
-        await invocation.AdmitExistingUserInputAsync(history[^2], token);
+        await invocation.AdmitExistingUserInputAsync(history[^1], token);
         var b = await database.Production.CreateBranchAsync(conversation.Id, replacement.SourceBranchId.Value,
             history[3].Id, "Different current branch", ConversationBranchReason.Manual, token);
 

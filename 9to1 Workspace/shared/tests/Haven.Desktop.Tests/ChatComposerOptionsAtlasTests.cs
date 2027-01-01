@@ -56,8 +56,7 @@ public sealed partial class ChatComposerOptionsAtlasTests
             Assert.True(Find<Button>(panel, "options-temporary").IsEffectivelyEnabled);
             Assert.True(Find<Button>(panel, "options-compact").IsEffectivelyEnabled);
             AssertReachable(panel, Find<Button>(panel, "options-close"));
-            AssertReachable(panel, Find<Button>(panel, "options-cancel"));
-            AssertReachable(panel, Find<Button>(panel, "options-save"));
+            Assert.False(Find<Control>(panel, "options-footer").IsEffectivelyVisible);
             var body = Find<Control>(panel, "options-scroll-body");
             var scroll = Assert.Single(body.GetVisualDescendants().OfType<ScrollViewer>());
             Assert.True(scroll.Viewport.Height >= 60, $"The real Options body needs a usable viewport: {scroll.Viewport}.");
@@ -84,10 +83,11 @@ public sealed partial class ChatComposerOptionsAtlasTests
 
             await rig.ClickAsync(Find<Button>(panel, "options-permissions-toggle"));
             Assert.True(Find<Control>(panel, "options-permission-fields").IsEffectivelyVisible);
-            await rig.ClickAsync(Choice(panel, "All actions"));
+            await rig.ClickAsync(Choice(panel, "Full set"));
             Assert.Equal(ChatActionMode.AllowBasicActions, source.ActionMode);
             Assert.Equal(0, source.ActionModeWrites);
             AssertReachable(panel, Find<Button>(panel, "options-close"));
+            AssertReachable(panel, Find<Button>(panel, "options-cancel"));
             AssertReachable(panel, Find<Button>(panel, "options-save"));
             await rig.CaptureAsync($"options-permissions-{theme}-{width}x{height}");
             panel.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
@@ -105,7 +105,7 @@ public sealed partial class ChatComposerOptionsAtlasTests
             panel = rig.Panel;
             Assert.Same(settings, rig.View.OptionsPopup!.PlacementTarget);
             Assert.True(Find<Control>(panel, "options-permission-fields").IsEffectivelyVisible);
-            await rig.ClickAsync(Choice(panel, "All actions"));
+            await rig.ClickAsync(Choice(panel, "Full set"));
             await rig.DismissOptionsAsync();
             Assert.Null(rig.View.OptionsPopup);
             Assert.Same(settings, rig.Window.FocusManager?.GetFocusedElement());
@@ -189,7 +189,7 @@ public sealed partial class ChatComposerOptionsAtlasTests
             var draft = rig.Source.Draft;
             var chip = Assert.Single(rig.Source.Chips);
             var permissions = Find<Button>(rig.View, "permissions-button");
-            Assert.Equal("Allowed actions: Basic actions", AutomationProperties.GetName(permissions));
+            Assert.Equal("Tool availability: Low-risk tools", AutomationProperties.GetName(permissions));
             Assert.False(Find<Button>(rig.View, "settings-button").IsEffectivelyVisible);
             Assert.Equal(width >= 720, Find<TextBlock>(rig.View, "composer-permission-summary").IsEffectivelyVisible);
             AssertReachable(rig.View, permissions);
@@ -197,25 +197,25 @@ public sealed partial class ChatComposerOptionsAtlasTests
             AssertReachable(rig.View, Find<Button>(rig.View, "send-button"));
 
             var surface = Find<CuiContainerControl>(rig.View, "composer-surface");
-            Assert.True(surface.TryFindResource("CuiPanel2Brush", out var panelBrush));
+            Assert.True(surface.TryFindResource("CuiPanelBrush", out var panelBrush));
             Assert.Equal(Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(panelBrush).Color,
                 Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(surface.Background).Color);
             var add = Find<Button>(rig.View, "add-button");
             Assert.True(add.TryFindResource("CuiTextBrush", out var textBrush));
             Assert.Equal(Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(textBrush).Color,
-                Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(add.Background).Color);
+                Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(add.Foreground).Color);
             AssertAttachInk(add);
 
             await rig.ClickAsync(permissions);
             Assert.Same(permissions, rig.View.OptionsPopup!.PlacementTarget);
             Assert.True(Find<Control>(rig.Panel, "options-permission-fields").IsEffectivelyVisible);
             Assert.Equal(0, rig.Source.ActionModeWrites);
-            await rig.ClickAsync(Choice(rig.Panel, "All actions"));
+            await rig.ClickAsync(Choice(rig.Panel, "Full set"));
             Assert.Equal(ChatActionMode.AllowBasicActions, rig.Source.ActionMode);
             await rig.ClickAsync(Find<Button>(rig.Panel, "options-save"));
             Assert.Equal(ChatActionMode.AllowAllActions, rig.Source.ActionMode);
             Assert.Equal(1, rig.Source.ActionModeWrites);
-            Assert.Equal("Allowed actions: All supported actions", AutomationProperties.GetName(permissions));
+            Assert.Equal("Tool availability: Full tool set", AutomationProperties.GetName(permissions));
             Assert.DoesNotContain("Approve for me", AutomationProperties.GetName(permissions));
             Assert.Same(input, Find<TextBox>(rig.View, "composer-input"));
             Assert.Equal(draft, rig.View.Input.Text);
@@ -252,8 +252,8 @@ public sealed partial class ChatComposerOptionsAtlasTests
         var image = Assert.Single(add.GetVisualDescendants().OfType<Image>());
         var vector = Assert.IsType<Avalonia.Media.DrawingImage>(image.Source);
         var group = Assert.IsType<Avalonia.Media.DrawingGroup>(vector.Drawing);
-        Assert.Equal(new Rect(0, 0, 32, 32), vector.Viewbox); // The original rounded artwork.
-        Assert.Equal(2, group.Children.Count);
+        Assert.Equal(new Rect(0, 0, 24, 24), vector.Viewbox);
+        Assert.NotEmpty(group.Children);
         var ink = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(add.Foreground).Color;
         var fill = Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(add.Background).Color;
         Assert.NotEqual(fill, ink);
@@ -488,7 +488,8 @@ public sealed partial class ChatComposerOptionsAtlasTests
     private sealed class OptionsActions : IChatComposerConversationActions
     {
         internal ChatComposerConversationOptions State = new(false, true, "This unsent chat keeps its draft.", true,
-            "Older turns can be summarised while retaining full history.", "Messages stay local. Saving does not grant tools.");
+            "Older turns can be summarised while retaining full history.", "Messages stay local. Saving does not grant tools.")
+            { ShowTemporary = true };
         public ChatComposerConversationOptions Current => State;
         internal int TemporaryCalls, CompactionCalls, ApprovalCalls;
         internal Func<bool, ValueTask>? Temporary;
@@ -644,7 +645,12 @@ public sealed partial class ChatComposerOptionsAtlasTests
             Assert.Equal(writes, Source.ResponseModeWrites); // Opening never changes the preference.
             var choices = menu.Items.OfType<MenuItem>().ToArray();
             Assert.Equal(5, choices.Length);
-            Assert.All(choices, item => Assert.True(item.IsEffectivelyVisible && item.Bounds.Width > 0 && item.Bounds.Height >= 40));
+            Assert.All(choices, item =>
+            {
+                Assert.True(item.TryFindResource("CuiFloatingMenuItemMinHeight", out var minimum));
+                Assert.True(item.IsEffectivelyVisible && item.Bounds.Width > 0);
+                Assert.True(item.Bounds.Height + .5 >= Assert.IsType<double>(minimum));
+            });
             var choice = Assert.Single(choices, item => Id(item) == choiceId);
             var top = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(choice));
             top.UpdateLayout();

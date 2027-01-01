@@ -180,6 +180,7 @@ public sealed partial class AssistantOriginalMemoryTests
         void Demand(Exception cause)
         {
             if (known.Contains(cause)) return;
+            Assert.True(cause is AggregateException, $"An unobserved generated UI cause reached the owner: {cause}");
             var group = Assert.IsType<AggregateException>(cause); Assert.NotEmpty(group.InnerExceptions);
             foreach (var child in group.InnerExceptions) Demand(child);
         }

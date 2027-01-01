@@ -12,11 +12,8 @@ using Haven.Desktop.HavenUI.Backend;
 using Haven.Desktop.Services;
 using Haven.Desktop.Views.Pages.Chat;
 using Haven.Desktop.Views.Shell.TopRail;
-using Haven.UI;
 using HavenOS.Apps.Assistants.Contracts;
-using Container = Haven.UI.Components.Container;
-using HavenButton = Haven.UI.Components.Button;
-using HavenText = Haven.UI.Components.Text;
+using static Haven.Desktop.Tests.ChatAddMenuAtlasTests;
 using NativeButton = Avalonia.Controls.Button;
 
 namespace Haven.Desktop.Tests;
@@ -54,12 +51,13 @@ public sealed class ChatAddMenuNativePopupTests
             window.UpdateLayout();
 
             var popup = Assert.IsType<Avalonia.Controls.Primitives.Popup>(scene.AddMenuPopup);
-            var popupHost = Assert.IsType<HavenSceneControl>(scene.AddMenuPopupHost);
+            var popupHost = Assert.IsType<ContentControl>(scene.AddMenuPopupHost);
             await SettlePopupHostAsync(window, popupHost, requireNativePopup);
             Assert.True(popup.IsOpen);
             Assert.Same(scene.ComposerView, popup.Parent);
             Assert.Equal(OperatingSystem.IsLinux(), popup.ShouldUseOverlayLayer);
-            Assert.Same(scene.AddMenuPrefab, popupHost.Root);
+            Assert.Same(popupHost, popup.Child);
+            Assert.IsAssignableFrom<Control>(popupHost.Content);
             var popupTopLevel = TopLevel.GetTopLevel(popupHost);
             if (requireNativePopup && !OperatingSystem.IsLinux())
             {
@@ -80,9 +78,9 @@ public sealed class ChatAddMenuNativePopupTests
             var composerTop = scene.ComposerView.TranslatePoint(default, window)!.Value.Y;
             var anchorTop = addButton.TranslatePoint(default, window)!.Value.Y;
             Assert.Equal(composerTop - anchorTop - 8, popup.VerticalOffset, 3);
-            Assert.True(popupHost.SurfaceMetrics.Viewport.Width < window.ClientSize.Width);
-            Assert.True(popupHost.SurfaceMetrics.Viewport.Width > 240);
-            Assert.True(popupHost.SurfaceMetrics.Viewport.Height < window.ClientSize.Height);
+            Assert.True(popupHost.Bounds.Width < window.ClientSize.Width);
+            Assert.True(popupHost.Bounds.Width > 240);
+            Assert.True(popupHost.Bounds.Height < window.ClientSize.Height);
             Assert.True(popupHost.IsVisible);
             AssertOwnerLocalBounds(window, popupHost);
 
@@ -96,29 +94,10 @@ public sealed class ChatAddMenuNativePopupTests
                     Path.Combine(captureDirectory, "chat-add-menu-native-popup.png"));
             }
 
-            // The five inline categories reuse the existing catalogue and original action IDs;
-            // expansion does not replace or resize the actual composer.
-            Assert.Equal("Attach to Chat", scene.AddMenuPrefab.GetComponent<HavenText>("MenuTitle").Content);
-            Assert.Equal(HavenVisibility.Visible, scene.AddMenuPrefab.GetComponent<Container>("AttachCategories")
-                .GetValue(HavenProperties.Visibility));
-            Assert.Equal(HavenVisibility.Collapsed, scene.AddMenuPrefab.GetComponent<Container>("MainMenu")
-                .GetValue(HavenProperties.Visibility));
-            Assert.Equal(HavenVisibility.Collapsed, scene.CatalogSearch.GetValue(HavenProperties.Visibility));
+            Assert.Empty(popupHost.GetVisualDescendants().OfType<TextBox>());
+            Assert.Contains(Results(scene), row => Title(row) == "Choose files");
+            Assert.Contains(Results(scene), row => Title(row) == "Permissions");
             Assert.True(message.IsFocused);
-            var menuRouter = new HavenInputRouter(popupHost.Root!);
-            Click(menuRouter, scene.AddMenuPrefab.GetComponent<HavenButton>("Agents"));
-            await SettlePopupHostAsync(window, popupHost, requireNativePopup);
-            Assert.Equal(HavenVisibility.Visible, scene.CatalogPanel.GetValue(HavenProperties.Visibility));
-            AssertOwnerLocalBounds(window, popupHost);
-            Assert.Equal(HavenVisibility.Collapsed, scene.AddMenuPrefab.GetComponent<Container>("MainMenu")
-                .GetValue(HavenProperties.Visibility));
-            Assert.Same(scene.AddMenuPrefab.GetComponent<Container>("AttachSpecialistsSection"), scene.CatalogPanel.Parent);
-            Assert.Equal(HavenVisibility.Collapsed, scene.CatalogSearch.GetValue(HavenProperties.Visibility));
-            Click(menuRouter, scene.AddMenuPrefab.GetComponent<HavenButton>("Agents"));
-            await SettlePopupHostAsync(window, popupHost, requireNativePopup);
-            Assert.Equal(HavenVisibility.Collapsed, scene.CatalogPanel.GetValue(HavenProperties.Visibility));
-            Assert.Equal(HavenVisibility.Visible, scene.AddMenuPrefab.GetComponent<Container>("AttachCategories")
-                .GetValue(HavenProperties.Visibility));
 
             // The new Assistants category displays only canonical configured Assistant snapshots,
             // and selecting one forwards the exact identity for the shell's guarded open route.
@@ -130,17 +109,14 @@ public sealed class ChatAddMenuNativePopupTests
                 new AssistantIdentity("fixture-den", "personal", "configured-specialist"), 3,
                 ConfiguredIdentityKind.Specialist,
                 new AssistantConfiguration { Name = "Not an Assistant row" }, []);
-            scene.SetAssistantCatalogue([assistant, specialist]);
             var selectedAssistants = new List<AddMenuSelection>();
             scene.CatalogItemSelected += (_, selection) => selectedAssistants.Add(selection);
-            scene.ShowAddMenu();
+            scene.SetAssistantCatalogue([assistant, specialist]);
             await SettlePopupHostAsync(window, popupHost, requireNativePopup);
-            Click(new HavenInputRouter(popupHost.Root!), scene.AddMenuPrefab.GetComponent<HavenButton>("Assistants"));
-            await SettlePopupHostAsync(window, popupHost, requireNativePopup);
-            var assistantRow = Assert.Single(scene.CatalogRows.DescendantsAndSelf().OfType<HavenButton>());
-            Assert.Equal("Configured Helper", assistantRow.Content);
-            Assert.Contains("Open this Assistant", assistantRow.Accessibility.Description);
-            Click(new HavenInputRouter(popupHost.Root!), assistantRow);
+            Assert.DoesNotContain(Results(scene), row => Title(row) == specialist.Configuration.Name);
+            var assistantRow = Assert.Single(Results(scene), row => Title(row) == assistant.Configuration.Name);
+            Assert.Contains("Open in Assistants", AutomationProperties.GetName(assistantRow));
+            Click(assistantRow);
             window.UpdateLayout();
             var selectedAssistant = Assert.Single(selectedAssistants);
             Assert.Equal(AddMenu.AddMenuAction.Assistant, selectedAssistant.Kind);
@@ -153,14 +129,12 @@ public sealed class ChatAddMenuNativePopupTests
             Assert.Throws<FormatException>(() => SpacesBrowseAppContentSession.TryReadAssistantRoute(
                 Haven.Core.AppContentAddress.Parse("9to1://spaces/assistant/incomplete"), out _));
 
-            scene.SetAssistantCatalogue(null);
             scene.ShowAddMenu();
+            scene.SetAssistantCatalogue(null, "Open Assistants to load your catalogue");
             await SettlePopupHostAsync(window, popupHost, requireNativePopup);
-            Click(new HavenInputRouter(popupHost.Root!), scene.AddMenuPrefab.GetComponent<HavenButton>("Assistants"));
-            await SettlePopupHostAsync(window, popupHost, requireNativePopup);
-            Assert.Contains("Open Assistants to load", scene.CatalogRows.Children.OfType<HavenText>().Single().Content);
-            var openAssistantsRow = Assert.Single(scene.CatalogRows.DescendantsAndSelf().OfType<HavenButton>());
-            Click(new HavenInputRouter(popupHost.Root!), openAssistantsRow);
+            var openAssistantsRow = Assert.Single(Results(scene), row => Title(row) == "All assistants");
+            Assert.Contains("Open Assistants to load", AutomationProperties.GetName(openAssistantsRow));
+            Click(openAssistantsRow);
             window.UpdateLayout();
             var openAssistantsSelection = Assert.Single(selectedAssistants.Skip(1));
             Assert.Equal(AddMenu.AddMenuAction.Assistant, openAssistantsSelection.Kind);
@@ -180,15 +154,14 @@ public sealed class ChatAddMenuNativePopupTests
             scene.ShowMentionSearch("files");
             await SettlePopupHostAsync(window, popupHost, requireNativePopup);
             Assert.True(popup.IsOpen);
-            Assert.Equal(HavenVisibility.Visible, scene.CatalogPanel.GetValue(HavenProperties.Visibility));
-            var fileRow = Assert.Single(scene.CatalogRows.DescendantsAndSelf().OfType<HavenButton>());
-            Click(new HavenInputRouter(popupHost.Root!), fileRow);
+            var fileRow = Assert.Single(Results(scene), row => Title(row) == "Choose files");
+            Click(fileRow);
             window.UpdateLayout();
 
             Assert.Equal([Haven.Desktop.Views.Shell.TopRail.AddMenu.AddMenuAction.File], selected);
             Assert.False(popup.IsOpen);
             Assert.Null(popup.Parent);
-            Assert.Equal(HavenVisibility.Collapsed, scene.AddOverlay.GetValue(HavenProperties.Visibility));
+            Assert.False(popupHost.IsAttachedToVisualTree());
             Assert.True(message.IsFocused);
 
             // Mention search opens for each edit while the native composer owns its query. The
@@ -217,7 +190,7 @@ public sealed class ChatAddMenuNativePopupTests
             });
             Assert.False(popup.IsOpen);
             Assert.Null(popup.Parent);
-            Assert.Equal(HavenVisibility.Collapsed, scene.AddOverlay.GetValue(HavenProperties.Visibility));
+            Assert.False(popupHost.IsAttachedToVisualTree());
 
             // An explicit Add open retains the real composer for query typing, then owner detachment
             // retires the native host so it cannot leave an invisible layer intercepting input.
@@ -237,7 +210,7 @@ public sealed class ChatAddMenuNativePopupTests
             window.UpdateLayout();
             Assert.False(popup.IsOpen);
             Assert.Null(popup.Parent);
-            Assert.Equal(HavenVisibility.Collapsed, scene.AddOverlay.GetValue(HavenProperties.Visibility));
+            Assert.False(popupHost.IsAttachedToVisualTree());
         }
         finally
         {
@@ -258,12 +231,10 @@ public sealed class ChatAddMenuNativePopupTests
                     $"Popup exceeds owner viewport: {point}, {popupHost.Bounds}, {owner.ClientSize}");
     }
 
-    private static void Click(HavenInputRouter router, HavenElement element)
+    private static void Click(NativeButton row)
     {
-        var point = new HavenPoint(element.Bounds.X + element.Bounds.Width / 2,
-            element.Bounds.Y + element.Bounds.Height / 2);
-        router.PointerPressed(point);
-        Assert.True(router.PointerReleased(point));
+        Assert.True(row.IsEffectivelyVisible && row.IsEffectivelyEnabled);
+        row.RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
     }
 
     private static async Task SettlePopupHostAsync(Window window, Control popupHost, bool requireNativePopup)

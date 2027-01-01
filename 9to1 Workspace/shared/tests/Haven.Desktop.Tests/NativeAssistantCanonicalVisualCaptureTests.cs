@@ -70,7 +70,8 @@ public sealed partial class AssistantOriginalMemoryTests
                     await CaptureActualCanonicalScene(window, "assistants-home", "assistants-refresh", evidence, identity, null,
                         "Actual native home projects the SAME persisted canonical Assistant; no fabricated backend result.");
                     var open = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button =>
-                        button.IsEffectivelyVisible && AutomationProperties.GetName(button) == "Open this Assistant");
+                        button.IsEffectivelyVisible && button.Name == "assistant-home-card" &&
+                        AutomationProperties.GetName(button) == fictionalName);
                     await ClickCanonicalCaptureControl(window, surface, open, () =>
                         controller.Snapshot.SelectedAssistant?.Identity == identity && surface.Bindings.TryGetValue("ShowHome", out var shown) && shown is false);
                     await ClickCanonicalCaptureControl(window, surface, "new-conversation", () =>
@@ -153,8 +154,16 @@ public sealed partial class AssistantOriginalMemoryTests
         }
         else
         {
-            heading = window.GetVisualDescendants().OfType<TextBlock>().First(text =>
-                text.IsEffectivelyVisible && text.FontSize >= 20 && !string.IsNullOrWhiteSpace(text.Text));
+            // Page titles can resolve below 20px under the user's 9UI scale.
+            var anchorId = name.StartsWith("assistants-configuration-", StringComparison.Ordinal)
+                ? "setup-navigation" : "assistants-home-content";
+            var header = Assert.Single(window.GetVisualDescendants().OfType<Control>(), item =>
+                item.IsEffectivelyVisible && (item.Name == anchorId ||
+                    CuiRuntimeIdentity.GetStableId(item)?.EndsWith("id:" + anchorId, StringComparison.Ordinal) == true));
+            heading = header.GetVisualDescendants().OfType<TextBlock>().First(text =>
+                text.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(text.Text) &&
+                !text.GetVisualAncestors().OfType<Button>().Any());
+            Assert.True(heading.Bounds.Width > 0 && heading.Bounds.Height > 0);
         }
         var headingHost = heading.GetVisualAncestors().OfType<CuiSceneHost>().First();
         var hasScopedText = headingHost.Resources.TryGetResource("CuiTextBrush", headingHost.ActualThemeVariant, out var scopedTextResource);

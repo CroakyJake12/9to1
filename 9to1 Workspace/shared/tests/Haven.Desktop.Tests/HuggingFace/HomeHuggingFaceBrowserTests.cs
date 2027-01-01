@@ -21,9 +21,12 @@ public sealed class HomeHuggingFaceBrowserTests
         window.Show();
         try
         {
-            var details = await service.GetDetailsAsync("profile-a", "org/tiny-instruct-GGUF", CancellationToken.None);
-            var recommendation = new LocalModelRecommendation(changedRevision ? details with { CommitSha = "old-revision" } : details,
-                details.Files[0], new(LocalModelMemoryFit.Cpu, 1024, "Explicit test estimate"), 1200);
+            // Use the shipped release catalogue with a synthetic CPU-only device.
+            // Nothing is downloaded by this controlled service.
+            var hardware = new LocalModelHardware(DateTimeOffset.UnixEpoch, "x64", 8, 64L << 30, 48L << 30, []);
+            var recommendation = Assert.Single(ApprovedLocalModels.ForDevice(hardware, 1, null));
+            var details = recommendation.Repository;
+            service.RecommendationDetails = changedRevision ? details with { CommitSha = "old-revision" } : details;
             await browser.ReviewAsync(recommendation, service.CurrentActor, CancellationToken.None);
             window.UpdateLayout();
             Assert.Equal(0, service.InstallCalls);
@@ -33,7 +36,8 @@ public sealed class HomeHuggingFaceBrowserTests
             {
                 Assert.Null(files.SelectedItem);
                 Assert.False(install.IsEnabled);
-                Assert.Contains("changed since the recommendation", Find<TextBlock>(browser, "hf-browser-status").Text);
+                Assert.Contains("could not be verified", Find<TextBlock>(browser, "hf-repository-details").Text);
+                Assert.Equal(0, service.InstallCalls);
             }
             else
             {
@@ -68,17 +72,20 @@ public sealed class HomeHuggingFaceBrowserTests
             await service.DetailsCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var fileList = Find<ListBox>(browser, "hf-files");
             Assert.Single(fileList.ItemsSource!.Cast<HuggingFaceModelFile>());
-            Assert.Contains("MIT", Find<TextBlock>(browser, "hf-repository-details").Text);
-            Assert.Contains("0123456789ab", Find<TextBlock>(browser, "hf-repository-details").Text);
+            Click(browser, "hf-details");
+            window.UpdateLayout();
+            Assert.Contains(browser.GetVisualDescendants().OfType<TextBlock>(), item =>
+                item.IsEffectivelyVisible && item.Text is { } details && details.Contains("MIT")
+                && details.Contains("0123456789ab") && details.Contains("SHA-256"));
 
             fileList.SelectedIndex = 0;
             Click(browser, "hf-install");
             await service.InstallCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await WaitForUiAsync(() => Find<TextBlock>(browser, "hf-install-status").Text?.Contains("Awaiting Dulche engine observation", StringComparison.Ordinal) == true,
+            await WaitForUiAsync(() => Find<TextBlock>(browser, "hf-install-status").Text?.Contains("Waiting for Dulche to refresh", StringComparison.Ordinal) == true,
                 "the completed install status to reach the UI");
             var status = Find<TextBlock>(browser, "hf-install-status").Text;
-            Assert.Contains("Awaiting Dulche engine observation", status);
-            Assert.Contains("no inference was started", status);
+            Assert.Contains("Waiting for Dulche to refresh", status);
+            Assert.DoesNotContain("Model installed.", status);
             Assert.Equal("profile-a", service.LastInstallProfile);
         }
         finally { window.Close(); }
@@ -105,7 +112,10 @@ public sealed class HomeHuggingFaceBrowserTests
             var install = Find<Button>(browser, "hf-install");
             Assert.False(install.IsEnabled);
 
+            Click(browser, "hf-account");
+            window.UpdateLayout();
             var token = Find<TextBox>(browser, "hf-token");
+            Assert.True(token.IsEffectivelyVisible);
             Assert.Equal('•', token.PasswordChar);
             token.Text = "hf-secret-value";
             Click(browser, "hf-token-save");
@@ -292,13 +302,21 @@ public sealed class HomeHuggingFaceBrowserTests
     private static void Click(Control root, string id) => Find<Button>(root, id).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
     private static T Find<T>(Control root, string id) where T : Control =>
-        Assert.Single(root.GetVisualDescendants().OfType<T>(), control => control.Name == id);
+        Assert.Single(AuthoredCuiControls.Enumerate(root).OfType<T>(), control => control.Name == id);
 
     private sealed class FakeService : IHuggingFaceModelService
     {
         private readonly HuggingFaceModelSummary _summary = new("org/tiny-instruct-GGUF", 1200, 34, false);
         private readonly HuggingFaceModelDetails _details = new("org/tiny-instruct-GGUF", "0123456789abcdef", "MIT", false,
             [new("tiny-instruct.Q4_K_M.gguf", 1024, new string('a', 64))]);
+        public HuggingFaceModelDetails? RecommendationDetails { get; set; }
+        public Task<HuggingFaceModelDetails> GetRecommendationAsync(string profileId,
+            LocalModelRecommendation recommendation, CancellationToken cancellationToken)
+        {
+            Assert.Equal("profile-a", profileId);
+            Assert.True(ApprovedLocalModels.Contains(recommendation.Repository, recommendation.File));
+            return Task.FromResult(RecommendationDetails ?? throw new InvalidOperationException("No reviewed model."));
+        }
         public bool TokenAvailable { get; set; }
         public bool Gated { get; set; }
         public bool HoldInstall { get; set; }

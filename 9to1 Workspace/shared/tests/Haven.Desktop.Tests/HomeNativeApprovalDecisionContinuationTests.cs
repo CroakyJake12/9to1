@@ -23,10 +23,14 @@ namespace Haven.Desktop.Tests;
 /// Headless interaction is owning component evidence, not installed GNOME/native acceptance.</summary>
 public sealed class HomeNativeApprovalDecisionContinuationTests
 {
-    private static readonly string HudPreview = GamesExistingHudOperation.DescribeHudAttachReview(
-        "Hud/Score.cui", "scenes/Arcade.scene", "score.updated",
-        [new("GameCuiHud.cs", null, new('a', 64)), new("Hud/9to1-game-hud-runtime.sha256", null, new('a', 64)),
-         new("Arcade.csproj", new('b', 64), new('a', 64)), new("scenes/Arcade.scene", new('b', 64), new('a', 64))]);
+    // This is the review text supplied to Home, independent of the retired scene writer.
+    private const string HudPreview = """
+        Attach Hud/Score.cui to Content/Maps/Arcade.umap for score.updated
+        Create GameCuiHud.cs
+        Create Hud/9to1-game-hud-runtime.sha256
+        Update Arcade.csproj
+        Update Content/Maps/Arcade.umap
+        """;
 
     [AvaloniaFact]
     public async Task Games_HUD_review_shows_exact_files_and_only_one_time_choices()
@@ -42,7 +46,7 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
         var summary = Assert.Single(texts, item => item.Name == "approval-preview").Text;
         Assert.Equal(HudPreview, summary);
         foreach (var file in new[] { "Create GameCuiHud.cs", "Create Hud/9to1-game-hud-runtime.sha256",
-                     "Update Arcade.csproj", "Update scenes/Arcade.scene" })
+                     "Update Arcade.csproj", "Update Content/Maps/Arcade.umap" })
             Assert.Contains(file, summary);
         Assert.DoesNotContain(texts, item => item.Name is "approval-identity" or "approval-target" or "approval-action" or "approval-scope");
         Assert.Contains(buttons, item => item.Name == "approval-accept" && Equals(item.Content, "Accept once"));
@@ -95,8 +99,7 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
         {
             await using var rig = await Rig.CreateAsync();
             var request = await rig.RequestAsync(forHud: true);
-            var waiting = GamesExistingHudOperation.WaitForExactHudApprovalAsync(rig.Owner, request.RequestId,
-                rig.Actor, DateTimeOffset.UtcNow.AddMinutes(1), _ => Task.CompletedTask, rig.Token);
+            var waiting = rig.Owner.OpenAndObserveDecisionOriginalAsync(request.RequestId, rig.Token);
             var window = await rig.AwaitVisibleOriginalPromptAsync(request.RequestId);
             Assert.False(waiting.IsCompleted);
             Assert.Equal(HomePermissionRequestState.PendingApproval,
@@ -106,7 +109,18 @@ public sealed class HomeNativeApprovalDecisionContinuationTests
             else
                 rig.Click(action);
 
-            Assert.Equal(action == "approval-accept", await waiting.WaitAsync(rig.Token));
+            if (action == "close")
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting.WaitAsync(rig.Token));
+                Assert.True(waiting.IsCanceled);
+                Assert.False(rig.Token.IsCancellationRequested);
+            }
+            else
+            {
+                var decision = await waiting.WaitAsync(rig.Token);
+                Assert.True(decision.MatchesRequest(request.RequestId, rig.Actor));
+                Assert.Equal(action == "approval-accept", decision.IsRecordedAcceptFor(request.RequestId, rig.Actor));
+            }
             var terminal = await rig.Permissions.GetAuthorizationAsync(request.RequestId, rig.Token);
             Assert.Equal(action switch
             {

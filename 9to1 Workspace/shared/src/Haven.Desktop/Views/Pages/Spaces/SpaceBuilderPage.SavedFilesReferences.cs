@@ -14,8 +14,9 @@ public sealed partial class SpaceBuilderPage
     private sealed record SavedFilesReferenceDisplay(SavedFilesReferenceSnapshot Snapshot,
         HomePreparedArtifactReference Prepared, CuiControlLoader Loader);
 
-    private readonly ContentControl _savedFilesReferenceContent = new()
-    { Name = "space-builder-saved-file-reference", IsVisible = false };
+    // The enclosing authored CUI panel owns visibility. Keep its content
+    // mount attached even while its parent is hidden and the reference is empty.
+    private readonly ContentControl _savedFilesReferenceContent = new();
     private readonly List<Task> _savedFilesReferenceCloses = [];
     private SavedFilesReferenceDisplay? _savedFilesReferenceDisplay;
     private long _savedFilesReferenceGeneration;
@@ -109,7 +110,6 @@ public sealed partial class SpaceBuilderPage
                             _savedFilesReferenceDisplay = display;
                             Interlocked.Exchange(ref transferred, 1);
                             _savedFilesReferenceContent.Content = content;
-                            _savedFilesReferenceContent.IsVisible = true;
                         }
                         catch
                         {
@@ -167,7 +167,6 @@ public sealed partial class SpaceBuilderPage
         var display = _savedFilesReferenceDisplay;
         _savedFilesReferenceDisplay = null;
         List<Exception> failures = [];
-        try { _savedFilesReferenceContent.IsVisible = false; } catch (Exception error) { failures.Add(error); }
         try { _savedFilesReferenceContent.Content = null; } catch (Exception error) { failures.Add(error); }
         if (display is not null)
         {

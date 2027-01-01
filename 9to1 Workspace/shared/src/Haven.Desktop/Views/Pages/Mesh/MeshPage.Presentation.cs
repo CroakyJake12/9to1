@@ -186,7 +186,7 @@ public sealed partial class MeshPage
             new Dictionary<string, object?>
             {
                 ["key"] = $"delivery-{i}-{delivery.PeerDeviceId:N}",
-                ["text"] = $"{_viewModel.SyncCategory(delivery.ResourceType)} · {PeerName(delivery.PeerDeviceId)} · {delivery.UpdatedAt.LocalDateTime:t} · {delivery.Detail}"
+                ["text"] = $"{_viewModel.SyncCategory(delivery.ResourceType)} · {PeerName(delivery.PeerDeviceId)} · revision {delivery.Revision} · {delivery.State} · {delivery.UpdatedAt.LocalDateTime:t} · {delivery.Detail}"
             }).ToArray());
         _dialog.Set("HasSyncDeliveriesOverflow", deliveryCount > SynchronizationRowLimit);
         _dialog.Set("SyncDeliveriesOverflow", $"Showing the most recent {SynchronizationRowLimit} of {deliveryCount} results.");

@@ -59,7 +59,7 @@ public sealed class DeveloperSharedAiBarTests
             _ => Task.FromResult(AppAiActionResult.Success("Preview refreshed.")));
         var coordinator = new AppAiCoordinator(new DeveloperAppAiContext(DevSnapshot), actions, new FakeVerifier(), dulche);
         var state = new FloatingAiBarState(coordinator);
-        var bridge = new DeveloperSharedAiBarBinding(state);
+        var bridge = new DeveloperSharedAiBarBinding(state, null, null);
         bridge.Attach();
         return (state, bridge, dulche, actions);
     }

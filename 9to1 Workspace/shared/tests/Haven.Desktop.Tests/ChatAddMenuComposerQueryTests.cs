@@ -31,7 +31,7 @@ public sealed partial class ChatAddMenuAtlasTests
 
         var input = rig.Message;
         var host = rig.PopupHost;
-        var category = rig.Scene.AddMenuPrefab.GetComponent<HavenButton>("Capabilities");
+        var category = Assert.Single(Results(rig.Scene), row => Title(row) == "Document reader");
         Assert.Equal("", input.Text);
         Assert.True(input.IsFocused);
         Assert.False(host.Focusable);
@@ -41,8 +41,7 @@ public sealed partial class ChatAddMenuAtlasTests
         var composerSize = rig.Scene.ComposerView.Bounds.Size;
         var categoryBounds = category.Bounds;
         var hostWindow = Assert.IsType<Window>(TopLevel.GetTopLevel(host));
-        var point = host.TranslatePoint(new Point(categoryBounds.X + categoryBounds.Width / 2,
-            categoryBounds.Y + categoryBounds.Height / 2), hostWindow)!.Value;
+        var point = category.TranslatePoint(new Point(categoryBounds.Width / 2, categoryBounds.Height / 2), hostWindow)!.Value;
 
         hostWindow.MouseMove(point);
         hostWindow.MouseDown(point, MouseButton.Left);
@@ -52,11 +51,14 @@ public sealed partial class ChatAddMenuAtlasTests
         Assert.Equal(composerOrigin, rig.Scene.ComposerView.TranslatePoint(default, rig.Window));
         Assert.Equal(composerSize, rig.Scene.ComposerView.Bounds.Size);
         Assert.Equal(categoryBounds, category.Bounds);
-        hostWindow.MouseUp(point, MouseButton.Left);
+        // Release outside the row so a geometry check cannot accept the resource.
+        var outside = host.TranslatePoint(new Point(2, 2), hostWindow)!.Value;
+        hostWindow.MouseMove(outside);
+        hostWindow.MouseUp(outside, MouseButton.Left);
         await rig.SettleAsync();
 
-        Assert.Contains(Results(rig.Scene), row => row.Content == "Document reader");
-        Assert.Contains(Results(rig.Scene), row => row.Content == "Unavailable integration");
+        Assert.Contains(Results(rig.Scene), row => Title(row) == "Document reader");
+        Assert.Contains(Results(rig.Scene), row => Title(row) == "Unavailable integration");
         Assert.True(input.IsFocused);
         Assert.Equal("", input.Text);
         Assert.Empty(owner.Accepted);
@@ -73,27 +75,27 @@ public sealed partial class ChatAddMenuAtlasTests
         rig.Scene.SetAttachmentChips([new("existing-file", "Saved source", "file")]);
         const string draft = "Existing Boards text. Keep this tail.";
         const int caret = 22;
-        rig.Message.Text = draft; rig.Scene.Input.SetSelection(caret, caret);
-        await OpenAttachCategoryAsync(rig, "Capabilities");
+        rig.Scene.Input.Text = draft; rig.Scene.Input.SetSelection(caret, caret);
+        await OpenAttachAsync(rig);
         Assert.True(rig.Message.IsFocused);
-        Assert.Equal(draft, rig.Message.Text);
-        Assert.Equal(caret, rig.Message.CaretIndex);
-        Assert.Contains(Results(rig.Scene), item => item.Content == "Document reader");
-        Assert.Contains(Results(rig.Scene), item => item.Content == "Boards");
-        Assert.Contains(Results(rig.Scene), item => item.Content == "Unavailable integration");
+        Assert.Equal(draft, rig.Scene.Input.Text);
+        Assert.Equal(caret, rig.Scene.Input.CaretIndex);
+        Assert.Contains(Results(rig.Scene), item => Title(item) == "Document reader");
+        Assert.Contains(Results(rig.Scene), item => Title(item) == "Boards");
+        Assert.Contains(Results(rig.Scene), item => Title(item) == "Unavailable integration");
 
         rig.Window.KeyTextInput("Document");
         await rig.SettleAsync();
-        Assert.Equal(draft.Insert(caret, "Document"), rig.Message.Text);
-        Assert.Equal("Document reader", Assert.Single(Results(rig.Scene)).Content);
+        Assert.Equal(draft.Insert(caret, "Document"), rig.Scene.Input.Text);
+        Assert.Equal("Document reader", Title(Assert.Single(Results(rig.Scene))));
         PressQueryKey(rig, Key.Down, PhysicalKey.ArrowDown);
-        Assert.True(Assert.Single(Results(rig.Scene)).State.HasFlag(HavenElementState.Selected));
+        Assert.True(IsSelected(Assert.Single(Results(rig.Scene))));
         PressQueryKey(rig, Key.Enter, PhysicalKey.Enter);
         await rig.SettleAsync();
 
         Assert.Same(catalogue.Capabilities[0], Assert.Single(owner.Accepted).Item);
-        Assert.Equal(draft, rig.Message.Text);
-        Assert.Equal(caret, rig.Message.CaretIndex);
+        Assert.Equal(draft, rig.Scene.Input.Text);
+        Assert.Equal(caret, rig.Scene.Input.CaretIndex);
         Assert.True(rig.Message.IsFocused);
         Assert.False(rig.Scene.AddMenuPopup!.IsOpen);
         Assert.Equal("existing-file", Assert.Single(rig.Scene.ComposerSource.Chips).Id);
@@ -114,7 +116,7 @@ public sealed partial class ChatAddMenuAtlasTests
         rig.Message.SelectionStart = backwards ? 10 : 6;
         rig.Message.SelectionEnd = backwards ? 6 : 10;
         var caret = rig.Message.CaretIndex;
-        await OpenAttachCategoryAsync(rig, "Capabilities");
+        await OpenAttachAsync(rig);
         Assert.Equal("keep", rig.Message.SelectedText);
         Assert.Equal(caret, rig.Message.CaretIndex);
         Assert.True(rig.Message.IsFocused);
@@ -141,14 +143,20 @@ public sealed partial class ChatAddMenuAtlasTests
         await using var rig = await Rig.CreateAsync(900, 760, "Professional", _token);
         using var owner = new AttachQueryOwner(rig.Scene);
         rig.Message.Text = "Before  after"; rig.Scene.Input.SetSelection(7, 7);
-        await OpenAttachCategoryAsync(rig, "Instructions");
+        await OpenAttachAsync(rig);
         rig.Window.KeyTextInput("unmatched query");
         await rig.SettleAsync();
         PressQueryKey(rig, Key.Enter, PhysicalKey.Enter, modifiers);
         Assert.True(rig.Scene.AddMenuPopup!.IsOpen);
         Assert.Empty(owner.Accepted);
         Assert.Equal(0, owner.Sends);
-        if (pointerClose) rig.Click(rig.Scene.AddMenuPrefab.GetComponent<HavenButton>("Dismiss"));
+        if (pointerClose)
+        {
+            var outside = new Point(rig.Window.ClientSize.Width - 12, 12);
+            rig.Window.MouseMove(outside);
+            rig.Window.MouseDown(outside, MouseButton.Left);
+            rig.Window.MouseUp(outside, MouseButton.Left);
+        }
         else PressQueryKey(rig, Key.Escape, PhysicalKey.Escape);
         await rig.SettleAsync();
         Assert.False(rig.Scene.AddMenuPopup.IsOpen);
@@ -166,8 +174,9 @@ public sealed partial class ChatAddMenuAtlasTests
             new AssistantIdentity("fixture-den", "personal", "configured-helper"), 7,
             ConfiguredIdentityKind.Assistant,
             new AssistantConfiguration { Name = "Configured Helper", Description = "Open its existing workspace." }, []);
+        await OpenAttachAsync(rig);
         rig.Scene.SetAssistantCatalogue([assistant]);
-        await OpenAttachCategoryAsync(rig, "Assistants");
+        await rig.SettleAsync();
         rig.Window.KeyTextInput("Helper");
         await rig.SettleAsync();
         PressQueryKey(rig, Key.Down, PhysicalKey.ArrowDown);
@@ -187,7 +196,7 @@ public sealed partial class ChatAddMenuAtlasTests
         var capability = Catalogue.Create().Capabilities[0];
         var replacement = capability with { Id = Guid.NewGuid() };
         rig.Scene.SetCatalogue([], [capability], [], []);
-        await OpenAttachCategoryAsync(rig, "Capabilities");
+        await OpenAttachAsync(rig);
         rig.Window.KeyTextInput("Document");
         await rig.SettleAsync();
         PressQueryKey(rig, Key.Down, PhysicalKey.ArrowDown);
@@ -219,7 +228,7 @@ public sealed partial class ChatAddMenuAtlasTests
         rig.Scene.SetCatalogue([], catalogue.Capabilities, [], []);
         var chooserActions = new List<AddMenu.AddMenuAction>();
         rig.Scene.AddActionSelected += (_, action) => chooserActions.Add(action);
-        await OpenAttachCategoryAsync(rig, files ? "AttachFiles" : "Capabilities");
+        await OpenAttachAsync(rig);
         var query = files ? "device" : "Document";
         rig.Window.KeyTextInput(query);
         await rig.SettleAsync();
@@ -249,17 +258,17 @@ public sealed partial class ChatAddMenuAtlasTests
         var capability = Catalogue.Create().Capabilities[0];
         rig.Scene.SetCatalogue([], [capability,
             capability with { Id = Guid.NewGuid(), Name = "Document second" }], [], []);
-        await OpenAttachCategoryAsync(rig, "Capabilities");
+        await OpenAttachAsync(rig);
         rig.Window.KeyTextInput("Document");
         await rig.SettleAsync();
         PressQueryKey(rig, Key.Down, PhysicalKey.ArrowDown);
-        var highlighted = Assert.Single(Results(rig.Scene), row => row.State.HasFlag(HavenElementState.Selected));
+        var highlighted = Assert.Single(Results(rig.Scene), IsSelected);
         var presenter = Assert.Single(rig.Message.GetVisualDescendants().OfType<TextPresenter>());
         presenter.PreeditText = "uncommitted";
         try
         {
             PressQueryKey(rig, Key.Down, PhysicalKey.ArrowDown);
-            Assert.Same(highlighted, Assert.Single(Results(rig.Scene), row => row.State.HasFlag(HavenElementState.Selected)));
+            Assert.Same(highlighted, Assert.Single(Results(rig.Scene), IsSelected));
             PressQueryKey(rig, Key.Enter, PhysicalKey.Enter);
             await rig.SettleAsync();
             Assert.Empty(owner.Accepted);
@@ -281,7 +290,7 @@ public sealed partial class ChatAddMenuAtlasTests
         var catalogue = Catalogue.Create();
         rig.Scene.SetCatalogue([], catalogue.Capabilities, [], []);
         rig.Message.Text = "Before  after"; rig.Scene.Input.SetSelection(7, 7);
-        await OpenAttachCategoryAsync(rig, "Capabilities");
+        await OpenAttachAsync(rig);
         rig.Window.KeyTextInput("Document");
         await rig.SettleAsync();
         var draft = rig.Message.Text;
@@ -311,7 +320,7 @@ public sealed partial class ChatAddMenuAtlasTests
         using var owner = new AttachQueryOwner(rig.Scene) { Acknowledge = false };
         var catalogue = Catalogue.Create(); rig.Scene.SetCatalogue([], catalogue.Capabilities, [], []);
         if (retires) owner.BeforeApply = _ => owner.Current = false;
-        await OpenAttachCategoryAsync(rig, "Capabilities");
+        await OpenAttachAsync(rig);
         rig.Window.KeyTextInput("Document");
         await rig.SettleAsync();
         rig.Click(Assert.Single(Results(rig.Scene)));
@@ -329,7 +338,7 @@ public sealed partial class ChatAddMenuAtlasTests
         using var owner = new AttachQueryOwner(rig.Scene);
         var catalogue = Catalogue.Create(); rig.Scene.SetCatalogue([], catalogue.Capabilities, [], []);
         owner.AfterApply = _ => rig.Message.Text = "Newer " + rig.Message.Text;
-        await OpenAttachCategoryAsync(rig, "Capabilities");
+        await OpenAttachAsync(rig);
         rig.Window.KeyTextInput("Document");
         await rig.SettleAsync();
         rig.Click(Assert.Single(Results(rig.Scene)));
@@ -347,13 +356,13 @@ public sealed partial class ChatAddMenuAtlasTests
         var catalogue = Catalogue.Create(); rig.Scene.SetCatalogue([], catalogue.Capabilities, [], []);
         for (var i = 0; i < 3; i++)
         {
-            await OpenAttachCategoryAsync(rig, "Capabilities");
+            await OpenAttachAsync(rig);
             rig.Window.KeyTextInput("kept ");
             PressQueryKey(rig, Key.Escape, PhysicalKey.Escape);
             await rig.SettleAsync();
         }
         Assert.Equal("kept kept kept ", rig.Message.Text);
-        await OpenAttachCategoryAsync(rig, "Capabilities");
+        await OpenAttachAsync(rig);
         rig.Window.KeyTextInput("Document");
         await rig.SettleAsync();
         PressQueryKey(rig, Key.Down, PhysicalKey.ArrowDown);
@@ -367,7 +376,7 @@ public sealed partial class ChatAddMenuAtlasTests
     }
 
     [AvaloniaFact]
-    public async Task Mention_search_lists_each_label_once_across_catalogues()
+    public async Task Mention_search_distinguishes_same_named_skill_and_app_by_their_source()
     {
         await using var rig = await Rig.CreateAsync(900, 760, "Professional", _token);
         try
@@ -378,7 +387,11 @@ public sealed partial class ChatAddMenuAtlasTests
             rig.Scene.SetCatalogue([], [], [skill], [app]);
             rig.Scene.ShowMentionSearch("Bu");
             await rig.SettleAsync();
-            Assert.Single(Results(rig.Scene), item => item.Content == "Build");
+            var labels = Results(rig.Scene).Where(item => Title(item) == "Build")
+                .Select(Avalonia.Automation.AutomationProperties.GetName).ToArray();
+            Assert.Equal(2, labels.Length);
+            Assert.Contains(labels, label => label?.Contains(skill.Description) == true);
+            Assert.Contains(labels, label => label?.Contains(app.Description) == true);
         }
         catch (Exception error) { rig.PrimaryFailure = error; throw; }
     }
@@ -394,13 +407,12 @@ public sealed partial class ChatAddMenuAtlasTests
         Assert.False(range.TryRead("same \uFFFCsame", out _));
     }
 
-    private static async Task OpenAttachCategoryAsync(Rig rig, string category)
+    private static async Task OpenAttachAsync(Rig rig)
     {
         rig.Scene.ShowAddMenu(); await rig.SettleAsync();
-        rig.Click(rig.Scene.AddMenuPrefab.GetComponent<HavenButton>(category));
-        await rig.SettleAsync();
+        Assert.True(rig.Scene.AddMenuPopup!.IsOpen);
         Assert.True(rig.Message.IsFocused);
-        Assert.Equal(HavenVisibility.Collapsed, rig.Scene.CatalogSearch.GetValue(HavenProperties.Visibility));
+        Assert.Empty(rig.PopupHost.GetVisualDescendants().OfType<Avalonia.Controls.TextBox>());
     }
 
     private static void PressQueryKey(Rig rig, Key key, PhysicalKey physical,

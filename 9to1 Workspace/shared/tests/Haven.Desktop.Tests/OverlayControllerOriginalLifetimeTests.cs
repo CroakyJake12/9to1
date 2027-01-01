@@ -249,7 +249,10 @@ public sealed class OverlayControllerOriginalLifetimeTests
     }
 
     private static OverlayWorkspaceController Controller(OverlayWorkspaceRegistry registry, OverlayGlobalHotkey hotkey) =>
-        new(registry, null!, null!, null!, null!, null!, null!, hotkey, null!);
+        // Mount the real chat factory so the controller owns its recovery hook.
+        // These lifetime cases never construct a conversation or collect context.
+        new(registry, null!, null!, null!, null!, new OverlayChatSessionFactory(null!, null!, null!, null!, null!),
+            null!, hotkey, null!);
     private static void Queue(OverlayWorkspaceController controller, Func<Task> source) =>
         typeof(OverlayWorkspaceController).GetMethod("RunOnUi", BindingFlags.Instance | BindingFlags.NonPublic, [typeof(Func<Task>)])!.Invoke(controller, [source]);
     private static void Queue(OverlayWorkspaceController controller, Guid id, Func<Task> source) =>

@@ -19,6 +19,7 @@ using Haven.UI;
 using Haven.UI.Components;
 using HavenOS.Home.Core;
 using Xunit;
+using Transcript = Haven.Desktop.Tests.TranscriptControls;
 using NativeButton = Avalonia.Controls.Button;
 using NativeText = Avalonia.Controls.TextBlock;
 
@@ -62,14 +63,14 @@ public sealed class ChatConversationPresentationTests
             var window = new Window { Width = width, Height = height, Content = host };
             using var backgroundBinding = window.Bind(Window.BackgroundProperty, window.GetResourceObservable("CuiBackgroundBrush"));
             var context = new object();
-            scene.BindHeaderActions(value => ReferenceEquals(context, value), _ => ValueTask.CompletedTask);
+            scene.BindHeaderActions(value => ReferenceEquals(context, value));
+            scene.BindHeaderModeSwitcher(ChatConversationMode.SingleModel, (_, _) => ValueTask.CompletedTask);
             scene.SetConversationHeader(context, "Revision plan from my conversation", "Observed local model");
-            scene.SetTemporaryControl(true, false);
             var user = new ChatSceneMessage(Guid.NewGuid(), MessageRole.User,
-                "Help me plan a manageable revision week. Keep Wednesday evening free.", "", false, "");
+                "Help me plan a manageable revision week. Keep Wednesday evening free.", "", false, default);
             var assistant = new ChatSceneMessage(Guid.NewGuid(), MessageRole.Assistant,
                 "## A manageable revision week\n\nStart with one focused session, then review what you learned.",
-                "Revision specialist", false, "Worked for 4 seconds", ModelName: "Observed reply model");
+                "Revision specialist", false, new("Worked for 4 seconds", null, null), ModelName: "Observed reply model");
             scene.SyncMessages([user, assistant]);
             try
             {
@@ -99,26 +100,21 @@ public sealed class ChatConversationPresentationTests
                 Assert.True(ContrastRatio(titleText, background) >= 4.5, $"{themeName} title {titleText} must remain readable over {background}.");
                 Assert.True(ContrastRatio(transcriptText, transcriptSurface) >= 4.5,
                     $"{themeName} retained transcript {transcriptText} must remain readable over {transcriptSurface}.");
-                var userBubble = scene.Messages.GetItem(user.Id.ToString("N")).GetComponent<Container>("MessageBody");
-                var assistantBody = scene.Messages.GetItem(assistant.Id.ToString("N")).GetComponent<Container>("MessageBody");
+                var userBubble = Transcript.Bounds(Transcript.One(Transcript.Message(scene, user.Id), "chat-message-bubble"), window);
+                var assistantBody = Transcript.Bounds(Transcript.One(Transcript.Message(scene, assistant.Id), "chat-message-bubble"), window);
+                var column = Transcript.Bounds(Transcript.One(Transcript.Root(scene), "chat-transcript-column"), window);
                 var footer = scene.Root.DescendantsAndSelf().OfType<Container>().Single(item => item.Name == "Footer");
-                Assert.True(scene.ConversationViewport.Bounds.Height > 100);
-                Assert.Equal("Surface", scene.ConversationBody.GetValue(HavenProperties.Background));
-                Assert.InRange(Math.Abs(scene.Messages.Bounds.X - footer.Bounds.X), 0, 1);
-                Assert.InRange(Math.Abs(scene.Messages.Bounds.Width - footer.Bounds.Width), 0, 1);
-                Assert.True(userBubble.Bounds.X > assistantBody.Bounds.X + 20);
-                Assert.InRange(Math.Abs(userBubble.Bounds.Right - scene.Messages.Bounds.Right), 0, 1);
-                Assert.True(userBubble.Bounds.Width <= scene.Messages.Bounds.Width * .87);
+                Assert.True(Transcript.Root(scene).Bounds.Height > 100);
+                Assert.InRange(Math.Abs(column.Center.X - (footer.Bounds.X + footer.Bounds.Width / 2)), 0, 12);
+                Assert.True(column.Width <= footer.Bounds.Width + 1);
+                Assert.True(userBubble.X > assistantBody.X + 20);
+                Assert.InRange(Math.Abs(userBubble.Right - column.Right), 0, 1);
+                Assert.True(userBubble.Width <= column.Width * .87);
                 Assert.True(scene.ComposerHost.Bounds.Bottom <= host.SurfaceMetrics.Viewport.Height + .5);
                 Assert.True(scene.ComposerHost.Bounds.Width > 100);
                 Assert.InRange(scene.ConversationViewport.MaxScrollX, 0, .5);
                 Assert.Equal("Revision plan from my conversation", Find<NativeText>(scene.HeaderView, "chat-conversation-title").Text);
-                var temporaryLabel = Find<NativeText>(scene.HeaderView, "chat-conversation-temporary-label");
-                Assert.Equal("Temporary", temporaryLabel.Text);
-                Assert.True(temporaryLabel.IsEffectivelyVisible);
-                Assert.True(temporaryLabel.Bounds.Width > 0 && temporaryLabel.Bounds.Height > 0,
-                    "Temporary must have a visible measured label beside the native switch.");
-                var reachableControls = new[] { "chat-conversation-temporary-label", "chat-conversation-temporary" }
+                var reachableControls = new[] { "chat-mode-single", "chat-mode-team", "chat-mode-swarm" }
                     .Select(id => Find<Control>(scene.HeaderView, id))
                     .Concat(new[] { "chat-tools-pinned", "chat-tools-options", "chat-tools-advanced" }
                         .Select(id => Find<Control>(scene.ToolsView, id)));
@@ -180,34 +176,33 @@ public sealed class ChatConversationPresentationTests
         var messages = Enumerable.Range(0, 24).Select(index => new ChatSceneMessage(Guid.NewGuid(),
             index % 2 == 0 ? MessageRole.User : MessageRole.Assistant,
             $"Message {index + 1}\n\n" + string.Join("\n\n", Enumerable.Repeat("A retained paragraph from the same conversation.", 3)),
-            "Assistant", index == 23, "")).ToArray();
+            "Assistant", index == 23, default)).ToArray();
         scene.SyncMessages(messages);
         try
         {
             window.Show();
             await Task.WhenAll(scene.HeaderInitialization, scene.ComposerInitialization);
             await PumpAsync(window);
-            Assert.True(scene.ConversationViewport.MaxScrollY > 500);
+            var scroll = Transcript.Scroll(scene);
+            Assert.True(scroll.Extent.Height - scroll.Viewport.Height > 500);
             scene.ScrollToEnd();
             await PumpAsync(window);
             Assert.True(scene.IsFollowingLatest);
-            var router = new HavenInputRouter(scene.Root);
-            var viewport = scene.ConversationViewport.Bounds;
-            Assert.True(router.Scroll(new HavenPoint(viewport.X + 5, viewport.Y + viewport.Height / 2), 0, -250));
+            scroll.Offset = new Vector(0, scroll.Offset.Y - 250);
             await PumpAsync(window);
-            var readingPosition = scene.ConversationViewport.ScrollY;
+            var readingPosition = scroll.Offset.Y;
             Assert.False(scene.IsFollowingLatest);
-            var lastItem = scene.Messages.GetItem(messages[^1].Id.ToString("N"));
+            var lastItem = Transcript.Message(scene, messages[^1].Id);
             scene.UpdateMessage(messages[^1] with { Content = messages[^1].Content + "\n\nA new streamed paragraph." });
             await PumpAsync(window);
-            Assert.Same(lastItem, scene.Messages.GetItem(messages[^1].Id.ToString("N")));
-            Assert.Equal(readingPosition, scene.ConversationViewport.ScrollY, 3);
+            Assert.Same(lastItem, Transcript.Message(scene, messages[^1].Id));
+            Assert.Equal(readingPosition, scroll.Offset.Y, 3);
             var latest = Find<NativeButton>(scene.HeaderView, "chat-conversation-latest");
             Assert.True(latest.IsVisible);
             latest.RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
             await scene.HeaderView.CaptureOriginalActionSettlement();
             await PumpAsync(window);
-            Assert.Equal(scene.ConversationViewport.MaxScrollY, scene.ConversationViewport.ScrollY, 3);
+            Assert.Equal(scroll.Extent.Height - scroll.Viewport.Height, scroll.Offset.Y, 3);
             Assert.True(scene.IsFollowingLatest);
         }
         finally { await CloseSceneAsync(scene, window); }
@@ -226,7 +221,7 @@ public sealed class ChatConversationPresentationTests
         // many short rows alone would not detect a leaf-measure height clamp.
         var content = string.Join(" ", Enumerable.Repeat(
             "This is a long retained response with ordinary wrapped text that must remain selectable and readable.", 120)) + " " + lastWords;
-        var message = new ChatSceneMessage(Guid.NewGuid(), MessageRole.Assistant, content, "Assistant", false, "");
+        var message = new ChatSceneMessage(Guid.NewGuid(), MessageRole.Assistant, content, "Assistant", false, default);
         scene.SyncMessages([message]);
         try
         {
@@ -237,35 +232,33 @@ public sealed class ChatConversationPresentationTests
             // The native composer measures asynchronously after text changes. Observe
             // that actual footer size before choosing the transcript's current maximum.
             await PumpAsync(window);
-            var item = scene.Messages.GetItem(message.Id.ToString("N"));
-            var markdown = item.GetComponent<Markdown>("Body");
-            var paragraph = Assert.Single(markdown.Children.OfType<Haven.UI.Components.Text>());
-            var action = item.GetComponent<Haven.UI.Components.Button>("MessageMenu");
-            Assert.EndsWith(lastWords, paragraph.Content);
-            Assert.True(paragraph.Bounds.Height > scene.ConversationViewport.Bounds.Height * 2,
+            var item = Transcript.Message(scene, message.Id);
+            var markdown = Transcript.Body(item);
+            var action = Transcript.Action(item, "copy");
+            Assert.EndsWith(lastWords, markdown.Text);
+            var scroll = Transcript.Scroll(scene);
+            Assert.True(markdown.Bounds.Height > scroll.Viewport.Height * 2,
                 "A long wrapped paragraph must retain its intrinsic height.");
-            Assert.True(scene.ConversationViewport.MaxScrollY > scene.ConversationViewport.Bounds.Height);
-            Assert.InRange(scene.ConversationViewport.MaxScrollX, 0, .5);
-
+            Assert.True(scroll.Extent.Height > scroll.Viewport.Height * 2);
+            Assert.InRange(scroll.Extent.Width - scroll.Viewport.Width, -.5, .5);
             scene.ScrollToEnd();
             await PumpAsync(window);
-
-            var viewport = scene.ConversationViewport.Bounds;
-            Assert.InRange(paragraph.Bounds.Bottom, viewport.Y + 1, viewport.Bottom + .5);
-            Assert.InRange(action.Bounds.Y, viewport.Y, viewport.Bottom);
-            Assert.True(action.Bounds.Bottom <= viewport.Bottom + .5,
-                $"Action {action.Bounds}; viewport {viewport}; scroll {scene.ConversationViewport.ScrollY}/{scene.ConversationViewport.MaxScrollY}; " +
-                $"extent {scene.ConversationViewport.ExtentSize}; composer {scene.ComposerHost.Bounds}.");
+            var viewport = Transcript.Bounds(scroll, window);
+            var textBottom = Transcript.Bounds(markdown, window).Bottom;
+            var actionBounds = Transcript.Bounds(action, window);
+            Assert.InRange(textBottom, viewport.Top + 1, viewport.Bottom + .5);
+            Assert.InRange(actionBounds.Top, viewport.Top, viewport.Bottom);
+            Assert.True(actionBounds.Bottom <= viewport.Bottom + .5);
             Assert.True(scene.ComposerHost.Bounds.Bottom <= host.SurfaceMetrics.Viewport.Height + .5);
             Assert.Equal("Keep this draft while reading the complete reply.", scene.Input.Text);
-            Assert.Same(item, scene.Messages.GetItem(message.Id.ToString("N")));
+            Assert.Same(item, Transcript.Message(scene, message.Id));
             Capture(window, "spaces-conversation-long-reply-bottom.png");
         }
         finally { await CloseSceneAsync(scene, window); }
     }
 
     [AvaloniaFact]
-    public async Task Header_keeps_observed_temporary_state_and_close_joins_the_exact_admitted_action()
+    public async Task Header_keeps_observed_mode_and_close_joins_the_exact_admitted_action()
     {
         var context = new object();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -273,30 +266,31 @@ public sealed class ChatConversationPresentationTests
         var bindings = new ChatConversationHeaderBindings
         {
             IsCurrentContext = value => ReferenceEquals(value, context),
-            ToggleTemporary = _ => { entered.TrySetResult(); return new ValueTask(release.Task); }
+            ModeSelected = (_, mode) => { Assert.Equal(ChatConversationMode.Team, mode); entered.TrySetResult(); return new ValueTask(release.Task); }
         };
-        bindings.UpdateConversation(context, "Temporary draft", "Model");
-        bindings.SetTemporary(true, false);
+        bindings.UpdateConversation(context, "Ordinary draft", "Model");
+        bindings.SetModeSwitcher(true, ChatConversationMode.SingleModel);
         var view = new ChatConversationHeaderCuiView(bindings);
         var window = new Window { Width = 800, Height = 300, Content = view };
         try
         {
             window.Show(); await view.InitializeAsync(); await PumpAsync(window);
-            var toggle = Find<ToggleSwitch>(view, "chat-conversation-temporary");
-            toggle.IsChecked = true; // The same native pre-click change made by pointer/keyboard activation.
-            Assert.False(toggle.IsChecked);
-            toggle.RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
+            var team = Find<NativeButton>(view, "chat-mode-team");
+            Assert.True(team.IsEffectivelyEnabled);
+            Transcript.Press(team);
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
             var settlement = view.CaptureOriginalActionSettlement();
             Assert.False(settlement.IsCompleted);
-            Assert.False(toggle.IsChecked); // An accepted switch/save has not yet been observed.
+            Assert.True(bindings.TryGetValue("Header.ModeIsSingleModel", out var pending));
+            Assert.Equal(true, pending); // An accepted mode switch has not yet been observed.
             var close = view.CloseAsync();
             Assert.Same(close, view.CloseAsync());
             Assert.False(close.IsCompleted);
             release.SetResult();
             await settlement.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
             await close.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-            Assert.False(bindings.Temporary);
+            Assert.True(bindings.TryGetValue("Header.ModeIsSingleModel", out var single));
+            Assert.Equal(true, single);
         }
         finally
         {
@@ -310,21 +304,23 @@ public sealed class ChatConversationPresentationTests
     public async Task Genuine_header_action_failure_remains_in_the_original_close_receipt()
     {
         var failure = new IOException("Actual local save failed.");
-        var bindings = new ChatConversationHeaderBindings { ToggleTemporary = _ => ValueTask.FromException(failure) };
-        bindings.SetTemporary(true, true);
+        var bindings = new ChatConversationHeaderBindings { ModeSelected = (_, _) => ValueTask.FromException(failure) };
+        bindings.UpdateConversation(new object(), "Current Team", "Model");
+        bindings.SetModeSwitcher(true, ChatConversationMode.Team);
         var view = new ChatConversationHeaderCuiView(bindings);
         var window = new Window { Width = 800, Height = 300, Content = view };
         try
         {
             window.Show(); await view.InitializeAsync(); await PumpAsync(window);
-            Find<ToggleSwitch>(view, "chat-conversation-temporary").RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
+            Transcript.Press(Find<NativeButton>(view, "chat-mode-swarm"));
             var cause = await Assert.ThrowsAnyAsync<Exception>(() => view.CaptureOriginalActionSettlement());
             Assert.True(ContainsCause(cause, failure));
             var close = view.CloseAsync();
             var closeCause = await Assert.ThrowsAnyAsync<Exception>(() => close);
             Assert.True(ContainsCause(closeCause, failure));
             Assert.Same(close, view.CloseAsync());
-            Assert.True(bindings.Temporary);
+            Assert.True(bindings.TryGetValue("Header.ModeIsTeam", out var team));
+            Assert.Equal(true, team);
         }
         finally { window.Content = null; window.Close(); view.Dispose(); }
     }
@@ -334,16 +330,17 @@ public sealed class ChatConversationPresentationTests
     {
         var calls = 0;
         var first = new object(); var second = new object();
-        var bindings = new ChatConversationHeaderBindings { ToggleTemporary = _ => { calls++; return ValueTask.CompletedTask; } };
+        var bindings = new ChatConversationHeaderBindings { ModeSelected = (_, _) => { calls++; return ValueTask.CompletedTask; } };
         bindings.UpdateConversation(first, "First conversation", "Model A");
-        bindings.SetTemporary(true, false);
+        bindings.SetModeSwitcher(true, ChatConversationMode.SingleModel);
         Assert.True(bindings.TryGetValue("Header.Target", out var issued));
         bindings.UpdateConversation(second, "Second conversation", "Model B");
-        await bindings.DispatchAsync("chat.header.temporary", issued, TestContext.Current.CancellationToken);
+        await bindings.DispatchAsync("chat.header.mode-team", issued, TestContext.Current.CancellationToken);
         Assert.Equal(0, calls);
         Assert.True(bindings.TryGetValue("Header.Title", out var title));
         Assert.Equal("Second conversation", title);
-        Assert.False(bindings.Temporary);
+        Assert.True(bindings.TryGetValue("Header.ModeIsSingleModel", out var single));
+        Assert.Equal(true, single);
     }
 
     [AvaloniaFact]
@@ -356,7 +353,7 @@ public sealed class ChatConversationPresentationTests
         scene.SetConversationHeader(new object(), "Existing conversation", "Selected model");
         var activity = new ToolActivity(Guid.NewGuid(), "Read source", "Read the already authorised document.", true,
             TimeSpan.FromMilliseconds(900), DateTimeOffset.UtcNow);
-        scene.SyncMessages([new ChatSceneMessage(Guid.NewGuid(), MessageRole.Assistant, "A source-backed answer", "Assistant", false, "", [activity])]);
+        scene.SyncMessages([new ChatSceneMessage(Guid.NewGuid(), MessageRole.Assistant, "A source-backed answer", "Assistant", false, default, [activity])]);
         var conversationId = Guid.NewGuid();
         scene.SetConversationSummaries([
             new(Guid.NewGuid(), conversationId, ContextEntryKind.CompactSummary, "Saved summary", "The actual retained summary.", "", DateTimeOffset.UtcNow),
@@ -384,7 +381,7 @@ public sealed class ChatConversationPresentationTests
             var text = retainedPanel.GetVisualDescendants().OfType<NativeText>().Select(item => item.Text ?? "").ToArray();
             Assert.Contains("The actual retained summary.", text);
             Assert.DoesNotContain("This is not a summary.", text);
-            Assert.Single(scene.Messages.Items, item => item.TemplateName == "ChatAssistantMessage");
+            Assert.Equal("A source-backed answer", Transcript.Body(Assert.Single(Transcript.Rows(scene))).Text);
         }
         finally { await CloseSceneAsync(scene, window); }
     }
@@ -598,14 +595,12 @@ public sealed partial class ChatCloudPermissionCallerTests
             page.SetDraft("Keep this exact current draft.");
             var id = page.ConversationId;
             var input = page.ComposerInput;
-            ChatConversationPresentationTests.Find<ToggleSwitch>(header, "chat-conversation-temporary")
-                .RaiseEvent(new RoutedEventArgs(NativeButton.ClickEvent));
-            await header.CaptureOriginalActionSettlement().WaitAsync(timeout, token);
+            await ToggleCurrentTemporaryAsync(page, window, token);
             Assert.True(page.IsTemporary);
             Assert.Equal(id, page.ConversationId);
             Assert.Same(input, page.ComposerInput);
             Assert.Equal("Keep this exact current draft.", page.ComposerInput.Text);
-            Assert.True(ChatConversationPresentationTests.Find<ToggleSwitch>(header, "chat-conversation-temporary").IsChecked);
+            Assert.Equal("Temporary chat", ChatConversationPresentationTests.Find<NativeText>(header, "chat-conversation-title").Text);
         }
         finally
         {

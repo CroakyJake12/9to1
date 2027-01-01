@@ -31,6 +31,7 @@ public sealed class ChatSpacePageAcceptanceTests
         try
         {
             await page.ActivateAsync(CancellationToken.None);
+            await page.DispatchAsync("chat.set-mode", "single");
             Render(window);
             Assert.Contains(page.GetVisualDescendants().OfType<CuiMarkdownView>(), view => view.Text == "**Original answer**");
             var models = Find<ComboBox>(page, "model-choice");
@@ -41,7 +42,9 @@ public sealed class ChatSpacePageAcceptanceTests
             Find<TextBox>(page, "composer-input").Text = "Question entered through the actual input";
             await UntilAsync(() => page.Controller.State.Composer.Draft == "Question entered through the actual input");
             Render(window);
-            Find<Button>(page, "send").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var send = Find<Button>(page, "send-button");
+            Assert.True(send.IsEffectivelyVisible && send.IsEffectivelyEnabled);
+            TranscriptControls.Press(send);
             await backend.SendEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Render(window);
             var submitted = Assert.Single(backend.Sent);
@@ -95,6 +98,7 @@ public sealed class ChatSpacePageAcceptanceTests
         try
         {
             await page.ActivateAsync(CancellationToken.None);
+            await page.DispatchAsync("chat.set-mode", "single");
             await page.DispatchAsync("chat.update-draft", "Held original send");
             await UntilAsync(() => page.IsActionAvailable("chat.send") == true);
             var send = page.DispatchAsync("chat.send", null).AsTask();
@@ -124,8 +128,9 @@ public sealed class ChatSpacePageAcceptanceTests
             RosterBridgeFixture.Definition("video-def", "Video", "VIDEO-MARKER"),
             RosterBridgeFixture.Definition("coder-def", "Coder", "CODER-MARKER"),
         ], []));
+        backend.SavedTeam = AssistantTeam.Create("Saved team", ["ns-1:coder-def", "ns-1:video-def"], first);
         var page = new ChatSpacePage(backend, ChatSpacePage.ImmediateReadinessInstance, first,
-            collaborativeRoster: ChatSpaceCollaborativeRoster.Factory(bridge));
+            catalogueReader: bridge.ListAsync);
         var window = new Window { Content = page, Width = 1280, Height = 800 };
         window.Show();
         try
@@ -135,7 +140,9 @@ public sealed class ChatSpacePageAcceptanceTests
             Find<TextBox>(page, "composer-input").Text = "team task";
             await UntilAsync(() => page.Controller.State.Composer.Draft == "team task");
             Render(window);
-            Find<Button>(page, "send-to-team").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var send = Find<Button>(page, "send-button");
+            Assert.True(send.IsEffectivelyVisible && send.IsEffectivelyEnabled);
+            TranscriptControls.Press(send);
             await UntilAsync(() => backend.CollaborativeSent.Count == 1 && !page.Controller.State.Composer.IsSending);
             Render(window);
 
@@ -143,6 +150,8 @@ public sealed class ChatSpacePageAcceptanceTests
             var sent = Assert.Single(backend.CollaborativeSent);
             Assert.Equal("team task", sent.Request.Prompt);
             Assert.Equal("model-a", sent.Request.Model.Name);
+            Assert.Equal(backend.SavedTeam, sent.Request.Coordination?.Roster);
+            Assert.Equal(sent.Request.BranchId, sent.Request.Coordination?.BranchId);
             Assert.Equal(["ns-1:coder-def", "ns-1:video-def"],
                 sent.Collaboration.Participants.Select(p => p.ParticipantId).OrderBy(id => id, StringComparer.Ordinal).ToArray());
             Assert.Equal(["ns-1:coder-def"], sent.Outcome.RespondedParticipantIds);
@@ -166,8 +175,19 @@ public sealed class ChatSpacePageAcceptanceTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    private sealed class Backend : IChatSpaceBackend
+    private sealed class Backend : IChatSpaceBackend, IChatCoordinationStore
     {
+        internal AssistantTeam? SavedTeam;
+        public Task<ChatCoordinationSnapshot> ReadCoordinationAsync(Conversation conversation, Guid branchId, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Assert.Equal(SavedTeam?.ConversationId, conversation.Id);
+            Assert.NotEqual(Guid.Empty, branchId);
+            return Task.FromResult(new ChatCoordinationSnapshot(conversation, branchId, SavedTeam, false));
+        }
+        public Task<ChatCoordinationSnapshot> SaveCoordinationAsync(ChatCoordinationSnapshot expected, AssistantTeam? roster,
+            CancellationToken token) => throw new InvalidOperationException("A send must not replace the saved roster.");
+
         internal readonly Dictionary<Guid, ChatSpaceConversationData> Data = [];
         internal readonly List<ChatSpaceTurnRequest> Sent = [];
         internal readonly List<(ChatSpaceCollaborativeTurnRequest Request, CollaborativeConversation Collaboration, CollaborativeTurnOutcome Outcome)> CollaborativeSent = [];

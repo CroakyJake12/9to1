@@ -61,10 +61,11 @@ public sealed partial class ChatCloudPermissionCallerTests
             await OriginalPublicationBoundaryAsync(client.FirstPublished.Task, sending, timeout, token);
             var firstMessage = Assert.Single(page.ProjectionState.Messages, item => item.Role == MessageRole.Assistant);
             Assert.Equal(OriginalPublicationClient.FirstPayload, firstMessage.Content);
-            var row = scene.Messages.GetItem(firstMessage.Id.ToString("N"));
-            Assert.Equal(new[] { "First result." }, row.GetComponent<Markdown>("Body").Children.OfType<HavenText>()
-                .Select(item => item.Content).ToArray());
-            var generated = row.GetComponent<Container>("GeneratedContent");
+            await ChatConversationPresentationTests.PumpAsync(window);
+            var row = TranscriptControls.Message(scene, firstMessage.Id);
+            Assert.Equal(new[] { "First result." }, TranscriptControls.Body(row).Text.Split('\n',
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            var generated = TranscriptControls.Generated(row);
             var mounts = Assert.IsType<Dictionary<(Guid MessageId, int SurfaceIndex), ChatGenUiSurfaceMount>>(typeof(NewChatPage)
                 .GetField("_generatedSurfaces", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page));
             var firstSurface = Assert.Single(mounts).Value;
@@ -79,9 +80,10 @@ public sealed partial class ChatCloudPermissionCallerTests
             var secondMessage = Assert.Single(page.ProjectionState.Messages, item => item.Role == MessageRole.Assistant);
             Assert.Equal(firstMessage.Id, secondMessage.Id);
             Assert.Equal(OriginalPublicationClient.FirstPayload + client.SecondPayload, secondMessage.Content);
-            Assert.Same(row, scene.Messages.GetItem(firstMessage.Id.ToString("N")));
-            Assert.Equal(new[] { "First result.", "Second result." }, row.GetComponent<Markdown>("Body").Children.OfType<HavenText>()
-                .Select(item => item.Content).ToArray());
+            await ChatConversationPresentationTests.PumpAsync(window);
+            Assert.Same(row, TranscriptControls.Message(scene, firstMessage.Id));
+            Assert.Equal(new[] { "First result.", "Second result." }, TranscriptControls.Body(row).Text.Split('\n',
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
             Assert.Same(firstSurface, mounts[(firstMessage.Id, 0)]);
             Assert.Equal(invalidSecondDirective ? 1 : 2, mounts.Count);
             if (invalidSecondDirective)
@@ -121,9 +123,10 @@ public sealed partial class ChatCloudPermissionCallerTests
             // helpers. They must keep their own parse and the same display contract.
             await page.LoadConversationAsync(page.CurrentConversation).WaitAsync(timeout, token);
             await page.JoinAdmittedOriginalWorkAsync().WaitAsync(timeout, token);
-            var reloaded = scene.Messages.GetItem(stored.Id.ToString("N"));
-            Assert.Equal(new[] { "First result.", "Second result." }, reloaded.GetComponent<Markdown>("Body").Children.OfType<HavenText>()
-                .Select(item => item.Content).ToArray());
+            await ChatConversationPresentationTests.PumpAsync(window);
+            var reloaded = TranscriptControls.Message(scene, stored.Id);
+            Assert.Equal(new[] { "First result.", "Second result." }, TranscriptControls.Body(reloaded).Text.Split('\n',
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
             Assert.Equal(invalidSecondDirective ? 1 : 2, mounts.Count);
             Assert.Equal(nextDraft, page.ComposerInput.Text);
 

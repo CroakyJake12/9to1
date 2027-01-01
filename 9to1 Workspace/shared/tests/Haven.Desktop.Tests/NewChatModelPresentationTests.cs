@@ -86,6 +86,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         await WithRegisteredSpacesChatAsync(async fixture =>
         {
             var page = await fixture.NewChatAsync();
+            page.SelectModel(fixture.First);
             var target = CapturePresentationTarget(fixture);
             Assert.NotNull(target.ReadPresentation(fixture.Actor));
             if (change == "new-chat")

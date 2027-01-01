@@ -1,4 +1,4 @@
-using Haven.Desktop.Views.Pages.Chat;
+using HavenOS.Apps.Spaces.Chat.Presentation;
 
 namespace Haven.Desktop.Tests;
 

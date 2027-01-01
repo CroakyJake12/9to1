@@ -904,7 +904,7 @@ public sealed class BoardsSharedInkCoreTests
         Assert.Null(core.CapturePageSharedDrawing()); Assert.NotNull(core.PageInkDiagnostic); Assert.Null(core.ErrorCode);
         Assert.True((await core.InsertRichTextAsync("Unrelated valid text", token: TestContext.Current.CancellationToken)).Succeeded);
         Assert.Null(core.ErrorCode); Assert.True(core.IsDirty);
-        Assert.True((await core.SaveAsync(token: TestContext.Current.CancellationToken)).Succeeded); Assert.Null(core.ErrorCode); Assert.False(core.IsDirty); Assert.Equal("Saved", core.Status);
+        Assert.True((await core.SaveAsync(token: TestContext.Current.CancellationToken)).Succeeded); Assert.Null(core.ErrorCode); Assert.False(core.IsDirty); Assert.Equal("Saved locally", core.Status);
         var stored = (await rig.NewRepository().LoadAsync(core.DocumentId!.Value, TestContext.Current.CancellationToken))!;
         Assert.Single(Assert.Single(stored.Sections.SelectMany(section => section.Pages)).CanvasObjects);
         Assert.Equal(raw, stored.Metadata[NotesSharedInkLayer.MetadataKey(page.Id)]);

@@ -140,13 +140,11 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Equal(startingWrites, rig.Conversations.Writes);
             Assert.Equal(expectedLocation, session.Address);
             Assert.Null(await rig.Conversations.GetAsync(page.ConversationId, token));
-            var toggle = Assert.Single(page.Scene.Root!.DescendantsAndSelf().OfType<HavenButton>(),
-                item => item.Name == "TemporaryToggle");
             var id = page.ConversationId;
-            InvokeButton(toggle);
+            await ToggleCurrentTemporaryAsync(page, window, token);
             await page.JoinAdmittedOriginalWorkAsync().WaitAsync(timeout, token);
             Assert.True(page.IsTemporary);
-            Assert.Equal("Temporary: on", toggle.Content);
+            Assert.True(MessageActionScene(page).ComposerView.Source.ConversationActions!.Current!.IsTemporary);
             Assert.Equal(id, page.ConversationId);
             Assert.Equal(expectedLocation, session.Address);
             Assert.Equal(startingWrites, rig.Conversations.Writes);
@@ -311,6 +309,8 @@ public sealed partial class ChatCloudPermissionCallerTests
         var drafts = new NativeComposerDraftStore();
         var page = CreateNativeComposerPage(rig, directory, drafts, conversationWrites: store,
             enableFreshChatTemporaryLifecycle: true);
+        var window = new Window { Content = page, Width = 1000, Height = 760 };
+        window.Show();
         var injectedRollback = new IOException("Simulated local rollback.");
         Exception? retainedOnClose = null;
         try
@@ -322,6 +322,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             await page.StartFreshConversationAsync();
             var id = page.ConversationId;
             Assert.NotEqual(previousId, id);
+            store.OrdinaryDraftId = id;
             const string prompt = "An original Temporary Chat message";
             page.ComposerInput.Text = prompt;
             Assert.Null(drafts.Last);
@@ -330,13 +331,23 @@ public sealed partial class ChatCloudPermissionCallerTests
             await page.SetTemporaryAsync(false);
             Assert.False(page.IsTemporary);
             await page.SetTemporaryAsync(true);
+            Assert.False(page.IsTemporary); // Choosing regular is final for this chat.
+            Assert.Equal(prompt, page.ComposerInput.Text);
+            await page.StartFreshConversationAsync();
+            Assert.NotEqual(id, page.ConversationId);
+            await page.JoinAdmittedOriginalWorkAsync().WaitAsync(timeout, token);
+            Assert.Equal(id, store.OrdinaryDraft?.Id);
+            Assert.Equal(id, drafts.Last?.ConversationId);
+            Assert.Equal(prompt, drafts.Last?.Content);
+            id = page.ConversationId;
+            await page.SetTemporaryAsync(true);
+            page.ComposerInput.Text = prompt;
             Assert.Equal(id, page.ConversationId);
             Assert.Equal(prompt, page.ComposerInput.Text);
             Assert.Equal(0, store.Saves);
-            var header = Assert.Single(page.Scene.Root!.DescendantsAndSelf().OfType<HavenButton>(),
-                item => item.Name == "TemporaryToggle");
-            Assert.Equal("Temporary: on", header.Content);
-            Assert.Contains("Temporary Chat, on", header.Accessibility.AccessibleName);
+            var options = MessageActionScene(page).ComposerView.Source.ConversationActions!;
+            Assert.True(options.Current!.IsTemporary);
+            Assert.True(options.Current.ShowTemporary);
 
             page.RequestComposerSend();
             var send = Assert.IsAssignableFrom<Task>(typeof(NewChatPage)
@@ -356,8 +367,8 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Equal(draft, page.ComposerInput.Text);
             Assert.Equal(0, store.Saves);
 
-            InvokeButton(header);
-            var cancel = await FindChoiceAsync(page, "Cancel", token);
+            await ToggleCurrentTemporaryAsync(page, window, token);
+            var cancel = await FindChoiceAsync(page, "Keep temporary", token);
             Assert.True(page.IsTemporary);
             InvokeButton(cancel);
             Assert.Equal(0, store.Saves);
@@ -389,7 +400,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             second.Reply.SetResult(new(expected, Guid.NewGuid()));
             await saved.WaitAsync(timeout, token);
             Assert.Equal(expected, page.CurrentConversation);
-            Assert.Equal("Temporary: off", header.Content);
+            Assert.False(options.Current!.IsTemporary);
             Assert.Equal(draft, page.ComposerInput.Text);
             Assert.Equal(2, store.Saves);
             await page.SetTemporaryAsync(true);
@@ -399,6 +410,7 @@ public sealed partial class ChatCloudPermissionCallerTests
         {
             page.RequestRetirement();
             retainedOnClose = await Record.ExceptionAsync(() => page.CloseAndDrainAsync());
+            window.Content = null; window.Close();
             Directory.Delete(directory, true);
         }
 
@@ -626,24 +638,50 @@ public sealed partial class ChatCloudPermissionCallerTests
         return result.Task;
     }
 
+    private static async Task ToggleCurrentTemporaryAsync(NewChatPage page, Window window, CancellationToken token)
+    {
+        var scene = MessageActionScene(page);
+        await Task.WhenAll(scene.ComposerInitialization, scene.HeaderInitialization).WaitAsync(TimeSpan.FromSeconds(15), token);
+        await ChatConversationPresentationTests.PumpAsync(window);
+        var opener = OptionsChatControl<Button>(scene.ToolsView, "chat-tools-options");
+        TranscriptControls.Press(opener);
+        await scene.ToolsView.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(10), token);
+        await ChatConversationPresentationTests.PumpAsync(window);
+        var panel = Assert.IsAssignableFrom<Control>(scene.ComposerView.OptionsPopup?.Child);
+        var toggle = OptionsChatControl<ToggleSwitch>(panel, "options-temporary");
+        Assert.True(toggle.IsEffectivelyVisible && toggle.IsEffectivelyEnabled);
+        TranscriptControls.Press(toggle);
+        await scene.ComposerView.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(10), token);
+        await ChatConversationPresentationTests.PumpAsync(window);
+    }
+
     private static void InvokeChoice(NewChatPage page, string label)
     {
-        var button = Assert.Single(page.Scene.Root!.DescendantsAndSelf().OfType<HavenButton>(), item => item.Content == label);
-        InvokeButton(button);
+        var button = OptionsChatControl<Button>(MessageActionScene(page).ComposerView,
+            label == "Save locally" ? "temporary-confirm" : "temporary-cancel");
+        Assert.Equal(label, button.Content);
+        TranscriptControls.Press(button);
     }
 
     private static void InvokeButton(HavenButton button) =>
         typeof(HavenElement).GetMethod("Invoke", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(button, null);
+    private static void InvokeButton(Button button) => TranscriptControls.Press(button);
 
-    private static async Task<HavenButton> FindChoiceAsync(NewChatPage page, string label, CancellationToken token)
+    private static async Task<Button> FindChoiceAsync(NewChatPage page, string label, CancellationToken token)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
         limit.CancelAfter(TimeSpan.FromSeconds(15));
+        var id = label == "Save locally" ? "temporary-confirm" : "temporary-cancel";
         while (true)
         {
-            var candidate = page.Scene.Root!.DescendantsAndSelf().OfType<HavenButton>().SingleOrDefault(item => item.Content == label);
-            if (candidate is not null) return candidate;
-            await Task.Delay(1, limit.Token);
+            var candidate = MessageActionScene(page).ComposerView.GetVisualDescendants().OfType<Button>()
+                .SingleOrDefault(item => item.IsEffectivelyVisible && (item.Name == id || AutomationProperties.GetAutomationId(item) == id));
+            if (candidate is not null)
+            {
+                Assert.Equal(label, candidate.Content);
+                return candidate;
+            }
+            await Task.Delay(10, limit.Token);
         }
     }
 
@@ -651,6 +689,8 @@ public sealed partial class ChatCloudPermissionCallerTests
     {
         private readonly Channel<SaveObservation> _attempts = Channel.CreateUnbounded<SaveObservation>();
         internal int Saves { get; private set; }
+        internal Guid? OrdinaryDraftId { get; set; }
+        internal Conversation? OrdinaryDraft { get; private set; }
         internal ValueTask<SaveObservation> NextAsync(CancellationToken token) => _attempts.Reader.ReadAsync(token);
         public Task<TemporaryChatSaveReceipt> SaveTemporaryChatAsync(TemporaryChatSaveRequest request, CancellationToken token)
         {
@@ -662,11 +702,20 @@ public sealed partial class ChatCloudPermissionCallerTests
 
         public Task<IReadOnlyList<Conversation>> GetRecentAsync(HavenMode? mode, int limit, CancellationToken token) =>
             Task.FromResult<IReadOnlyList<Conversation>>([]);
-        public Task<Conversation?> GetAsync(Guid id, CancellationToken token) => Task.FromResult<Conversation?>(null);
+        public Task<Conversation?> GetAsync(Guid id, CancellationToken token) =>
+            Task.FromResult(OrdinaryDraft?.Id == id ? OrdinaryDraft : null);
         public Task<IReadOnlyList<ChatMessage>> GetMessagesAsync(Guid id, CancellationToken token) =>
             Task.FromResult<IReadOnlyList<ChatMessage>>([]);
-        public Task UpsertConversationAsync(Conversation conversation, CancellationToken token) =>
-            throw new InvalidOperationException("Temporary conversion must not upsert directly.");
+        public Task UpsertConversationAsync(Conversation conversation, CancellationToken token)
+        {
+            // Only the earlier chat explicitly changed back to regular may save
+            // its draft on departure. The new Temporary chat needs a receipt.
+            token.ThrowIfCancellationRequested();
+            if (conversation.IsTemporary || conversation.Id != OrdinaryDraftId)
+                throw new InvalidOperationException("Temporary conversion must not upsert directly.");
+            OrdinaryDraft = conversation;
+            return Task.CompletedTask;
+        }
         public Task AddMessageAsync(ChatMessage message, CancellationToken token) =>
             throw new InvalidOperationException("Temporary conversion cannot replay individual messages.");
         public Task DeleteConversationAsync(Guid id, CancellationToken token) =>

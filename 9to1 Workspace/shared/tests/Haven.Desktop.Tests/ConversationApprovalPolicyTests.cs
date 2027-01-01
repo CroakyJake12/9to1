@@ -36,12 +36,12 @@ public sealed class ConversationApprovalPolicyTests
         var store = new SqliteConversationApprovalPolicyStore(database.Database);
         var a = Chat(); var b = Chat();
         var initial = await store.ReadAsync(a.Id, _token);
-        Assert.Equal(ConversationApprovalLevel.AskForApproval, initial.Level);
+        Assert.Equal(ConversationApprovalLevel.AlwaysAsk, initial.Level);
         Assert.Equal(0, initial.Revision);
-        var saved = await store.CompareExchangeAsync(a.Id, initial.Revision, ConversationApprovalLevel.ApproveForMe, _token);
+        var saved = await store.CompareExchangeAsync(a.Id, initial.Revision, ConversationApprovalLevel.AllowBasicCommands, _token);
         var restarted = new SqliteConversationApprovalPolicyStore(database.Database);
         Assert.Equal(saved, await restarted.ReadAsync(a.Id, _token));
-        Assert.Equal(ConversationApprovalLevel.AskForApproval, (await restarted.ReadAsync(b.Id, _token)).Level);
+        Assert.Equal(ConversationApprovalLevel.AlwaysAsk, (await restarted.ReadAsync(b.Id, _token)).Level);
         Assert.Null(await database.Conversations.GetAsync(a.Id, _token));
         Assert.Empty(await database.Conversations.GetMessagesAsync(a.Id, _token));
     }
@@ -55,9 +55,9 @@ public sealed class ConversationApprovalPolicyTests
         var id = Guid.NewGuid();
         var a = await first.ReadAsync(id, _token);
         var b = await second.ReadAsync(id, _token);
-        var accepted = await first.CompareExchangeAsync(id, a.Revision, ConversationApprovalLevel.ApproveForMe, _token);
+        var accepted = await first.CompareExchangeAsync(id, a.Revision, ConversationApprovalLevel.AllowBasicCommands, _token);
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            second.CompareExchangeAsync(id, b.Revision, ConversationApprovalLevel.RunAutomatically, _token));
+            second.CompareExchangeAsync(id, b.Revision, ConversationApprovalLevel.TrustedAccess, _token));
         Assert.Equal(accepted, await second.ReadAsync(id, _token));
     }
 
@@ -68,11 +68,11 @@ public sealed class ConversationApprovalPolicyTests
         using var rig = new PolicyRig(new SqliteConversationApprovalPolicyStore(database.Database));
         var chat = Chat(temporary: true);
         var initial = await rig.Owner.ReadAsync(chat, _token);
-        var chosen = await rig.Owner.SetAsync(chat, initial, ConversationApprovalLevel.ApproveForMe, _token);
+        var chosen = await rig.Owner.SetAsync(chat, initial, ConversationApprovalLevel.AllowBasicCommands, _token);
         Assert.True(chosen.SessionOnly);
         Assert.Equal(0, await database.ScalarAsync("SELECT COUNT(*) FROM sqlite_master WHERE name='conversation_approval_policy';", _token));
         using var restarted = new PolicyRig(new SqliteConversationApprovalPolicyStore(database.Database));
-        Assert.Equal(ConversationApprovalLevel.AskForApproval, (await restarted.Owner.ReadAsync(chat, _token)).Level);
+        Assert.Equal(ConversationApprovalLevel.AlwaysAsk, (await restarted.Owner.ReadAsync(chat, _token)).Level);
         var saved = await rig.Owner.ReadAsync(chat with { IsTemporary = false }, _token);
         Assert.False(saved.SessionOnly);
         Assert.Equal(chosen.Level, saved.Level);
@@ -81,11 +81,11 @@ public sealed class ConversationApprovalPolicyTests
     }
 
     [Fact]
-    public async Task Approve_for_me_accepts_only_known_read_only_pairs_without_a_prompt()
+    public async Task Allow_basic_commands_accepts_only_known_read_only_pairs_without_a_prompt()
     {
         using var rig = new PolicyRig(new MemoryPolicyStore());
         var chat = Chat();
-        await rig.Owner.SetAsync(chat, await rig.Owner.ReadAsync(chat, _token), ConversationApprovalLevel.ApproveForMe, _token);
+        await rig.Owner.SetAsync(chat, await rig.Owner.ReadAsync(chat, _token), ConversationApprovalLevel.AllowBasicCommands, _token);
         using var permit = await rig.Owner.AcquireAsync(chat, Call(), ToolRuntimeKind.Browser,
             Guid.NewGuid(), Guid.NewGuid(), "Read the admitted browser snapshot.", _token);
         Assert.True(permit.Allowed);
@@ -126,14 +126,14 @@ public sealed class ConversationApprovalPolicyTests
         var pending = rig.Owner.AcquireAsync(chat, Call(), ToolRuntimeKind.Browser,
             Guid.NewGuid(), Guid.NewGuid(), "Pending original action.", _token);
         var request = await rig.Rows.Created.Task.WaitAsync(TimeSpan.FromSeconds(5), _token);
-        await rig.Owner.SetAsync(chat, original, ConversationApprovalLevel.RunAutomatically, _token);
+        await rig.Owner.SetAsync(chat, original, ConversationApprovalLevel.TrustedAccess, _token);
         var permit = await pending.WaitAsync(TimeSpan.FromSeconds(5), _token);
         Assert.False(permit.Allowed);
         Assert.Contains("changed", permit.Refusal);
         permit.Dispose();
         Assert.False(rig.Coordinator.CanResume(request.Id));
-        await rig.Coordinator.ApproveAndResolveAsync(request.Id, _token);
-        Assert.Equal(ConversationApprovalLevel.RunAutomatically, (await rig.Owner.ReadAsync(chat, _token)).Level);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => rig.Coordinator.ApproveAndResolveAsync(request.Id, _token));
+        Assert.Equal(ConversationApprovalLevel.TrustedAccess, (await rig.Owner.ReadAsync(chat, _token)).Level);
     }
 
     [Fact]
@@ -148,10 +148,9 @@ public sealed class ConversationApprovalPolicyTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
         Assert.False(rig.Coordinator.CanResume(request.Id));
         Assert.NotNull(await rig.Rows.GetAsync(request.Id, _token));
-        await rig.Coordinator.ApproveAndResolveAsync(request.Id, _token);
-        Assert.Contains(rig.Events.Items, item => item.RemediationId == request.Id &&
-            item.ActionType == ExecutionActionType.Warning && item.Status == ExecutionActionStatus.Suspended &&
-            item.Name == "Automatic resume unavailable");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => rig.Coordinator.ApproveAndResolveAsync(request.Id, _token));
+        Assert.Null(await rig.Continuations.TryResumeAsync(request.Id, new(Approved: true), _token));
+        Assert.NotEqual(RemediationState.Completed, (await rig.Rows.GetAsync(request.Id, _token))!.State);
         Assert.False(rig.Coordinator.CanResume(request.Id));
     }
 
@@ -161,7 +160,7 @@ public sealed class ConversationApprovalPolicyTests
         using var rig = new PolicyRig(new MemoryPolicyStore());
         var chat = Chat();
         var global = new PermissionDecisionEngine();
-        await rig.Owner.SetAsync(chat, await rig.Owner.ReadAsync(chat, _token), ConversationApprovalLevel.RunAutomatically, _token);
+        await rig.Owner.SetAsync(chat, await rig.Owner.ReadAsync(chat, _token), ConversationApprovalLevel.TrustedAccess, _token);
         var arguments = new Dictionary<string, JsonElement> { ["address"] = JsonSerializer.SerializeToElement("https://example.invalid/original") };
         var call = new OllamaToolCall("browser_navigate", arguments);
         using var permit = await rig.Owner.AcquireAsync(chat, call, ToolRuntimeKind.Browser,
@@ -181,10 +180,10 @@ public sealed class ConversationApprovalPolicyTests
         using var rig = new PolicyRig(new MemoryPolicyStore());
         var a = Chat(); var b = Chat();
         var snapshot = await rig.Owner.ReadAsync(a, _token);
-        await Assert.ThrowsAsync<ArgumentException>(() => rig.Owner.SetAsync(b, snapshot, ConversationApprovalLevel.RunAutomatically, _token));
-        await rig.Owner.SetAsync(a, snapshot, ConversationApprovalLevel.RunAutomatically, _token);
+        await Assert.ThrowsAsync<ArgumentException>(() => rig.Owner.SetAsync(b, snapshot, ConversationApprovalLevel.TrustedAccess, _token));
+        await rig.Owner.SetAsync(a, snapshot, ConversationApprovalLevel.TrustedAccess, _token);
         using var permit = await rig.Owner.AcquireAsync(a, Call(), ToolRuntimeKind.Browser, Guid.NewGuid(), Guid.NewGuid(), "A", _token);
-        await rig.Owner.SetAsync(b, await rig.Owner.ReadAsync(b, _token), ConversationApprovalLevel.ApproveForMe, _token);
+        await rig.Owner.SetAsync(b, await rig.Owner.ReadAsync(b, _token), ConversationApprovalLevel.AllowBasicCommands, _token);
         Assert.False(permit.Token.IsCancellationRequested);
         await rig.Owner.ValidateAsync(a, Call(), permit, _token);
     }
@@ -222,7 +221,7 @@ public sealed class ConversationApprovalPolicyTests
         var browser = new BrowserFixture(); var chat = Chat(temporary: true);
         var model = new ModelDescriptor("controlled-provider", 1, "fixture", "fixture", "fixture",
             new HashSet<ToolCapability> { ToolCapability.Text, ToolCapability.Tools }, DateTimeOffset.UtcNow);
-        await rig.Owner.SetAsync(chat, await rig.Owner.ReadAsync(chat, _token), ConversationApprovalLevel.RunAutomatically, _token);
+        await rig.Owner.SetAsync(chat, await rig.Owner.ReadAsync(chat, _token), ConversationApprovalLevel.TrustedAccess, _token);
         var unavailable = new UnavailableTools();
         var session = new ChatSessionService(database.Conversations, new ModelFixture(model, Call()), new CapabilityPreflightService(),
             new Safety(), new WorkspaceToolRuntime(unavailable), new ComputerToolRuntime(unavailable),
@@ -250,10 +249,9 @@ public sealed class ConversationApprovalPolicyTests
         var stream = ConsumeAsync(session, chat, model, PermissionMode.Ask, _token);
         var request = await rig.Rows.Created.Task.WaitAsync(TimeSpan.FromSeconds(5), _token);
         Assert.Equal(0, browser.Reads);
-        Assert.Contains("Allow for this conversation", request.AllowedActions);
-        Assert.Contains("Always allow", request.AllowedActions);
-
-        var approved = rig.Coordinator.ResolveActionAsync(request.Id, "Approve once", _token);
+        // This chat is temporary. No thread-wide or profile-wide grant may be offered.
+        Assert.Equal(new[] { "Deny", "Allow Once" }, request.AllowedActions);
+        var approved = rig.Coordinator.ResolveActionAsync(request.Id, "Allow Once", _token);
         var events = await stream.WaitAsync(TimeSpan.FromSeconds(10), _token);
         await approved.WaitAsync(TimeSpan.FromSeconds(5), _token);
 
@@ -304,7 +302,8 @@ public sealed class ConversationApprovalPolicyTests
         var result = await rig.Continuations.TryResumeAsync(request.Id, new(Approved: false), _token);
         using var permit = await pending.WaitAsync(TimeSpan.FromSeconds(5), _token);
         Assert.False(permit.Allowed);
-        Assert.Contains("cancelled", permit.Refusal);
+        Assert.Contains("denied", permit.Refusal);
+        Assert.Contains("No tool ran", permit.Refusal);
         Assert.False(result!.Succeeded);
         Assert.False(rig.Coordinator.CanResume(request.Id));
     }
@@ -435,14 +434,14 @@ public sealed class ConversationApprovalPolicyTests
         public Task<ConversationApprovalSnapshot> ReadAsync(Guid id, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            lock (_rows) return Task.FromResult(_rows.GetValueOrDefault(id) ?? new(id, ConversationApprovalLevel.AskForApproval, 0));
+            lock (_rows) return Task.FromResult(_rows.GetValueOrDefault(id) ?? new(id, ConversationApprovalLevel.AlwaysAsk, 0));
         }
         public Task<ConversationApprovalSnapshot> CompareExchangeAsync(Guid id, long expected, ConversationApprovalLevel level, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             lock (_rows)
             {
-                var prior = _rows.GetValueOrDefault(id) ?? new(id, ConversationApprovalLevel.AskForApproval, 0);
+                var prior = _rows.GetValueOrDefault(id) ?? new(id, ConversationApprovalLevel.AlwaysAsk, 0);
                 if (prior.Revision != expected) throw new InvalidOperationException("Stale revision.");
                 return Task.FromResult(_rows[id] = new(id, level, expected + 1));
             }

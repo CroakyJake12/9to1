@@ -246,7 +246,9 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
     {
         Dispatcher.UIThread.VerifyAccess();
         var hosted = _hostedNavigation;
-        if (hosted is not null && _hostedOriginalShow is { } retained)
+        // Both hosts mount the same prepared composer and transcript. Reusing
+        // their ready scene prevents a second loader from renaming styled controls.
+        if (_hostedOriginalShow is { } retained)
         {
             // A failed or unavailable publication is not a retained real workspace.
             if (!retained.IsCompletedSuccessfully || retained.Result.State != CuiSceneAvailabilityState.Ready)
@@ -255,11 +257,17 @@ public sealed partial class ChatSpacePage : UserControl, IActivatablePage,
         }
         Task<CuiSceneAvailability>? exact = null;
         bool PublicationCurrent() => IsCurrent(generation) ||
-            hosted is not null && exact is { IsCompletedSuccessfully: true } &&
-            exact.Result.State == CuiSceneAvailabilityState.Ready && IsHostedNavigationCurrent(hosted);
+            exact is { IsCompletedSuccessfully: true } && exact.Result.State == CuiSceneAvailabilityState.Ready &&
+            ReferenceEquals(exact, _hostedOriginalShow) && (hosted is null
+                ? IsActiveScene()
+                : IsHostedNavigationCurrent(hosted));
+        bool IsActiveScene()
+        {
+            lock (_gate) return _active && !_work.IsRetiring;
+        }
         exact = _host.ShowAsync(new("spaces.chat", "Chat Space", "Chat",
             Document, this, this, _readiness) { IsPublicationCurrent = PublicationCurrent }, token);
-        if (hosted is not null) _hostedOriginalShow = exact;
+        _hostedOriginalShow = exact;
         return exact;
     }
 

@@ -430,8 +430,18 @@ public sealed partial class AssistantOriginalMemoryTests
             ImportRequest = await DecideAttachment(Rig, importing, HomeCanonicalAssistantAttachmentImportSource.ImportAction, HomeApprovalChoice.Accept); Attachment = await importing;
             var other = Rig.Bridge.ImportAttachmentOriginalAsync(Binding, OtherPath, branch, Token); Retain(other);
             await DecideAttachment(Rig, other, HomeCanonicalAssistantAttachmentReadSource.ReadAction, HomeApprovalChoice.Accept);
-            await DecideAttachment(Rig, other, HomeCanonicalAssistantAttachmentImportSource.ImportAction, HomeApprovalChoice.Accept); await other;
-            await Rig.Bridge.SaveConversationDraftAsync(Binding, branch, Prompt, [Attachment.Id], Token);
+            await DecideAttachment(Rig, other, HomeCanonicalAssistantAttachmentImportSource.ImportAction, HomeApprovalChoice.Accept);
+            var unselected = await other;
+            // Only the attachment owner can remove a file from the draft.
+            // The original file stays in the library for the disclosure check.
+            var detach = Rig.Bridge.RemoveAttachmentOriginalAsync(Binding, unselected.Id, Token);
+            Retain(detach);
+            await DecideAttachment(Rig, detach, HomeCanonicalAssistantAttachmentImportSource.DetachAction, HomeApprovalChoice.Accept);
+            await detach;
+            var saved = await Rig.Bridge.ReadConversationAsync(Binding, Token);
+            Assert.Equal(new[] { Attachment.Id }, System.Text.Json.JsonSerializer.Deserialize<Guid[]>(saved.Draft!.AttachmentIdsJson));
+            Assert.Contains(saved.Attachments, item => item.Id == unselected.Id);
+            Assert.Equal(Prompt, saved.Draft.Content);
             Model = Assert.Single(await Rig.Bridge.ListAvailableModelsAsync(Binding, Token), value => value.ProviderId == Graph.Provider.Id);
             Graph.Provider.ResetTarget(Binding.Conversation.Id);
         }

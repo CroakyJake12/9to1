@@ -85,7 +85,8 @@ internal sealed class ChatTranscriptBindings :
     private HashSet<ChatTranscriptToolActivity> _activities = new(ReferenceEqualityComparer.Instance);
     private IReadOnlyList<IChatTranscriptRow> _published = [];
     private readonly bool _embedded;
-    private double _contentMaxWidth = 736d;
+    internal const double DefaultContentMaxWidth = 736d;
+    private double _contentMaxWidth = DefaultContentMaxWidth;
     private double _readingInset = 108d;
     private bool _compactActions;
     private bool _retired;

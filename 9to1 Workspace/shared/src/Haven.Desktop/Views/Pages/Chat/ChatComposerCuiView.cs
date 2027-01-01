@@ -2086,11 +2086,11 @@ internal sealed partial class CuiComposerInputPort : IChatComposerInputPort
         var length = Text.Length;
         var start = Visual(Math.Clamp(anchor, 0, length));
         var end = Visual(Math.Clamp(caret, 0, length));
-        // Normalize to the bounded selection region so SelectionLength stays non-negative and
-        // deterministic regardless of the control's own clamping/clamping ordering.
-        box.SelectionStart = Math.Min(start, end);
-        box.SelectionEnd = Math.Max(start, end);
+        // Moving the native caret collapses both endpoints. Position it
+        // before restoring the anchor so forward and reverse selections survive.
         box.CaretIndex = end;
+        box.SelectionStart = start;
+        box.SelectionEnd = end;
     }
 
     public void ClearSelection()

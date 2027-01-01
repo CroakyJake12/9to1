@@ -30,7 +30,7 @@ public sealed class SpaceSavedFilesReferenceTests
     {
         await using var rig = await Rig.CreateAsync(persistReference: false);
         var page = await rig.OpenAsync();
-        await ClickAsync(page, "space-builder-view-advanced");
+        await SelectSetupLevelAsync(page, "Advanced");
         await ClickAsync(page, "space-builder-browse-files");
         await ClickAsync(page, "space-builder-attach-files-source");
         Assert.True(page.State.HasChanges);
@@ -181,8 +181,23 @@ public sealed class SpaceSavedFilesReferenceTests
         Assert.DoesNotContain(display.GetVisualDescendants().OfType<TextBlock>(), control =>
             control.Text?.Contains("PRIVATE BODY", StringComparison.Ordinal) == true);
     }
+    internal static async Task SelectSetupLevelAsync(SpaceBuilderPage page, string label)
+    {
+        var window = Assert.IsType<Window>(TopLevel.GetTopLevel(page));
+        window.UpdateLayout();
+        var levels = Find<ComboBox>(page, "space-builder-view");
+        Assert.True(levels.IsEffectivelyEnabled && levels.IsEffectivelyVisible);
+        int index = levels.Items.IndexOf(label);
+        Assert.True(index >= 0, label + " is missing from Space setup.");
+        levels.SelectedIndex = index;
+        await page.Host.CaptureOriginalActionSettlement(page.Show!).WaitAsync(Bound, TestContext.Current.CancellationToken);
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Assert.Equal(label, page.State.EditorView.ToString());
+    }
+
     private static async Task OpenFilesAsync(SpaceBuilderPage page)
-    { await ClickAsync(page, "space-builder-view-expert"); await ClickAsync(page, "space-builder-expert-files"); }
+    { await SelectSetupLevelAsync(page, "Expert"); await ClickAsync(page, "space-builder-expert-files"); }
     private static T Find<T>(SpaceBuilderPage page, string id) where T : Control => page.GetVisualDescendants().Prepend(page)
         .OfType<T>().Single(control => control.Name == id || AutomationProperties.GetAutomationId(control) == id);
     private static async Task ClickAsync(SpaceBuilderPage page, string id)
@@ -192,6 +207,14 @@ public sealed class SpaceSavedFilesReferenceTests
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await page.Host.CaptureOriginalActionSettlement(page.Show!).WaitAsync(Bound, TestContext.Current.CancellationToken);
         Dispatcher.UIThread.RunJobs();
+        var window = Assert.IsType<Window>(TopLevel.GetTopLevel(page));
+        window.UpdateLayout();
+        if (id == "space-builder-inspect-saved-file")
+        {
+            var host = Find<ContentControl>(page, "space-builder-saved-file-reference");
+            Assert.True(host.IsEffectivelyVisible);
+            Assert.IsAssignableFrom<Control>(host.Content);
+        }
     }
 
     private sealed class Rig : IAsyncDisposable

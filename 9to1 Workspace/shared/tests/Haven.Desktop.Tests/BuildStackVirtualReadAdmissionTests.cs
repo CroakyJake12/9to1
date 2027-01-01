@@ -142,7 +142,7 @@ public sealed class BuildStackVirtualReadAdmissionTests
                     Dispatcher.UIThread.RunJobs();
                     window.UpdateLayout();
                     Assert.Equal(CuiSceneAvailabilityState.Ready, (await mount.OriginalShow).State);
-                    var host = Assert.IsType<CuiSceneHost>(Assert.IsType<Border>(mount.View).Child);
+                    var host = Assert.IsType<CuiSceneHost>(Assert.IsType<CakeOS.Cui.Runtime.CuiMaterialBorder>(mount.View).Child);
                     await ClickAsync(host, mount, "OpenProject", projectName);
                     await ClickAsync(host, mount, "SelectFile", sourcePath + " · added");
                     return (lease, window, mount);
@@ -260,7 +260,7 @@ public sealed class BuildStackVirtualReadAdmissionTests
                             var main = await PrepareAsync(open.Lease);
                             await DecideAsync(main, HomeApprovalChoice.Accept);
                             Assert.True(main.Offer.Original.StackSelection.IsStillSelectedForInitialPublication());
-                            var host = Assert.IsType<CuiSceneHost>(Assert.IsType<Border>(open.Mount.View).Child);
+                            var host = Assert.IsType<CuiSceneHost>(Assert.IsType<CakeOS.Cui.Runtime.CuiMaterialBorder>(open.Mount.View).Child);
                             await ClickAsync(host, open.Mount, "SelectDomain", $"Branch · {branchName} ↑");
                             Assert.False(main.Offer.Original.StackSelection.IsStillSelectedForInitialPublication());
                             await build.WithdrawUnclaimedAsync(main);
@@ -406,7 +406,7 @@ public sealed class BuildStackVirtualReadAdmissionTests
                             {
                                 await stacksContent.CaptureOriginalStacksActions(stacksTab.Session).WaitAsync(current);
                                 var originalScene = Assert.IsType<CuiSceneHost>(
-                                    Assert.IsType<Border>(stacksTab.Session.OriginalNativeView).Child);
+                                    Assert.IsType<CakeOS.Cui.Runtime.CuiMaterialBorder>(stacksTab.Session.OriginalNativeView).Child);
                                 await Dispatcher.UIThread.InvokeAsync(originalScene.UpdateLayout, DispatcherPriority.Background);
                                 Assert.Null(originalScene.LastActionFailure);
                             }

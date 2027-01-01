@@ -33,23 +33,25 @@ public sealed partial class ChatCloudPermissionCallerTests
             scope.Window.Show();
             await PrepareCompactionPageAsync(page, model, token);
             await scope.PrepareComposerAsync(token);
+            await page.StartFreshConversationAsync();
             var id = page.ConversationId;
-            page.SetDraft("Keep this exact unsent draft.");
             Assert.False(page.IsTemporary);
             Assert.Null(await database.Conversations.GetAsync(id, token));
 
             await scope.InvokeOptionAsync("options-temporary", token);
             Assert.True(page.IsTemporary);
             Assert.Equal(id, page.ConversationId);
-            Assert.Equal("Keep this exact unsent draft.", page.ComposerInput.Text);
-            Assert.Null(await database.Conversations.GetAsync(id, token));
-
+            page.SetDraft("Keep this exact unsent draft.");
             await scope.InvokeOptionAsync("options-temporary", token);
             Assert.False(page.IsTemporary);
             Assert.Equal(id, page.ConversationId);
             Assert.Equal("Keep this exact unsent draft.", page.ComposerInput.Text);
-            Assert.Null(await database.Conversations.GetAsync(id, token));
+            Assert.False(scope.Composer.Source.ConversationActions!.Current!.CanChangeTemporary);
+            await page.StartFreshConversationAsync();
+            Assert.NotEqual(id, page.ConversationId);
+            id = page.ConversationId;
             await scope.InvokeOptionAsync("options-temporary", token);
+            Assert.True(page.IsTemporary);
             await SendCompactionProbeAsync(page, "A retained Temporary exchange", token);
             var history = page.ProjectionState.Messages.Select(message => (message.Id, message.Content)).ToArray();
             Assert.Equal(2, history.Length);
@@ -58,7 +60,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             await scope.InvokeOptionAsync("options-temporary", token);
             Assert.True(page.IsTemporary);
             Assert.Null(await database.Conversations.GetAsync(id, token));
-            InvokeButton(await FindChoiceAsync(page, "Cancel", token));
+            InvokeButton(await FindChoiceAsync(page, "Keep temporary", token));
             Assert.True(page.IsTemporary);
             Assert.Equal(history, page.ProjectionState.Messages.Select(message => (message.Id, message.Content)));
             Assert.Equal("Unsent draft while deciding whether to save.", page.ComposerInput.Text);
@@ -75,8 +77,10 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Equal(history, (await database.Conversations.GetMessagesAsync(id, token)).Select(message => (message.Id, message.Content)));
             Assert.Equal("Unsent draft while deciding whether to save.", page.ComposerInput.Text);
             var panel = await scope.OpenOptionsAsync(token);
-            Assert.False(OptionsChatControl<Button>(panel, "options-temporary").IsEffectivelyEnabled);
-            Assert.Contains("saved history", scope.Composer.Source.ConversationActions!.Current!.TemporaryStatus);
+            Assert.DoesNotContain(panel.GetVisualDescendants().OfType<ToggleSwitch>(),
+                control => control.IsEffectivelyVisible && control.Name == "options-temporary");
+            Assert.False(scope.Composer.Source.ConversationActions!.Current!.CanChangeTemporary);
+            Assert.Contains("already saved", scope.Composer.Source.ConversationActions.Current.TemporaryStatus);
         }
         catch (Exception error) { scope.TestFailure = error; throw; }
     }
@@ -165,7 +169,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             await scope.PrepareComposerAsync(token);
             var onAPanel = await scope.OpenOptionsAsync(token);
             Assert.False(OptionsChatControl<Button>(onAPanel, "options-compact").IsEffectivelyEnabled);
-            OptionsChatControl<Button>(onAPanel, "options-cancel").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            OptionsChatControl<Button>(onAPanel, "options-close").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await scope.Composer.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(15), token);
 
             await database.Production.SetCurrentBranchAsync(conversation.Id, branchB.Id, token);
@@ -320,7 +324,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             OptionsChatControl<Button>(panel, "options-permissions-toggle").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await scope.Composer.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(15), token);
             scope.Window.UpdateLayout(); Dispatcher.UIThread.RunJobs(); scope.Window.UpdateLayout();
-            Assert.Single(panel.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, "Just chat"))
+            Assert.Single(panel.GetVisualDescendants().OfType<Button>(), button => Equals(button.Content, "No tools"))
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await scope.Composer.CaptureOriginalActionSettlement().WaitAsync(TimeSpan.FromSeconds(15), token);
             Assert.Equal(ChatActionMode.AllowBasicActions, page.EffectiveChatActionMode);

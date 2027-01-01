@@ -49,6 +49,7 @@ public sealed partial class ChatCloudPermissionCallerTests
             Assert.Contains("session-only summary", page.ProjectionState.StatusText);
             Assert.Empty(await database.Conversations.GetContextEntriesAsync(page.ConversationId, token));
             Assert.Contains("Original Temporary fact 0", Assert.Single(client.CompactionRequests).Messages.Single().Content);
+            Assert.Equal(model.Name, Assert.Single(client.Reviews).Model);
             await SendCompactionProbeAsync(page, "A new turn after session compaction", token);
             Assert.Equal(1, CountOccurrences(wire[^1].SystemPrompt, CompactionModelClient.Summary));
             Assert.Contains(wire[^1].Messages, message => message.Content == "Original Temporary fact 5");
@@ -512,10 +513,7 @@ public sealed partial class ChatCloudPermissionCallerTests
 
     private static ModelDescriptor ConfigureCompactionModel(Rig rig)
     {
-        var model = rig.Provider.Model.Model with
-        {
-            Name = rig.Provider.Model.Key, Capabilities = new HashSet<ToolCapability> { ToolCapability.Text }
-        };
+        var model = CompactionModelClient.CatalogueModel.ToRequestDescriptor();
         rig.Client.AvailableModels = [model];
         return model;
     }
@@ -569,7 +567,7 @@ public sealed partial class ChatCloudPermissionCallerTests
     {
         var local = new GenUiLocalActionRegistry(); var instances = new GenUiInstanceStore();
         var repository = readSource ?? database.Conversations;
-        var sessions = new ChatSessionService(repository, rig.Client, new CapabilityPreflightService(), new Safety(),
+        var sessions = new ChatSessionService(repository, client, new CapabilityPreflightService(), new Safety(),
             new WorkspaceToolRuntime(rig.Workspace), new ComputerToolRuntime(new Computer()), taskCoordinator: rig.Tasks,
             taskToolOwner: rig.ToolOwner, taskProviderContextCapture: rig.Capture, taskCloudPermissionRemediation: rig.Owner);
         return new(new HavenEventBus(), repository, client, sessions, new Safety(),
@@ -653,14 +651,41 @@ public sealed partial class ChatCloudPermissionCallerTests
 
     private sealed class CompactionModelClient(Client inner) : IOllamaClient, IProviderModelClient
     {
+        internal static readonly ProviderModelDescriptor CatalogueModel = new("controlled-local-compaction", true,
+            new ModelDescriptor("review-model", 32768, "fixture", "1B", "Q4",
+                new HashSet<ToolCapability> { ToolCapability.Text }, DateTimeOffset.UnixEpoch), ContextWindow: 32768);
         internal const string Summary = "RETAINED_COMPACTION_SUMMARY_ONCE: preserve the original named requirements.";
         internal List<OllamaChatRequest> CompactionRequests { get; } = [];
         internal Func<OllamaChatRequest, CancellationToken, Task<string>> Complete { get; init; } = (_, _) => Task.FromResult(Summary);
         public Task<bool> IsAvailableAsync(CancellationToken token) => inner.IsAvailableAsync(token);
         public Task<IReadOnlyList<ModelDescriptor>> GetModelsAsync(CancellationToken token) => inner.GetModelsAsync(token);
         public IAsyncEnumerable<string> StreamChatAsync(OllamaChatRequest request, CancellationToken token) => inner.StreamChatAsync(request, token);
-        public Task<string> CompleteAsync(OllamaChatRequest request, CancellationToken token)
-        { CompactionRequests.Add(request); return Complete(request, token); }
+        internal List<OllamaChatRequest> Reviews { get; } = [];
+        public async Task<string> CompleteAsync(OllamaChatRequest request, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Assert.Equal(CatalogueModel.RequestName, request.Model);
+            Assert.False(request.EnableTools);
+            Assert.False(request.Options!.RequestedRoutingConstraints!.AllowFallback);
+            var measurement = Assert.IsType<ChatGenerationRate>(request.GenerationRate);
+            measurement.ObserveProviderAttempt(CatalogueModel);
+            string result;
+            if (request.SystemPrompt?.StartsWith("Review a proposed context replacement", StringComparison.Ordinal) == true)
+            {
+                Reviews.Add(request);
+                Assert.Single(CompactionRequests);
+                Assert.Contains(Summary, Assert.Single(request.Messages).Content);
+                result = "KEEP";
+            }
+            else
+            {
+                CompactionRequests.Add(request);
+                result = await Complete(request, token);
+            }
+            token.ThrowIfCancellationRequested();
+            measurement.ObserveTextFinish(stoppedNormally: true);
+            return result;
+        }
         public Task<OllamaToolResponse> ChatWithToolsAsync(OllamaToolRequest request, CancellationToken token) => inner.ChatWithToolsAsync(request, token);
     }
 }
