@@ -6,7 +6,6 @@ donor UI, system package acquisition or runtime acceptance is implied.
 """
 from __future__ import annotations
 import argparse
-import hashlib
 import importlib.util
 import json
 import os
@@ -55,6 +54,25 @@ def write_json(path, value):
     os.replace(temporary, path)
 
 
+def admitted_x64(root, publish, stage):
+    """Retain the exact bytes checked before and after desktop publish."""
+    producer = root / "eng/development/build_canvas_linux_x64.py"
+    output_dir = root / CRATE.parent / "obj/rnote-linux-x64"
+    record = output_dir / "source-build.json"
+    before = stage.identity(record)
+    receipt = json.loads(record.read_bytes())
+    verify = [sys.executable, "-B", producer, "--verify"]
+    run(verify)
+    require(receipt["schema"] == "9to1.canvas.linux-x64/v1" and before == stage.identity(record),
+            "Canvas source-build receipt changed while verifying the publish.")
+    binary = output_dir / TARGETS["linux-x64"][1] / "release" / LIBRARY
+    require(stage.identity(binary) == receipt["library"], "Canvas producer output changed.")
+    if (publish / LIBRARY).exists() or (publish / LIBRARY).is_symlink():
+        require(stage.identity(publish / LIBRARY) == receipt["library"],
+                "Published Canvas library differs from the admitted producer output.")
+    return receipt, binary, verify
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[3])
@@ -75,7 +93,14 @@ def main():
     stage = module("canvas_stage_contract", root / ".github/scripts/native16-arm64/rnote-native/rnote_native_stage.py")
     patches = module("canvas_source_patches", root / ".github/scripts/native16-arm64/rnote-native/rnote_source_patches.py")
     inspector = module("canvas_elf_inspector", root / "9to1 Workspace/Canvas/tools/validate_rnote_native_artifact.py")
-    contract = stage.source_contract(root)
+    admitted = None
+    if args.rid == "linux-x64":
+        require(not args.target_cache, "The x64 producer does not consume a compiler cache.")
+        admitted, library, verify = admitted_x64(root, publish, stage)
+        contract = admitted["contract"]
+    else:
+        contract = stage.source_contract(root)
+        library = work / "target/release" / LIBRARY
     toolchain = output(["rustc", "-vV"])
     version = re.search(r"^release: (\d+)\.(\d+)\.(\d+)", toolchain, re.M)
     require(version and tuple(map(int, version.groups())) >= (1, 92, 0)
@@ -83,7 +108,8 @@ def main():
     work.mkdir(parents=True, exist_ok=True)
     publish.mkdir(parents=True, exist_ok=True)
     receipt_path = work / "native-build.json"
-    library = work / "target/release" / LIBRARY
+    if admitted:
+        require(toolchain.splitlines() == admitted["toolchain"], "Canvas producer and staging toolchains differ.")
     directories = [Path("/lib") / system_triplet, Path("/usr/lib") / system_triplet, Path("/lib"), Path("/usr/lib")]
 
     def inspect(path):
@@ -102,10 +128,19 @@ def main():
                 "missing_full": missing, "closure": closure, "rasterizer_closure": optional,
                 "native_runtime": "NOT RUN"}
 
+    def confirm_source():
+        if admitted:
+            current, _, _ = admitted_x64(root, publish, stage)
+            require(current == admitted, "Canvas inputs changed during staging.")
+        else:
+            require(stage.source_contract(root) == contract, "Native source inputs changed while compiling.")
+
     if receipt_path.exists():
         receipt = json.loads(receipt_path.read_text())
         require(receipt["contract"] == contract and receipt["rid"] == args.rid and receipt["toolchain"] == toolchain,
                 "Native source/toolchain changed. Select a fresh HAVEN_CANVAS_BUILD_ROOT.")
+        if admitted:
+            require(receipt.get("producer") == admitted, "Canvas producer changed. Select a fresh HAVEN_CANVAS_BUILD_ROOT.")
         require(receipt["inspection"] == inspect(library), "Cached native artifact or dependency closure changed.")
         require(receipt["corresponding_source"]["identity"] ==
                 stage.identity(receipt["corresponding_source"]["path"]), "Retained corresponding source changed.")
@@ -136,11 +171,17 @@ def main():
         write_json(work / "source-patches.json", derivative)
         config_path = work / "vendor-config.toml"
         config_path.write_text(config + "\n")
-        build_command = ["cargo", "build", "--frozen", "--release", "--jobs", str(args.jobs), "--manifest-path",
-                         root / CRATE / "Cargo.toml", "--target-dir", target, "--config", config_path]
-        run(build_command)
+        if admitted:
+            # Regenerate corresponding source from the offline lock and prove
+            # that the same derivative was used to make the published binary.
+            require(derivative == admitted["derivative"], "Canvas donor patches differ from the x64 build.")
+            build_command = verify
+        else:
+            build_command = ["cargo", "build", "--frozen", "--release", "--jobs", str(args.jobs), "--manifest-path",
+                             root / CRATE / "Cargo.toml", "--target-dir", target, "--config", config_path]
+            run(build_command)
         inspection = inspect(library)
-        require(stage.source_contract(root) == contract, "Native source inputs changed while compiling.")
+        confirm_source()
         source_archive = work / "corresponding-source.tar.gz"
         with tarfile.open(source_archive, "x:gz", compresslevel=1, dereference=False) as archive:
             for source in sorted(vendor.rglob("*")):
@@ -162,19 +203,34 @@ def main():
                    "native_prerequisites": native_prerequisites,
                    "corresponding_source": {"path": str(source_archive), "identity": stage.identity(source_archive)},
                    "release_ready": False, "native_runtime": "NOT RUN"}
+        if admitted:
+            receipt["producer"] = admitted
+        confirm_source()
         write_json(receipt_path, receipt)
-    temporary = publish / (LIBRARY + ".tmp")
-    shutil.copyfile(library, temporary)
-    temporary.chmod(0o755)
-    require(stage.identity(temporary) == receipt["inspection"]["library"], "Native staging bytes changed.")
-    os.replace(temporary, publish / LIBRARY)
+    if not admitted or not (publish / LIBRARY).exists():
+        temporary = publish / (LIBRARY + ".tmp")
+        with library.open("rb") as source, temporary.open("xb") as destination:
+            shutil.copyfileobj(source, destination)
+        temporary.chmod(0o755)
+        require(stage.identity(temporary) == receipt["inspection"]["library"], "Native staging bytes changed.")
+        os.replace(temporary, publish / LIBRARY)
+    require(stage.identity(publish / LIBRARY) == receipt["inspection"]["library"],
+            "Published Canvas library changed during staging.")
     documentation = publish / "docs/canvas-native"
     documentation.mkdir(parents=True, exist_ok=True)
     for source, destination in ((root / CRATE / "patches/LICENSE-GPL-3.0-or-later.txt", "LICENSE-GPL-3.0-or-later.txt"),
                                 (root / CRATE / "PROVENANCE.md", "PROVENANCE.md")):
         shutil.copyfile(source, documentation / destination)
-    staged = {**receipt, "staged_for_head": output(["git", "-C", root, "rev-parse", "HEAD"]),
-              "build_receipt": {"path": str(receipt_path), "identity": stage.identity(receipt_path)}}
+    # The full receipt stays with the corresponding source. Build paths,
+    # dependency search paths and local prerequisite records are private.
+    staged = {"schema": "9to1.canvas-linux-stage/v1", "rid": args.rid,
+              "staged_for_head": output(["git", "-C", root, "rev-parse", "HEAD"]),
+              "abi_version": contract["abi_version"],
+              "required_symbols": contract["required_symbols"],
+              "library": receipt["inspection"]["library"],
+              "build_receipt": stage.identity(receipt_path),
+              "corresponding_source": receipt["corresponding_source"]["identity"],
+              "native_runtime": "NOT RUN", "release_ready": False}
     write_json(documentation / "native-stage.json", staged)
     print(json.dumps({"status": "SOURCE_BUILT_FULL_ABI_STAGED_STATICALLY_VERIFIED", "library": str(publish / LIBRARY),
                       "receipt": str(documentation / "native-stage.json"), "native_runtime": "NOT RUN"}))

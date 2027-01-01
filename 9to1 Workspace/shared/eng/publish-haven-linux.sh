@@ -81,9 +81,17 @@ publish_args=(
 
 if [[ -n "$guard" ]]; then
   mkdir -p "$(dirname "$sdk_lock")"
+  # Without --log the guard discards the SDK diagnostics. Keep the log
+  # private, outside the publish tree and the distributable tarball.
+  publish_log="$(mktemp "${TMPDIR:-/tmp}/haven-publish.XXXXXXXX")"
+  printf 'Desktop publish log: %s\n' "$publish_log" >&2
   flock --close -w 1200 "$sdk_lock" \
-    python3 -B "$guard" --floor-mib 8192 --timeout 900 -- \
-    "$dotnet_bin" "${publish_args[@]}"
+    python3 -B "$guard" --floor-mib 8192 --timeout 900 --log "$publish_log" -- \
+    "$dotnet_bin" "${publish_args[@]}" || {
+      status=$?
+      tail -n 40 "$publish_log" >&2
+      exit "$status"
+    }
 else
   printf 'WARNING: guarded_lowmem_build.py not found; running dotnet publish directly.\n' >&2
   "$dotnet_bin" "${publish_args[@]}"
